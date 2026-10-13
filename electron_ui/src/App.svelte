@@ -10,6 +10,7 @@
     {name:'Аналитика',icon:'▥'}, {name:'Реликвии и события',icon:'◇'}, {name:'Настройки',icon:'⚙'}
   ];
   let page=$state('Обзор');
+  let workspaceElement;
   let state=$state({connected:false,inventory_count:0,verified:false,cached_inventory:false,catalog_count:0,orders_count:0,username:'',auto:false});
   let health=$state({state:'Ожидание EE.log',exists:false,lines:0,wfm:0,incoming:0});
   let inventory=$state([]),orders=$state([]),events=$state([]),inquiries=$state([]),history=$state([]);
@@ -376,6 +377,8 @@
   }
   async function copyReply(e){if(!e?.sender)return;try{await navigator.clipboard.writeText(`/w ${e.sender} Привет! Готов к обмену.`);notice('Ответ скопирован');}catch{notice('Не удалось скопировать',true);}}
   async function choosePage(name){if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';
+    // The workspace is reused across tabs; do not carry its previous scroll position into a new page.
+    if(workspaceElement)workspaceElement.scrollTop=0;
     if((name==='Мои ордера'||name==='Обзор')&&state.connected)await fetchOrders();
     if(name==='Аналитика')await fetchStats();
     if(name==='Реликвии и события')await fetchWorld();
@@ -545,7 +548,7 @@
     <div class="brand"><span class="brand-mark">◈</span><div><strong>TENNO TRADE</strong></div></div>
     <nav>{#each nav as item}<button class:active={page===item.name} onclick={()=>choosePage(item.name)}><span class="nav-icon">{item.icon}</span>{item.name}</button>{/each}</nav>
   </aside>
-  <main class="workspace">
+  <main class="workspace" bind:this={workspaceElement}>
     {#key page}<div class="wukong-wind-transition" aria-hidden="true"></div>{/key}
     {#if page==='Обзор'}
       <header class="wukong-hero" aria-label="Торговый центр Tenno Trade">
@@ -913,7 +916,7 @@
     {:else if page==='База предметов'}
       <ItemDatabase/>
     {:else if page==='Реликвии и события'}
-      <div class="toolbar"><button class="primary" onclick={fetchWorld}>Обновить мировые события</button><button onclick={()=>{page='Инвентарь';category='relics';}}>Показать мои реликвии →</button></div>
+      <div class="toolbar"><button class="primary" onclick={fetchWorld}>Обновить мировые события</button><button onclick={()=>{choosePage('Инвентарь');category='relics';}}>Показать мои реликвии →</button></div>
       <section class="panel"><div class="panelhead"><h2>Распознавание наград реликвий</h2><span class="muted">Только скриншот на твоём ПК · OCR без доступа к памяти игры</span></div>
         <div class="toolbar"><button class="primary" onclick={scanRelic}>Сканировать экран</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR по EE.log'}</button><input class="roi-input" bind:value={relicRoi} title="Нормализованные координаты лево, верх, право, низ"/><button onclick={saveRoi}>Сохранить область</button></div>
         <div class="relic-grid" aria-live="polite">{#each Array.from({length:4},(_,i)=>relicMatches[i]||null) as reward,i}
