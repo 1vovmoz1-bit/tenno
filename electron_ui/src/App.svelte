@@ -528,9 +528,6 @@
   </aside>
   <main class="workspace">
     {#key page}<div class="wukong-wind-transition" aria-hidden="true"></div>{/key}
-    {#if page!=='Обзор'}
-      <div class="topbar"><div class="top-right"><span class="auth">{state.connected?'● '+state.username:'○ WFM OFFLINE'}</span>{#if !state.connected}<button class="outline" onclick={login}>WFM ВХОД</button>{:else}<button class="outline" onclick={logout}>ВЫХОД</button>{/if}</div></div>
-    {/if}
     {#if page==='Обзор'}
       <header class="wukong-hero" aria-label="Торговый центр Tenno Trade">
         <div class="hero-art" aria-hidden="true"><img class="hero-warrior" src="./wukong/hero/wukong-hero.webp" alt=""/><span class="hero-ornament"></span></div>
@@ -548,7 +545,16 @@
         <div class="hero-copy"><h1>Торговый центр</h1><div class="hero-line" aria-hidden="true"></div></div>
       </header>
     {:else}
-      <div class="pagehead"><div><h1>{page}</h1></div><span class="side-status">{busy||'Система готова'}</span></div>
+      <div class="pagehead">
+        <div><h1>{page}</h1></div>
+        <div class="pagehead-meta">
+          {#if busy}<span class="pagehead-busy">{busy}</span>{/if}
+          <div class="pagehead-account">
+            <span class:online={state.connected} class="pagehead-auth" title={state.connected?state.username:'Warframe Market не подключён'}>{state.connected?(state.username||'WFM ONLINE'):'WFM OFFLINE'}</span>
+            {#if !state.connected}<button class="outline pagehead-auth-btn" onclick={login}>WFM ВХОД</button>{:else}<button class="outline pagehead-auth-btn" onclick={logout}>ВЫХОД</button>{/if}
+          </div>
+        </div>
+      </div>
     {/if}
     {#if page==='Обзор'}
       <div class="command-stats" aria-label="Основные показатели торговли">
