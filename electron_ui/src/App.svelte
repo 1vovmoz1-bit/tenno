@@ -30,7 +30,12 @@
   let clockNow=$state(Math.floor(Date.now()/1000));
   let tradeAudio,unsubs=[];
   let overviewOrdersLoaded=$state(false);
-  let overviewOrderOpen=$state(false), overviewOrderMode=$state('details');
+  let overviewOrderOpen=$state(false);
+  let overviewOrderSaveReady=$derived(
+    !!selectedOrder && Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
+    Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
+    (Number(platinum)!==Number(selectedOrder.platinum) || Number(quantity)!==Number(selectedOrder.quantity))
+  );
   // Page-local presentation state. No new WFM API commands are introduced.
   let inventorySort=$state('name'), inventoryVisibleLimit=$state(100), itemCardOpen=$state(false);
   let relicContents=$state(null), relicContentsError=$state(''), relicContentsLoading=$state(false);
@@ -271,10 +276,9 @@
     if(busy || !order)return;
     if(overviewOrderOpen && selectedOrder?.id===order.id)return;
     pickOrder(order);
-    overviewOrderMode='details';
     overviewOrderOpen=true;
   }
-  function closeOverviewOrder(){overviewOrderOpen=false;overviewOrderMode='details';confirmed='';}
+  function closeOverviewOrder(){overviewOrderOpen=false;confirmed='';}
   function clickOverviewOrder(order){if(overviewOrderOpen)showOverviewOrder(order);}
 
   async function plan(kind){const x=await request('plan',{kind},'Подбираю объявления');if(x){prepared=x.drafts||[];skipped=x.skipped||[];confirmed='';confirmPreparedStock=false;notice(`Подготовлено: ${prepared.length}; пропущено: ${skipped.length}`);}}
@@ -614,31 +618,24 @@
                 </div>
                 <div class="overview-order-body">
                   <div class="overview-order-identity"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="order-badge" class:disabled={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
-                  <div class="overview-order-tabs" role="group" aria-label="Разделы мини-панели ордера">
-                    <button class:active={overviewOrderMode==='details'} onclick={()=>{overviewOrderMode='details';confirmed='';}}>Обзор</button>
-                    <button class:active={overviewOrderMode==='edit'} onclick={()=>{overviewOrderMode='edit';confirmed='';}}>Изменить</button>
+                  <div class="overview-order-metrics">
+                    <div><span>Цена</span><strong class="overview-order-price"><span class="plat-inline">{#if platinumText(selectedOrder.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selectedOrder.platinum)}</span>{:else}<span>—</span>{/if}</span></strong></div>
+                    <div><span>Количество</span><strong>{selectedOrder.quantity} шт.</strong></div>
                   </div>
-                  {#if overviewOrderMode==='details'}
-                    <div class="overview-order-metrics">
-                      <div><span>Цена</span><strong><span class="plat-inline">{#if platinumText(selectedOrder.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selectedOrder.platinum)}</span>{:else}<span>—</span>{/if}</span></strong></div>
-                      <div><span>Количество</span><strong>{selectedOrder.quantity} шт.</strong></div>
-                    </div>
-                    <div class="overview-order-info"><span>Тип объявления</span><strong>{selectedOrder.type?.toUpperCase()||'—'}</strong></div>
-                    <div class="overview-order-info"><span>Ранг / заряды</span><strong>{fmt(selectedOrder.rank)} / {fmt(selectedOrder.charges)}</strong></div>
-                    {#if selectedOrder.slug}<a class="overview-order-market" href={'https://warframe.market/items/'+selectedOrder.slug} target="_blank" rel="noreferrer">Открыть на Warframe Market ↗</a>{/if}
-                    <button class="overview-order-primary" onclick={()=>{overviewOrderMode='edit';confirmed='';}}>Редактировать ордер →</button>
-                  {:else}
-                    <div class="overview-order-fields">
-                      <label>Цена, пл.<input type="number" min="1" step="1" bind:value={platinum}/></label>
-                      <label>Количество<input type="number" min="1" step="1" bind:value={quantity}/></label>
-                    </div>
-                    <button class="overview-order-primary" onclick={()=>orderAction('update')} disabled={!!busy}>{confirmed==='update'?'Подтвердить изменение':'Сохранить изменения'}</button>
-                    <div class="overview-order-secondary-actions">
-                      <button onclick={()=>orderAction('close')} disabled={!!busy}>{confirmed==='close'?'Подтвердить обмен':'Отметить обмен'}</button>
-                      <button class="danger" onclick={()=>orderAction('delete')} disabled={!!busy}>{confirmed==='delete'?'Подтвердить удаление':'Удалить ордер'}</button>
-                    </div>
-                    <p class="overview-order-safety">Действия с WFM требуют повторного подтверждения. Автоматической повторной отправки нет.</p>
-                  {/if}
+                  <div class="overview-order-info"><span>Тип объявления</span><strong>{selectedOrder.type?.toUpperCase()||'—'}</strong></div>
+                  <div class="overview-order-info"><span>Ранг / заряды</span><strong>{fmt(selectedOrder.rank)} / {fmt(selectedOrder.charges)}</strong></div>
+                  <div class="overview-order-fields" aria-label="Изменение ордера WFM">
+                    <label>Новая цена, пл.<input type="number" min="1" max="900000" step="1" bind:value={platinum} oninput={()=>{confirmed='';}} disabled={!!busy}/></label>
+                    <label>Количество<input type="number" min="1" max="9999" step="1" bind:value={quantity} oninput={()=>{confirmed='';}} disabled={!!busy}/></label>
+                  </div>
+                  <button class="overview-order-primary" onclick={()=>orderAction('update')} disabled={!!busy||!overviewOrderSaveReady}>{confirmed==='update'?'Подтвердить сохранение':'Сохранить изменения'}</button>
+                  {#if confirmed==='update'}<p class="overview-order-save-warning" role="status">Повтори нажатие, чтобы отправить изменения на WFM.</p>{/if}
+                  <div class="overview-order-secondary-actions">
+                    <button onclick={()=>orderAction('close')} disabled={!!busy}>{confirmed==='close'?'Подтвердить обмен':'Отметить обмен'}</button>
+                    <button class="danger" onclick={()=>orderAction('delete')} disabled={!!busy}>{confirmed==='delete'?'Подтвердить удаление':'Удалить ордер'}</button>
+                  </div>
+                  {#if selectedOrder.slug}<a class="overview-order-market" href={'https://warframe.market/items/'+selectedOrder.slug} target="_blank" rel="noreferrer">Открыть на Warframe Market ↗</a>{/if}
+                  <p class="overview-order-safety">Операции WFM требуют подтверждения. Повторной отправки при ошибке нет.</p>
                 </div>
                 <div class="overview-sync-actions"><button class="overview-sync-button" onclick={helperSync} disabled={!!busy} title="Получить свежий инвентарь из Warframe">↻ Синхронизировать инвентарь</button></div>
               </section>
