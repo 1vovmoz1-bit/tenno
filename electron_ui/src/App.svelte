@@ -297,6 +297,7 @@
   }
   async function orderAction(action){
     if(!selectedOrder)return;
+    if(action==='update' && !overviewOrderSaveReady){notice('Укажи корректные новые цену или количество',true);return;}
     if(confirmed!==action){confirmed=action;notice('Повтори нажатие, чтобы подтвердить '+({update:'изменение',close:'списание',delete:'удаление'}[action]||action));return;}
     confirmed='';
     const id=selectedOrder.id;
@@ -614,19 +615,29 @@
               <section class="command-panel overview-order-panel overview-order-enter" aria-label={`Мини-панель ордера ${readable(selectedOrder)}`}>
                 <div class="command-panel-title overview-order-title">
                   <h2><span class="section-icon">✎</span> Ордер</h2>
+                  <div class="overview-order-head-meta" aria-label="Тип и ранг ордера">
+                    <span class="overview-order-head-tag"><span>Тип</span><strong>{selectedOrder.type==='sell'?'Продажа':selectedOrder.type==='buy'?'Покупка':selectedOrder.type?.toUpperCase()||'—'}</strong></span>
+                    <span class="overview-order-head-tag"><span>Ранг</span><strong>{fmt(selectedOrder.rank)}</strong></span>
+                  </div>
                   <button class="overview-order-close" title="Закрыть ордер и вернуть таймеры" aria-label="Закрыть ордер и показать таймеры" onclick={closeOverviewOrder}>✕</button>
                 </div>
                 <div class="overview-order-body">
                   <div class="overview-order-identity"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="order-badge" class:disabled={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
-                  <div class="overview-order-metrics">
-                    <div><span>Цена</span><strong class="overview-order-price"><span class="plat-inline">{#if platinumText(selectedOrder.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selectedOrder.platinum)}</span>{:else}<span>—</span>{/if}</span></strong></div>
-                    <div><span>Количество</span><strong>{selectedOrder.quantity} шт.</strong></div>
-                  </div>
-                  <div class="overview-order-info"><span>Тип объявления</span><strong>{selectedOrder.type?.toUpperCase()||'—'}</strong></div>
-                  <div class="overview-order-info"><span>Ранг / заряды</span><strong>{fmt(selectedOrder.rank)} / {fmt(selectedOrder.charges)}</strong></div>
-                  <div class="overview-order-fields" aria-label="Изменение ордера WFM">
-                    <label>Новая цена, пл.<input type="number" min="1" max="900000" step="1" bind:value={platinum} oninput={()=>{confirmed='';}} disabled={!!busy}/></label>
-                    <label>Количество<input type="number" min="1" max="9999" step="1" bind:value={quantity} oninput={()=>{confirmed='';}} disabled={!!busy}/></label>
+                  <div class="overview-order-metrics" aria-label="Цена и количество ордера — можно изменить">
+                    <div>
+                      <label for="overview-order-price-input">Цена, пл.</label>
+                      <div class="overview-order-edit-metric">
+                        <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
+                        <input id="overview-order-price-input" aria-label="Цена ордера в платине" type="number" inputmode="numeric" min="1" max="900000" step="1" bind:value={platinum} oninput={()=>{confirmed='';}} disabled={!!busy}/>
+                      </div>
+                    </div>
+                    <div>
+                      <label for="overview-order-quantity-input">Количество</label>
+                      <div class="overview-order-edit-metric">
+                        <input id="overview-order-quantity-input" aria-label="Количество товара в ордере" type="number" inputmode="numeric" min="1" max="9999" step="1" bind:value={quantity} oninput={()=>{confirmed='';}} disabled={!!busy}/>
+                        <span class="overview-order-unit">шт.</span>
+                      </div>
+                    </div>
                   </div>
                   <button class="overview-order-primary" onclick={()=>orderAction('update')} disabled={!!busy||!overviewOrderSaveReady}>{confirmed==='update'?'Подтвердить сохранение':'Сохранить изменения'}</button>
                   {#if confirmed==='update'}<p class="overview-order-save-warning" role="status">Повтори нажатие, чтобы отправить изменения на WFM.</p>{/if}
