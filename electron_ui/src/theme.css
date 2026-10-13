@@ -745,3 +745,47 @@
 .ux-finance-diagnostics small{color:#91a9b5;font-size:10px;line-height:1.5}
 .ux-finance-diagnostics button{padding:6px 10px;font-size:11px;min-height:30px;border:1px solid #655039;color:#eac18a;background:#1d313b}
 .ux-finance-diagnostics .ux-warning{margin:0;color:#f0b57b}
+
+/* WFM account in chapter headers; no dedicated topbar on inner pages. */
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead .pagehead-meta {
+  align-self:flex-start;display:flex;align-items:center;justify-content:flex-end;
+  gap:12px;min-width:0;max-width:min(54%,520px);padding-top:18px;
+}
+.pagehead-meta .pagehead-busy {
+  min-width:0;max-width:150px;font-size:11px;line-height:1.4;
+  color:#c5d3d5;text-align:right;text-shadow:0 1px 4px #07111c;
+}
+.pagehead-meta .pagehead-account {
+  display:flex;align-items:center;justify-content:flex-end;
+  gap:10px;min-width:0;flex-shrink:0;
+}
+.pagehead-meta .pagehead-auth {
+  display:inline-flex;align-items:center;min-width:0;max-width:230px;
+  padding:7px 12px;border:1px solid rgba(198,146,79,.62);border-radius:999px;
+  background:linear-gradient(180deg,rgba(24,39,49,.94),rgba(13,24,32,.95));
+  font:700 12px/1.15 'Segoe UI Variable',Inter,'Segoe UI',system-ui,sans-serif;
+  letter-spacing:.25px;color:#f5d9a4;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;
+  box-shadow:inset 0 1px rgba(255,221,171,.14),0 0 14px rgba(0,0,0,.18);
+}
+.pagehead-meta .pagehead-auth::before {
+  content:'●';color:#ca726a;font-size:9px;margin-right:8px;
+}
+.pagehead-meta .pagehead-auth.online::before {color:#6bd391}
+.pagehead-meta .pagehead-auth-btn {
+  flex:none;padding:8px 12px;min-width:84px;border:1px solid #c89553;
+  border-radius:6px;background:linear-gradient(180deg,rgba(35,52,64,.42),rgba(13,24,32,.92));
+  font-size:11px;font-weight:700;letter-spacing:.4px;color:#f0c37e;
+}
+.pagehead-meta .pagehead-auth-btn:hover {color:#ffd99b;background:#294252}
+@media(max-width:920px) {
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead .pagehead-meta {max-width:58%}
+  .pagehead-meta .pagehead-auth {max-width:160px}
+}
+@media(max-width:700px) {
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead {flex-wrap:wrap}
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead .pagehead-meta {
+    max-width:100%;width:100%;padding-top:0;justify-content:flex-end;
+  }
+  .pagehead-meta .pagehead-auth {max-width:calc(100vw - 220px)}
+}
