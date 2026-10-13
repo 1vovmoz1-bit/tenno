@@ -136,6 +136,19 @@
     return `${seconds} с`;
   }
 
+  // Decorations only: the API remains the single source of cycle state and expiry.
+  function cycleStateBadge(state){
+    const label=String(state||'').trim();
+    const phase=label.toLocaleLowerCase('ru');
+    if(phase.includes('ноч'))return {label,icon:'☾',tone:'night'};
+    if(phase.includes('ден')||phase.includes('день'))return {label,icon:'☼',tone:'day'};
+    if(phase.includes('холод'))return {label,icon:'❄',tone:'cold'};
+    if(phase.includes('тепл')||phase.includes('тёпл'))return {label,icon:'☼',tone:'warm'};
+    if(phase.includes('фэсс')||phase.includes('fass'))return {label,icon:'◉',tone:'fass'};
+    if(phase.includes('вом')||phase.includes('vome'))return {label,icon:'✦',tone:'vome'};
+    return {label:label||'—',icon:'◌',tone:'unknown'};
+  }
+
   function notice(message,isError=false){
     if(isError)error=String(message||'Ошибка'); else info=String(message||'');
     feed=[{when:new Date().toLocaleTimeString('ru-RU'),message:String(message||''),error:isError},...feed].slice(0,50);
@@ -657,7 +670,16 @@
               <div class="cycle-card" class:cycle-unavailable={!cycle.available}>
                 <img class="cycle-icon" src={cycle.icon} alt="" width="52" height="52" loading="eager" draggable="false"/>
                 <div class="cycle-details" title={cycle.subtitle||''}>
-                  <div class="cycle-head"><strong>{cycle.name}</strong><span class="cycle-state">{cycle.available?(cycle.state||'—'):'—'}</span></div>
+                  <div class="cycle-head"><strong>{cycle.name}</strong>
+                    {#if cycle.available}
+                      {@const phase=cycleStateBadge(cycle.state)}
+                      <span class={`cycle-state cycle-state-${phase.tone}`} aria-label={`Состояние ${cycle.name}: ${phase.label}`}>
+                        <span class="cycle-state-icon" aria-hidden="true">{phase.icon}</span><span>{phase.label}</span>
+                      </span>
+                    {:else}
+                      <span class="cycle-state cycle-state-missing" aria-label={`Нет данных о фазе ${cycle.name}`}>—</span>
+                    {/if}
+                  </div>
                   <div class="cycle-timer" aria-label={`До смены цикла ${cycle.name}: ${cycle.available?cycleRemaining(cycle.expiry):'нет данных'}`}>{cycle.available?cycleRemaining(cycle.expiry):'—'}</div>
                   <div class="cycle-caption">{cycle.available?'До смены':'Нет свежих данных'}</div>
                 </div>
