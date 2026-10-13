@@ -17,7 +17,7 @@
   width:58px;height:58px;
   font-size:0;line-height:0;color:transparent;
   background:url('../public/wukong/navigation/brand.png') center/contain no-repeat;
-  filter:drop-shadow(0 0 10px rgba(231,161,72,.26));
+  filter:brightness(1.08) drop-shadow(0 0 4px rgba(231,161,72,.12));
 }
 .shell > .sidebar .brand strong {
   display:block;
