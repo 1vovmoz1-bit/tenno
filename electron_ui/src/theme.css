@@ -365,6 +365,18 @@
   .wukong-overview .cycles-preview .cycle-list{grid-template-columns:1fr}
 }
 
+
+/* Keep phase labels (including Fass/Vome) beside every title rather than wrapping below it. */
+.wukong-overview .cycles-preview .cycle-head{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;
+  align-items:start;gap:3px;min-height:28px;flex-wrap:nowrap;
+}
+.wukong-overview .cycles-preview .cycle-head strong{
+  min-width:0;flex:none;overflow-wrap:anywhere;
+}
+.wukong-overview .cycles-preview .cycle-state{
+  flex:none;max-width:none;white-space:nowrap;justify-self:end;
+}
 /* Container-based sizing handles the 315 px right panel without text clipping. */
 .wukong-overview .cycles-preview{container-type:inline-size}
 @container (max-width:370px){
