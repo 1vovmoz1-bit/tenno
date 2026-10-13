@@ -76,7 +76,9 @@
             <span class="db-badges">{#if row.mastered===true}<span class="db-mastered" title="Мастерство подтверждено опытом XPInfo">✦ Мастерство</span>{:else if !progressKnown}<span class="db-unknown" title="Нет истории XPInfo">◇ Неизвестно</span>{/if}{#if row.owned===true}<span class="db-owned">✓ В наличии</span>{/if}</span>
           </span>
         </button>
-      {:else if !loading}<div class="db-message">По выбранным фильтрам предметов нет.</div>{/if}
+      {:else}
+        {#if !loading}<div class="db-message">По выбранным фильтрам предметов нет.</div>{/if}
+      {/each}
     </div>
     <aside class="db-details">
       {#if selected}
