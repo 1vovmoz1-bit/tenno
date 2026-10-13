@@ -13,7 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -93,6 +93,10 @@ class Snapshot:
     protected_mods: int = 0
     mod_instances_without_id: int = 0
     verified_for_trading: bool = True  # False for safe read-only preview of incomplete roots
+    # Public item refs and sanitized XP history only; no account identifiers.
+    progress_xp: dict[str, int] = field(default_factory=dict)
+    progress_known: bool = False
+    owned_equipment: set[str] = field(default_factory=set)
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:
@@ -295,6 +299,30 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
             sync = datetime.fromtimestamp(int(oid[:8], 16), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
         except (ValueError, OverflowError, OSError):
             pass
+    # Mastery progress exists independently from currently equipped/owned items.
+    # The helper's inventory.json exposes XPInfo: sold items may still be mastered.
+    from item_metadata import _normalized_ref
+    progress = {}
+    xp_rows = root.get('XPInfo')
+    progress_known = isinstance(xp_rows, list)
+    if progress_known:
+        for xp_row in xp_rows[:50_000]:
+            if not isinstance(xp_row, dict): continue
+            ref, xp = xp_row.get('ItemType'), xp_row.get('XP')
+            if (not isinstance(ref, str) or not ref.startswith('/Lotus/') or
+                len(ref) > 512 or type(xp) is not int or not 0 <= xp <= 100_000_000):
+                continue
+            ref = _normalized_ref(ref)
+            progress[ref] = max(progress.get(ref, 0), xp)
+    owned_equipment = set()
+    for equipment in ('Suits', 'LongGuns', 'Pistols', 'Melee', 'Sentinels',
+                      'SentinelWeapons', 'SpaceSuits', 'SpaceGuns', 'SpaceMelee'):
+        records = root.get(equipment)
+        if not isinstance(records, list): continue
+        for record in records[:20_000]:
+            ref = record.get('ItemType') if isinstance(record, dict) else None
+            if isinstance(ref, str) and ref.startswith('/Lotus/') and len(ref) <= 512:
+                owned_equipment.add(_normalized_ref(ref))
     # Explicitly discard root now; the app holds only the extracted, trade-related fields.
     mr = root.get("PlayerLevel")
     left = root.get("TradesRemaining")
@@ -302,7 +330,9 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                       trades_left=left if isinstance(left, int) else None,
                       synced_utc=sync, items=list(items.values()), examined_records=examined,
                       fingerprint=fingerprint, protected_mods=protected_mods,
-                      mod_instances_without_id=missing_mod_id)
+                      mod_instances_without_id=missing_mod_id,
+                      progress_xp=progress, progress_known=progress_known,
+                      owned_equipment=owned_equipment)
     # Caller controls the lifetime of the original account JSON.
     return result
 

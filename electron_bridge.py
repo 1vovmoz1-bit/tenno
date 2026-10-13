@@ -394,6 +394,25 @@ class Engine:
             for item in self.items:
                 self.price_cache.apply(item)
 
+    def item_database(self, args):
+        from item_database import load_database, market_links, with_progress
+        # Public WFCD read-only catalog; never modify trading inventory.
+        rows, failed = load_database(refresh=args.get('refresh') is True)
+        with self.lock:
+            market = list(self.catalog)
+            snapshot = self.snapshot
+        # Reuse public WFM disk cache if the asynchronous warmup is pending.
+        if not market:
+            try:
+                cache = json.loads((CACHE_DIR / 'market_items.json').read_text(encoding='utf-8'))
+                market = cache if isinstance(cache, list) else []
+            except (OSError, UnicodeError, ValueError):
+                pass
+        rows = market_links(rows, market)
+        rows, known = with_progress(rows, snapshot)
+        return {'items': rows, 'failed': failed, 'progress_known': known,
+                'synced': snapshot.synced_utc if snapshot else ''}
+
     def sync_catalog(self, _):
         rows = load_catalog()
         with self.lock:
@@ -913,7 +932,7 @@ class Engine:
 
     def dispatch(self, command, args):
         funcs={'status':lambda a:self.state(), 'inventory':lambda a:self.inventory(),
-               'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,
+               'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'detail':self.detail,
                'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,

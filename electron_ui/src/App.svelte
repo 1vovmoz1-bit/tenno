@@ -1,10 +1,11 @@
 <script>
   import {onMount} from 'svelte';
+  import ItemDatabase from './ItemDatabase.svelte';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
 
   const nav=[
-    {name:'Обзор',icon:'◈'}, {name:'Инвентарь',icon:'▦'},
+    {name:'Обзор',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
     {name:'Мои ордера',icon:'⇄'}, {name:'Торговые обращения',icon:'◉'},
     {name:'Аналитика',icon:'▥'}, {name:'Реликвии и события',icon:'◇'}, {name:'Настройки',icon:'⚙'}
   ];
@@ -909,6 +910,8 @@
           {:else}<div class="ux-market-empty"><span>◇</span><strong>Рыночная выборка не загружена</strong><p>Изучи 10 предметов, чтобы увидеть медиану, объём закрытых объявлений и расчётный оборот. Это не подтверждённые сделки.</p><button class="ux-gold-button" onclick={marketStats} disabled={!!busy}>Изучить рынок</button></div>{/if}
         </section>
       </div>
+    {:else if page==='База предметов'}
+      <ItemDatabase/>
     {:else if page==='Реликвии и события'}
       <div class="toolbar"><button class="primary" onclick={fetchWorld}>Обновить мировые события</button><button onclick={()=>{page='Инвентарь';category='relics';}}>Показать мои реликвии →</button></div>
       <section class="panel"><div class="panelhead"><h2>Распознавание наград реликвий</h2><span class="muted">Только скриншот на твоём ПК · OCR без доступа к памяти игры</span></div>

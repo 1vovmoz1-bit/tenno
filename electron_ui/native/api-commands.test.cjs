@@ -43,3 +43,5 @@ test('real IPC forwarder sends previously blocked requests to Python engine',asy
   assert.deepEqual(await forwardApiCall(engine,'run arbitrary code',{}),{ok:false,error:'Команда недоступна'});
   assert.equal(calls.length,7);
 });
+
+test('item database read-only command is on allowlist', async()=>{assert.ok(API.has('item_database'));const r=await forwardApiCall({request:async(c)=>({command:c})},'item_database',{});assert.equal(r.data.command,'item_database');});

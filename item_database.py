@@ -1,0 +1,174 @@
+"""Read-only, public WFCD encyclopedia. Never submit an order from a database row."""
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import json
+import os
+from pathlib import Path
+from urllib.parse import quote
+import re
+import time
+from urllib.request import Request, urlopen
+
+from item_metadata import ROOT_URL, _normalized_ref
+
+CATEGORIES = ('Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
+              'Arch-Melee', 'Archwing', 'SentinelWeapons')
+CACHE_DIR = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'encyclopedia'
+TTL = 7 * 86400
+MAX_SOURCE = 18_000_000
+MAX_CACHE = 4_000_000
+
+
+def _str(value, size=180):
+    return value.strip()[:size] if isinstance(value, str) else ''
+
+
+def _acquisition(item):
+    """Hints come from source drop tables; absence must stay unknown."""
+    sources = []
+    def collect(drops):
+        if isinstance(drops, list):
+            for drop in drops:
+                if not isinstance(drop, dict):
+                    continue
+                location = _str(drop.get('location'), 100)
+                if location and location not in sources:
+                    sources.append(location)
+                if len(sources) >= 3:
+                    return
+    collect(item.get('drops'))
+    for component in (item.get('components') or [])[:12]:
+        if isinstance(component, dict):
+            collect(component.get('drops'))
+        if len(sources) >= 3:
+            break
+    if sources:
+        return 'Источники частей: ' + ', '.join(sources)
+    if item.get('isPrime') is True:
+        return 'Prime: чертежи и части обычно получают из реликвий; уточни доступность на Wiki.'
+    return 'Точный способ получения не указан в каталоге; см. Wiki.'
+
+
+def compact(category, items):
+    result = []
+    seen = set()
+    for item in items:
+        if not isinstance(item, dict) or item.get('masterable') is False:
+            continue
+        ref, name = item.get('uniqueName'), _str(item.get('name'))
+        if not isinstance(ref, str) or not ref.startswith('/Lotus/') or not name:
+            continue
+        key = _normalized_ref(ref)
+        if key in seen:
+            continue
+        seen.add(key)
+        info = {
+            'ref': ref, 'name': name, 'category': category,
+            'image': _str(item.get('imageName'), 220),
+            'prime': item.get('isPrime') is True or bool(re.search(r'\bPrime\b', name)),
+            'description': _str(item.get('description'), 420),
+            'acquisition': _acquisition(item),
+            'wiki': 'https://wiki.warframe.com/w/Special:Search?search=' + quote(name, safe=''),
+            'masteryReq': item.get('masteryReq') if type(item.get('masteryReq')) is int else None,
+            'maxLevel': (item.get('maxLevel') if type(item.get('maxLevel')) is int and
+                         30 <= item['maxLevel'] <= 40 else 30),
+            'criticalChance': item.get('criticalChance') if type(item.get('criticalChance')) in (int, float) else None,
+            'criticalMultiplier': item.get('criticalMultiplier') if type(item.get('criticalMultiplier')) in (int, float) else None,
+            'statusChance': item.get('procChance') if type(item.get('procChance')) in (int, float) else None,
+            'tradable': item.get('tradable') is True,
+        }
+        result.append(info)
+    return result
+
+
+def _read_category(category, directory, refresh=False):
+    file = directory / (category + '.json')
+    def read_cache():
+        try:
+            if file.stat().st_size > MAX_CACHE:
+                return None
+            value = json.loads(file.read_text(encoding='utf-8'))
+            return value if isinstance(value, list) and value else None
+        except (OSError, UnicodeError, ValueError):
+            return None
+    previous = read_cache()
+    if previous is not None and not refresh and time.time() - file.stat().st_mtime < TTL:
+        return previous
+    try:
+        req = Request(ROOT_URL + category + '.json', headers={'User-Agent':'TENNO-TRADE/0.6.5','Accept':'application/json'})
+        with urlopen(req, timeout=30) as response:
+            raw = response.read(MAX_SOURCE + 1)
+        if len(raw) > MAX_SOURCE:
+            raise ValueError('WFCD response exceeds size limit')
+        parsed = json.loads(raw)
+        if not isinstance(parsed, list) or not parsed:
+            raise ValueError('Empty WFCD category')
+        rows = compact(category, parsed)
+        if not rows:
+            raise ValueError('No valid WFCD items')
+        directory.mkdir(parents=True, exist_ok=True)
+        tmp = file.with_suffix('.tmp')
+        try:
+            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(',',':')), encoding='utf-8')
+            os.replace(tmp, file)
+        finally:
+            tmp.unlink(missing_ok=True)
+        return rows
+    except (OSError, TimeoutError, ValueError, UnicodeError):
+        if previous is not None:
+            return previous
+        raise
+
+
+def load_database(directory=CACHE_DIR, refresh=False):
+    all_rows, failed = [], []
+    with ThreadPoolExecutor(max_workers=3, thread_name_prefix='tenno-encyclopedia') as workers:
+        jobs = {workers.submit(_read_category, cat, directory, refresh):cat for cat in CATEGORIES}
+        for job in as_completed(jobs):
+            try:
+                all_rows.extend(job.result())
+            except Exception:
+                failed.append(jobs[job])
+    all_rows.sort(key=lambda r:(r['category'],r['name'].casefold()))
+    return all_rows, sorted(failed)
+
+
+def market_links(rows, market_catalog):
+    """Exact verified WFM catalog name only; never a speculative slug."""
+    names = {}
+    for entry in market_catalog:
+        if not isinstance(entry, dict) or entry.get('tradable') is False:
+            continue
+        i18n = entry.get('i18n')
+        en = i18n.get('en') if isinstance(i18n, dict) else None
+        name = _str(en.get('name') if isinstance(en, dict) else '', 180)
+        slug = _str(entry.get('slug'), 180)
+        if not name or not slug or not re.fullmatch(r'[a-z0-9_]+', slug):
+            continue
+        names.setdefault(name.casefold(), set()).add(slug)
+    result=[]
+    for row in rows:
+        names_to_check = [row['name']] if row.get('tradable') else []
+        if row.get('prime'):
+            names_to_check.append(row['name'] + ' Set')
+        match=set().union(*(names.get(key.casefold(), set()) for key in names_to_check)) if names_to_check else set()
+        result.append({**row, 'market': 'https://warframe.market/items/'+next(iter(match)) if len(match)==1 else ''})
+    return result
+
+
+def with_progress(rows, snapshot):
+    known = bool(snapshot and snapshot.progress_known)
+    xp = snapshot.progress_xp if snapshot else {}
+    owned = snapshot.owned_equipment if snapshot else set()
+    result=[]
+    for row in rows:
+        key=_normalized_ref(row['ref'])
+        value=xp.get(key)
+        rank=row.get('maxLevel') if type(row.get('maxLevel')) is int else 30
+        limit=(1000 if row['category'] in ('Warframes','Archwing') else 500)*rank*rank
+        mastered=bool(type(value) is int and value>=limit) if known else None
+        result.append({**row,'owned':key in owned if snapshot else None,
+                       'mastered':mastered,
+                       'xp':value if known and type(value) is int else None})
+    return result, known
