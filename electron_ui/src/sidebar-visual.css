@@ -8,21 +8,21 @@
 }
 .shell > .sidebar .brand {
   position:relative;
-  gap:12px;
-  padding:12px 8px 54px;
+  gap:8px;
+  padding:12px 8px 65px;
   flex-shrink:0;
 }
 .shell > .sidebar .brand-mark {
   display:block;flex:none;
-  width:41px;height:41px;
+  width:58px;height:58px;
   font-size:0;line-height:0;color:transparent;
   background:url('../public/wukong/navigation/brand.png') center/contain no-repeat;
-  filter:drop-shadow(0 0 7px rgba(231,161,72,.19));
+  filter:drop-shadow(0 0 10px rgba(231,161,72,.26));
 }
 .shell > .sidebar .brand strong {
   display:block;
-  font-size:16.5px;line-height:1.15;
-  font-weight:800;letter-spacing:1.75px;
+  font-size:15px;line-height:1.15;
+  font-weight:800;letter-spacing:1px;
   white-space:nowrap;
   color:#ffdfaa;
   background:linear-gradient(180deg,#fff8e9 3%,#ffdfaa 46%,#d5a36c 100%);
@@ -87,9 +87,9 @@
 }
 .shell > .sidebar nav button:focus-visible{outline:2px solid #f7ce8c;outline-offset:2px}
 @media(max-width:1220px){
-  .shell > .sidebar .brand{gap:6px;padding:12px 3px 51px}
-  .shell > .sidebar .brand-mark{width:32px;height:32px}
-  .shell > .sidebar .brand strong{font-size:13.2px;letter-spacing:.9px}
+  .shell > .sidebar .brand{gap:6px;padding:12px 3px 60px}
+  .shell > .sidebar .brand-mark{width:48px;height:48px}
+  .shell > .sidebar .brand strong{font-size:12.3px;letter-spacing:.6px}
   .shell > .sidebar .brand::after{bottom:31px;width:120px}
   .shell > .sidebar nav button{font-size:11.7px;min-height:46px;gap:6px;padding:10px 3px 10px 7px}
   .shell > .sidebar nav .nav-icon{width:21px;height:21px;flex-basis:21px;background-size:21px 21px}
