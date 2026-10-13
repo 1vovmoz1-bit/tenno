@@ -789,3 +789,18 @@
   }
   .pagehead-meta .pagehead-auth {max-width:calc(100vw - 220px)}
 }
+
+/* Overview: primary platinum price and inline editing in the same order card. */
+.wukong-overview .overview-order-metrics>div>span{font-size:11px;color:#99aeb8}
+.wukong-overview .overview-order-metrics strong.overview-order-price{font-size:30px;line-height:1.1;color:#ffcf83}
+.wukong-overview .overview-order-metrics .plat-inline{display:inline-flex;align-items:center;gap:8px;vertical-align:middle;white-space:nowrap}
+.wukong-overview .overview-order-metrics .plat-inline>span{display:inline;font-size:inherit;line-height:1.1;font-weight:inherit;color:inherit}
+.wukong-overview .overview-order-metrics .tenno-currency-icon-platinum{width:23px;height:22px;flex:none}
+.wukong-overview .overview-order-info{padding:6px 1px;font-size:11px;color:#90a5b1}
+.wukong-overview .overview-order-info span{color:#90a5b1}
+.wukong-overview .overview-order-info strong{font-size:11px;font-weight:550;color:#b8c5cc}
+.wukong-overview .overview-order-fields{margin-top:13px}
+.wukong-overview .overview-order-fields label{gap:5px;font-size:11px}
+.wukong-overview .overview-order-fields input{height:36px;font-size:15px}
+.wukong-overview .overview-order-save-warning{margin:7px 2px 0;color:#f1c27c;font-size:11px;line-height:1.35}
+.wukong-overview .overview-order-market{margin-top:9px;font-size:11px}
