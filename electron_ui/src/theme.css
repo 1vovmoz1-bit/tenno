@@ -176,7 +176,7 @@
 .hero-account-pill::before{content:"";width:7px;height:7px;border-radius:50%;background:#cc6e62;box-shadow:0 0 10px rgba(204,110,98,.8)}
 .hero-account-pill.ok{border-color:rgba(92,168,117,.65);background:rgba(24,71,46,.34);color:#b5f2c8}
 .hero-account-pill.ok::before{background:#66d691;box-shadow:0 0 12px rgba(102,214,145,.85)}
-.hero-account-user{min-width:0;font-size:12px;font-weight:700;color:#f6deb1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero-account-user{min-width:0;font:700 14px/1.15 'Noto Serif Display',Georgia,'Times New Roman',serif;letter-spacing:.35px;color:#ffe0aa;text-shadow:0 1px 4px rgba(0,0,0,.62);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero-auth-btn{
   flex:none;min-width:84px;padding:8px 12px;border-radius:6px;border-color:#cb9b57;
   background:linear-gradient(180deg,rgba(34,49,61,.35),rgba(12,22,30,.82));
@@ -763,8 +763,8 @@
   display:inline-flex;align-items:center;min-width:0;max-width:230px;
   padding:7px 12px;border:1px solid rgba(198,146,79,.62);border-radius:999px;
   background:linear-gradient(180deg,rgba(24,39,49,.94),rgba(13,24,32,.95));
-  font:700 12px/1.15 'Segoe UI Variable',Inter,'Segoe UI',system-ui,sans-serif;
-  letter-spacing:.25px;color:#f5d9a4;white-space:nowrap;
+  font:700 14px/1.15 'Noto Serif Display',Georgia,'Times New Roman',serif;
+  letter-spacing:.35px;color:#ffe0aa;text-shadow:0 1px 4px rgba(0,0,0,.62);white-space:nowrap;
   overflow:hidden;text-overflow:ellipsis;
   box-shadow:inset 0 1px rgba(255,221,171,.14),0 0 14px rgba(0,0,0,.18);
 }
