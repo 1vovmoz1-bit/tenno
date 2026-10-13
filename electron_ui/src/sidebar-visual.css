@@ -58,12 +58,11 @@
 }
 .shell > .sidebar nav button:nth-child(1) .nav-icon{background-image:url('../public/wukong/navigation/overview.png')}
 .shell > .sidebar nav button:nth-child(2) .nav-icon{background-image:url('../public/wukong/navigation/inventory.png')}
-.shell > .sidebar nav button:nth-child(3) .nav-icon{background-image:url('../public/wukong/navigation/database.svg')}
-.shell > .sidebar nav button:nth-child(4) .nav-icon{background-image:url('../public/wukong/navigation/orders.png')}
-.shell > .sidebar nav button:nth-child(5) .nav-icon{background-image:url('../public/wukong/navigation/inquiries.png')}
-.shell > .sidebar nav button:nth-child(6) .nav-icon{background-image:url('../public/wukong/navigation/analytics.png')}
-.shell > .sidebar nav button:nth-child(7) .nav-icon{background-image:url('../public/wukong/navigation/relics.png')}
-.shell > .sidebar nav button:nth-child(8) .nav-icon{background-image:url('../public/wukong/navigation/settings.png')}
+.shell > .sidebar nav button:nth-child(3) .nav-icon{background-image:url('../public/wukong/navigation/orders.png')}
+.shell > .sidebar nav button:nth-child(4) .nav-icon{background-image:url('../public/wukong/navigation/inquiries.png')}
+.shell > .sidebar nav button:nth-child(5) .nav-icon{background-image:url('../public/wukong/navigation/analytics.png')}
+.shell > .sidebar nav button:nth-child(6) .nav-icon{background-image:url('../public/wukong/navigation/relics.png')}
+.shell > .sidebar nav button:nth-child(7) .nav-icon{background-image:url('../public/wukong/navigation/settings.png')}
 .shell > .sidebar nav button:hover:not(.active){
   background:linear-gradient(95deg,rgba(206,147,76,.13),rgba(35,50,56,.30) 67%,transparent);
   color:#ffe2b1;border-left-color:rgba(222,164,82,.60);
@@ -171,12 +170,7 @@
   .shell > .sidebar .brand strong::after { animation:none;background-position:center; }
 }
 
-/* Database inserted at position 3: preserve every original nav icon. */
+/* Catalog book icon only; all other existing sidebar art is preserved. */
 .shell > .sidebar nav button:nth-child(3) .nav-icon {
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d9aa66' stroke-width='1.65' stroke-linejoin='round'%3E%3Cpath d='M4 3.5h6a3 3 0 0 1 3 3v14a3 3 0 0 0-3-2H4zM13 6.5a3 3 0 0 1 3-3h5v15h-5a3 3 0 0 0-3 2'/%3E%3Cpath d='M6.5 7h3M6.5 10h3M16 7h2.5'/%3E%3C/svg%3E");
 }
-.shell > .sidebar nav button:nth-child(4) .nav-icon {background-image:url('../public/wukong/navigation/orders.png')}
-.shell > .sidebar nav button:nth-child(5) .nav-icon {background-image:url('../public/wukong/navigation/inquiries.png')}
-.shell > .sidebar nav button:nth-child(6) .nav-icon {background-image:url('../public/wukong/navigation/analytics.png')}
-.shell > .sidebar nav button:nth-child(7) .nav-icon {background-image:url('../public/wukong/navigation/relics.png')}
-.shell > .sidebar nav button:nth-child(8) .nav-icon {background-image:url('../public/wukong/navigation/settings.png')}

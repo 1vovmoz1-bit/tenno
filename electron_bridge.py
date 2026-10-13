@@ -39,7 +39,7 @@ from relic_prices import RelicPriceCache
 from inventory_prices import InventoryPriceCache
 from relic_contents import get_relic_contents
 from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
-from order_market import PublicOrderMarket
+from order_market import PublicOrderMarket, price_guidance
 
 MAX_INBOUND = 160_000
 SEND_LOCK = threading.Lock()
@@ -187,7 +187,8 @@ class Engine:
             # Emit the updated inventory with its enriched names and images.
             # No credentials or decrypted source snapshot are sent here.
             send({'event': 'public_cache', 'value': {
-                'source': source, 'inventory': self.inventory()}})
+                'source': source, 'inventory': self.inventory(),
+                'orders': self._order_rows() if source == 'wfm' and self.orders else None}})
         except Exception:
             # Automatic cache refresh must never prevent other operations.
             send({'event': 'public_cache_error', 'value': {
@@ -395,13 +396,12 @@ class Engine:
 
     def item_database(self, args):
         from item_database import load_database, market_links, with_progress
-        # Public reference data is cached separately; never mutate the WFM trading catalog.
+        # Public WFCD read-only catalog; never modify trading inventory.
         rows, failed = load_database(refresh=args.get('refresh') is True)
         with self.lock:
             market = list(self.catalog)
             snapshot = self.snapshot
-        # Offline WFM cache may be ready while the async in-memory catalog is not.
-        # Reading the existing cache never triggers an API request or changes orders.
+        # Reuse public WFM disk cache if the asynchronous warmup is pending.
         if not market:
             try:
                 cache = json.loads((CACHE_DIR / 'market_items.json').read_text(encoding='utf-8'))
@@ -498,6 +498,10 @@ class Engine:
         result=self.public_order_market.fetch(item_id=item_id,
             rank=order.get('rank'),charges=order.get('charges'),subtype=order.get('subtype'),
             own_name=self.trade.username)
+        # Advice is read-only; comparing a SELL order with BUY quotes is unsafe.
+        result = dict(result)
+        result['price_guidance'] = price_guidance(result, own_price=order.get('platinum'),
+            own_per_trade=order.get('perTrade') or 1, side=order.get('type'))
         return result
 
     def prices_start(self, args):
@@ -639,11 +643,22 @@ class Engine:
     def _order_rows(self):
         with self.lock:
             originals = list(self.orders)
+            catalog_index = {r.get('id'):r for r in self.catalog if isinstance(r,dict) and r.get('id')}
+            local_index = {i.market_id:i for i in self.items if i.market_id}
         result = []
         for order in originals:
             row = dict(order)
-            names = self._item_names(order)
-            row['display_name'] = names[0] if names else str(order.get('itemId') or 'Неизвестный предмет')
+            item_id = str(order.get('itemId') or '')
+            record = catalog_index.get(item_id) or {}
+            translations = record.get('i18n') if isinstance(record.get('i18n'),dict) else {}
+            en = (translations.get('en') or {}).get('name') if isinstance(translations.get('en'),dict) else None
+            ru = (translations.get('ru') or {}).get('name') if isinstance(translations.get('ru'),dict) else None
+            local = local_index.get(item_id)
+            row['display_name'] = (en if isinstance(en,str) and en.strip() else
+                local.name if local and local.name else str(record.get('slug') or item_id or 'Неизвестный предмет'))
+            # Append only catalog-verified RU; no invented transliteration.
+            row['ru_name'] = (ru.strip() if isinstance(ru,str) and ru.strip()
+                and ru.strip().casefold()!=str(row['display_name']).strip().casefold() else '')
             result.append(row)
         return result
 
@@ -735,8 +750,11 @@ class Engine:
     def stats(self, args):
         period = str(args.get('period','30d'))
         if period not in ('1d','7d','30d','all'): raise ValueError('Неизвестный период')
+        # Only successful EE.log game_trade entries belong under confirmed trades.
+        # Incoming WFM inquiries and edited/closed orders must never masquerade as sales.
+        confirmed=[entry for entry in self.journal.entries if entry.get('event')=='game_trade']
         return {'personal':personal_report(self.journal.entries,self.costs.values,period=period),
-                'history':list(reversed(self.journal.entries[-100:])),
+                'history':list(reversed(confirmed[-100:])),
                 'costs':self.costs.values}
 
     def cost(self, args):
