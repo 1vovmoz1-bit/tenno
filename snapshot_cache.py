@@ -45,7 +45,9 @@ def save_last_snapshot(sn: Snapshot, path: Path = CACHE_PATH) -> None:
     _atomic_json(path, {'schema': SCHEMA, 'saved_utc': datetime.now(timezone.utc).isoformat(),
                         'synced_utc': sn.synced_utc, 'mastery_rank': sn.mastery_rank,
                         'trades_left': sn.trades_left, 'examined_records': sn.examined_records,
-                        'fingerprint': sn.fingerprint, 'items': [_safe_item(x) for x in sn.items]})
+                        'fingerprint': sn.fingerprint, 'items': [_safe_item(x) for x in sn.items],
+                        'progress_known': sn.progress_known,
+                        'progress_xp': sn.progress_xp, 'owned_equipment': sorted(sn.owned_equipment)})
 
 
 def load_last_snapshot(path: Path = CACHE_PATH) -> tuple[Snapshot, str] | None:
@@ -73,11 +75,20 @@ def load_last_snapshot(path: Path = CACHE_PATH) -> tuple[Snapshot, str] | None:
                 return None
             items.append(Item(key=f'{source}:{ref}:{rank}', source=source, game_ref=ref,
                               quantity=qty, equipped_quantity=equipped, rank=rank, charges=charges))
+        xp = saved.get('progress_xp')
+        xp = {ref: value for ref, value in xp.items()
+              if isinstance(ref, str) and ref.startswith('/lotus/') and len(ref) <= 512
+              and type(value) is int and 0 <= value <= 100_000_000} if isinstance(xp, dict) else {}
+        owned = saved.get('owned_equipment')
+        owned = {ref for ref in owned if isinstance(ref, str) and ref.startswith('/lotus/')
+                 and len(ref) <= 512} if isinstance(owned, list) else set()
         sn = Snapshot(mastery_rank=saved.get('mastery_rank') if type(saved.get('mastery_rank')) is int else None,
                       trades_left=saved.get('trades_left') if type(saved.get('trades_left')) is int else None,
                       synced_utc=str(saved.get('synced_utc') or 'Неизвестно'), items=items,
                       examined_records=int(saved.get('examined_records') or len(items)),
-                      fingerprint=str(saved.get('fingerprint') or ''), verified_for_trading=False)
+                      fingerprint=str(saved.get('fingerprint') or ''), verified_for_trading=False,
+                      progress_xp=xp, progress_known=saved.get('progress_known') is True,
+                      owned_equipment=owned)
         return sn, str(saved.get('saved_utc') or '')
     except (OSError, ValueError, TypeError, OverflowError, UnicodeError):
         return None

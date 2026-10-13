@@ -1,0 +1,79 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from core import snapshot_from_root
+from item_database import compact, market_links, with_progress, _read_category
+from snapshot_cache import save_last_snapshot, load_last_snapshot
+
+
+class ItemDatabaseTest(unittest.TestCase):
+    def frame(self):
+        return {'uniqueName':'/Lotus/Powersuits/Wukong/Wukong','name':'Wukong',
+                'isPrime':False,'imageName':'wukong.png',
+                'masterable':True,'components':[{'drops':[{'location':'Sedna: mission'}]}]}
+
+    def test_compact_source_and_missing_source(self):
+        a=compact('Warframes',[self.frame()])[0]
+        self.assertIn('Sedna',a['acquisition'])
+        self.assertEqual(a['name'],'Wukong')
+        b=compact('Primary',[{'uniqueName':'/Lotus/Weapons/Braton','name':'Braton'}])[0]
+        self.assertIn('не указан',b['acquisition'])
+
+    def test_market_only_exact_name(self):
+        frame=self.frame()
+        frame.update(name='Wukong Prime',isPrime=True)
+        rows=compact('Warframes',[frame])
+        market=[{'slug':'wukong_prime_set','i18n':{'en':{'name':'Wukong Prime Set'}}},
+                {'slug':'totally_different','i18n':{'en':{'name':'Wukong'}}}]
+        self.assertEqual(market_links(rows,market)[0]['market'],'https://warframe.market/items/wukong_prime_set')
+        self.assertEqual(market_links(rows,[{'slug':'wukong_prime','i18n':{'en':{'name':'Unrelated Name'}}}])[0]['market'],'')
+
+    def test_mastery_after_selling_and_unknown(self):
+        root={'MiscItems':[{'ItemType':'/Lotus/Types/Items/MiscItems/OrokinCell','ItemCount':1}], 'Recipes':[], 'RawUpgrades':[], 'Upgrades':[],
+              'XPInfo':[{'ItemType':'/Lotus/Powersuits/Wukong/Wukong','XP':900000},
+                        {'ItemType':'/Lotus/Weapons/Braton','XP':225000}],
+              'Suits':[], 'LongGuns':[{'ItemType':'/Lotus/Weapons/Braton'}]}
+        snapshot=snapshot_from_root(root)
+        rows=compact('Warframes',[self.frame()])+compact('Primary',[{'uniqueName':'/Lotus/Weapons/Braton','name':'Braton'}])
+        merged,known=with_progress(rows,snapshot)
+        self.assertTrue(known)
+        self.assertTrue(merged[0]['mastered'])
+        self.assertFalse(merged[0]['owned'])
+        self.assertFalse(merged[1]['mastered'])
+        self.assertTrue(merged[1]['owned'])
+        with tempfile.TemporaryDirectory() as tmp:
+            file=Path(tmp)/'snapshot.json'
+            save_last_snapshot(snapshot,file)
+            restored=load_last_snapshot(file)[0]
+            rerun,known=with_progress(rows,restored)
+            self.assertTrue(known)
+            self.assertEqual(merged,rerun)
+        root.pop('XPInfo')
+        old=snapshot_from_root(root)
+        result,known=with_progress(rows,old)
+        self.assertFalse(known)
+        self.assertIsNone(result[0]['mastered'])
+
+    def test_max_rank_40_requires_max_experience(self):
+        row={'uniqueName':'/Lotus/Weapons/KuvaExample','name':'Kuva Example','maxLevel':40}
+        rows=compact('Primary',[row])
+        root={'MiscItems':[], 'XPInfo':[{'ItemType':row['uniqueName'],'XP':450000}], 'LongGuns':[]}
+        low=with_progress(rows,snapshot_from_root(root))[0][0]
+        self.assertFalse(low['mastered'])
+        root['XPInfo'][0]['XP']=800000
+        high=with_progress(rows,snapshot_from_root(root))[0][0]
+        self.assertTrue(high['mastered'])
+
+    def test_offline_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/'Warframes.json'
+            source.write_text('[{"ref":"/Lotus/Powersuits/Wukong/Wukong","name":"Wukong","category":"Warframes"}]',encoding='utf-8')
+            with patch('item_database.urlopen',side_effect=OSError('offline')):
+                result=_read_category('Warframes',Path(tmp),refresh=True)
+            self.assertEqual(len(result),1)
+
+
+if __name__=='__main__':
+    unittest.main()
