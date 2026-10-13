@@ -97,3 +97,75 @@
 @media(prefers-reduced-motion:reduce){
   .shell > .sidebar nav button,.shell > .sidebar nav .nav-icon{transition:none!important}
 }
+
+/* Creator's signature in the existing brand slot. The Wukong emblem, title,
+   navigation and sidebar dimensions remain unchanged. */
+.shell > .sidebar .brand > div {
+  position:relative;
+  min-width:0;
+  flex:1 1 auto;
+  padding-top:22px;
+}
+.shell > .sidebar .brand > div::before {
+  content:"by";
+  position:absolute;
+  top:0;
+  left:0;
+  font:italic 10px/20px Georgia,'Times New Roman',serif;
+  color:#a99579;
+  pointer-events:none;
+}
+.shell > .sidebar .brand > div::after {
+  content:"Monkeyking";
+  position:absolute;
+  top:-1px;
+  left:15px;
+  white-space:nowrap;
+  font:italic 700 15px/21px Georgia,'Times New Roman',serif;
+  letter-spacing:-.4px;
+  background:linear-gradient(180deg,#fff0d7,#d2a362);
+  -webkit-background-clip:text;
+  background-clip:text;
+  -webkit-text-fill-color:transparent;
+  color:transparent;
+  pointer-events:none;
+}
+.shell > .sidebar .brand strong {
+  position:relative;
+  margin-top:11px;
+}
+/* Persistent etched line: only the soft reflection moves back and forth. */
+.shell > .sidebar .brand strong::before,
+.shell > .sidebar .brand strong::after {
+  content:"";
+  position:absolute;
+  left:0;
+  width:min(130px,100%);
+  pointer-events:none;
+}
+.shell > .sidebar .brand strong::before {
+  top:-8px;
+  height:1px;
+  opacity:.8;
+  background:linear-gradient(90deg,transparent,#b79762 14%,#e3c18a 50%,#b79762 86%,transparent);
+}
+.shell > .sidebar .brand strong::after {
+  top:-13px;
+  height:11px;
+  opacity:.8;
+  background:radial-gradient(ellipse,rgba(255,236,197,.51) 0%,rgba(245,212,156,.21) 35%,rgba(224,174,102,.05) 65%,transparent 82%) left center / 39px 11px no-repeat;
+  filter:blur(2.6px);
+  animation:tenno-creator-glide 5.6s ease-in-out infinite alternate;
+}
+@keyframes tenno-creator-glide {
+  from { background-position:0% center; }
+  to { background-position:100% center; }
+}
+@media(max-width:1220px) {
+  .shell > .sidebar .brand > div { padding-top:21px; }
+  .shell > .sidebar .brand > div::after { font-size:13px;left:13px; }
+  .shell > .sidebar .brand strong { margin-top:9px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .shell > .sidebar .brand strong::after { animation:none;background-position:center; }
+}
