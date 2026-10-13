@@ -1,0 +1,29 @@
+# Generated build artifacts and local caches: not project source
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+**/backend_dist/
+**/_pybuild/
+**/release/
+**/release_stage/
+**/dist/
+build_logs/
+*.log
+*.spec
+# Additional build artifacts
+electron_ui/_ui_build/
+native_webview2/build/
+*.exe
+*.zip
+# Private local data
+.env
+.env.*
+*.sqlite
+*.sqlite3
+*.db
+*.pem
+*.p12
+*.pfx

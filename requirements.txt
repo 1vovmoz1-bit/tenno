@@ -1,0 +1,9 @@
+# Dependencies are bundled with tenno_engine.exe by PyInstaller.
+# The installed application does not need system Python or pip.
+PyInstaller>=6.10,<7
+cryptography>=43,<48
+psutil>=6,<8
+websocket-client>=1.8,<2
+Pillow>=11,<13
+pytesseract>=0.3.13,<0.4
+winotify>=1.1,<2

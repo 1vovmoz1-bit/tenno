@@ -1,0 +1,288 @@
+"""Read-only screen OCR for relic rewards.
+
+This module never opens game files, processes, memory, network sockets used by the
+client, or sends any input to the game. It only accepts a PIL image and a PUBLIC
+market catalog. Any low-confidence result stays unresolved.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from pathlib import Path
+from typing import Iterable
+import os
+import re
+import shutil
+import unicodedata
+import threading
+from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+# Proportions of the central 4-choice reward row, USER-CALIBRATABLE.
+DEFAULT_ROI = (0.085, 0.38, 0.915, 0.66)
+SLOT_COUNT = 4
+
+
+@dataclass(frozen=True)
+class RewardMatch:
+    raw: str
+    name: str = ""
+    slug: str = ""
+    score: float = 0.0
+    ducats: int | None = None
+    problem: str = ""
+
+
+def normalize_name(value: str) -> str:
+    value = unicodedata.normalize('NFKC', value or '').casefold().replace('ё', 'е')
+    value = re.sub(r'[^\w\s]', ' ', value, flags=re.UNICODE)
+    return ' '.join(value.split())
+
+
+def validate_roi(roi: Iterable[float]) -> tuple[float, float, float, float]:
+    try:
+        a, b, c, d = (float(v) for v in roi)
+    except (TypeError, ValueError) as ex:
+        raise ValueError('Область сканирования должна содержать 4 числа') from ex
+    if not (0 <= a < c <= 1 and 0 <= b < d <= 1):
+        raise ValueError('Неверные границы области сканирования')
+    if c-a < .35 or d-b < .035:
+        raise ValueError('Выдели всю полосу с четырьмя наградами')
+    return (a, b, c, d)
+
+
+def crop_reward_slots(image, roi=DEFAULT_ROI):
+    """Crop FOUR strips of screenshot; input image is never modified or saved."""
+    x0, y0, x1, y1 = validate_roi(roi)
+    w, h = image.size
+    left, right = round(x0*w), round(x1*w)
+    top, bottom = round(y0*h), round(y1*h)
+    if w < 300 or h < 200 or right-left < 200 or bottom-top < 10:
+        raise ValueError('Слишком маленький снимок или область сканирования')
+    return [image.crop((round(left+(right-left)*i/4), top,
+                        round(left+(right-left)*(i+1)/4), bottom))
+            for i in range(SLOT_COUNT)]
+
+
+def locate_tesseract() -> str:
+    """Prefer the portable OCR runtime next to the Windows EXE.
+
+    Works both from a source checkout and from a PyInstaller onedir bundle.
+    Does not run installers, elevate privileges, or touch the game client.
+    """
+    import sys
+    portable_dirs = []
+    if getattr(sys, 'frozen', False):
+        portable_dirs.append(Path(sys.executable).resolve().parent / 'tools' / 'tesseract')
+        portable_dirs.append(Path(getattr(sys, '_MEIPASS', '')) / 'tools' / 'tesseract')
+    portable_dirs.append(Path(__file__).resolve().parent / 'tools' / 'tesseract')
+    for directory in portable_dirs:
+        exe = directory / 'tesseract.exe'
+        if exe.is_file():
+            if (directory / 'tessdata' / 'rus.traineddata').is_file() and (directory / 'tessdata' / 'eng.traineddata').is_file():
+                os.environ['TESSDATA_PREFIX'] = str(directory / 'tessdata')
+            return str(exe)
+    candidates = [os.environ.get('TESSERACT_CMD'), shutil.which('tesseract')]
+    if os.name == 'nt':
+        candidates.extend([
+            str(Path(os.environ.get('PROGRAMFILES', 'C:/Program Files')) / 'Tesseract-OCR/tesseract.exe'),
+            str(Path(os.environ.get('LOCALAPPDATA', '')) / 'Programs/Tesseract-OCR/tesseract.exe'),
+        ])
+    for name in candidates:
+        if name and Path(name).is_file():
+            return str(name)
+    raise RuntimeError('Tesseract OCR не найден. Для Portable используй сборку с каталогом tools/tesseract и языками rus+eng.')
+
+
+def ocr_strings(image, lang: str = 'rus+eng') -> list[str]:
+    """Tesseract is a separate OCR engine. No game hooking / file writes."""
+    from PIL import ImageOps, ImageEnhance, ImageFilter
+    import pytesseract
+    pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
+    base = ImageOps.autocontrast(ImageOps.grayscale(image)).resize((image.width*3, image.height*3))
+    base = ImageEnhance.Contrast(base).enhance(1.8).filter(ImageFilter.SHARPEN)
+    inverse = ImageOps.invert(base)
+    # White text on a dark game UI or dark text on a light background.
+    candidates = []
+    for prepared in (base, inverse):
+        for psm in (6, 7):
+            try:
+                text = pytesseract.image_to_string(prepared, lang=lang,
+                            config=f'--psm {psm}').strip()
+            except pytesseract.TesseractError as exc:
+                raise RuntimeError('Tesseract не распознаёт rus+eng: проверь установку языковых пакетов.') from exc
+            if text and text not in candidates:
+                candidates.append(text)
+    return candidates
+
+
+def item_labels(item: dict) -> list[str]:
+    i18n = item.get('i18n') if isinstance(item.get('i18n'), dict) else {}
+    labels = []
+    for code in ('ru', 'en'):
+        trans = i18n.get(code)
+        if isinstance(trans, dict) and isinstance(trans.get('name'), str):
+            labels.append(trans['name'])
+    return labels
+
+
+def _ocr_phrases(text: str):
+    lines = [v.strip() for v in text.splitlines() if v.strip()]
+    phrases = [text.replace('\n', ' ')] + lines
+    if len(lines) > 1:
+        phrases.extend(' '.join(lines[i:i+2]) for i in range(len(lines)-1))
+    return [normalize_name(v) for v in phrases if len(normalize_name(v)) >= 5]
+
+
+class CatalogMatchIndex:
+    """Immutable, reusable in-memory lookup. No requests or game access.
+
+    Exact names use O(1) lookup. OCR typos use an n-gram shortlist instead of
+    comparing every name in the WFM catalog for every one of four slots.
+    """
+    def __init__(self, catalog: list[dict]):
+        self.labels: list[tuple[str, dict]] = []
+        self.exact: dict[str, list[int]] = defaultdict(list)
+        self.grams: dict[str, list[int]] = defaultdict(list)
+        for entry in catalog:
+            if not isinstance(entry, dict) or not isinstance(entry.get('slug'), str):
+                continue
+            for label in dict.fromkeys(normalize_name(v) for v in item_labels(entry)):
+                if len(label) < 5:
+                    continue
+                pos = len(self.labels)
+                self.labels.append((label, entry))
+                self.exact[label].append(pos)
+                for gram in _grams(label):
+                    self.grams[gram].append(pos)
+
+    def shortlist(self, phrase: str, limit: int = 160) -> list[int]:
+        exact = self.exact.get(phrase)
+        if exact:
+            return exact
+        shared = Counter()
+        for gram in _grams(phrase):
+            shared.update(self.grams.get(gram, ()))
+        # A shortlist is intentionally conservative: unrecognized/ambiguous
+        # OCR returns "check name", never a guessed sellable market item.
+        return [pos for pos, count in shared.most_common(limit) if count >= 1]
+
+
+def _grams(text: str) -> set[str]:
+    return {text[i:i+3] for i in range(max(0, len(text)-2))}
+
+
+_index_lock = threading.Lock()
+_index_catalog = None
+_index_value: CatalogMatchIndex | None = None
+
+
+def catalog_index(catalog: list[dict]) -> CatalogMatchIndex:
+    global _index_catalog, _index_value
+    with _index_lock:
+        if _index_catalog is not catalog or _index_value is None:
+            _index_value = CatalogMatchIndex(catalog)
+            _index_catalog = catalog
+        return _index_value
+
+
+def _match_from_item(item: dict, raw: str, score: float) -> RewardMatch:
+    ru = item.get('i18n', {}).get('ru', {})
+    en = item.get('i18n', {}).get('en', {})
+    name = (ru.get('name') if isinstance(ru, dict) else None) or (en.get('name') if isinstance(en, dict) else None) or item['slug']
+    ducats = item.get('ducats')
+    if not isinstance(ducats, int) or isinstance(ducats, bool):
+        ducats = None
+    return RewardMatch(raw=raw, name=name, slug=item['slug'], score=round(score, 3), ducats=ducats)
+
+
+def best_catalog_match(variants: list[str], catalog: list[dict]) -> RewardMatch:
+    """Fail closed on disputed names, using a cached exact/fuzzy index."""
+    phrases = list(dict.fromkeys(p for text in variants for p in _ocr_phrases(text)))
+    if not phrases:
+        return RewardMatch(raw='', problem='Не удалось прочитать название')
+    index = catalog_index(catalog)
+    # Exact hit still checks whether multiple distinct slugs share the name.
+    exact_matches = [(phrase, index.exact[phrase]) for phrase in phrases if phrase in index.exact]
+    if exact_matches:
+        for phrase, positions in exact_matches:
+            slugs = {index.labels[i][1]['slug'] for i in positions}
+            if len(slugs) == 1:
+                return _match_from_item(index.labels[positions[0]][1], phrase, 1.0)
+        return RewardMatch(raw=' '.join(variants)[:120], score=1.0,
+                           problem='Несколько предметов с одинаковым названием')
+    ranked: dict[str, tuple[float, dict, str]] = {}
+    for phrase in phrases:
+        for pos in index.shortlist(phrase):
+            label, entry = index.labels[pos]
+            score = SequenceMatcher(None, phrase, label).ratio()
+            slug = entry['slug']
+            if score > ranked.get(slug, (0., None, None))[0]:
+                ranked[slug] = (score, entry, phrase)
+    if not ranked:
+        return RewardMatch(raw=' '.join(variants)[:100], problem='Нет совпадений с каталогом')
+    top = sorted(ranked.values(), key=lambda r: r[0], reverse=True)
+    score, item, found = top[0]
+    runner = top[1][0] if len(top) > 1 else 0.
+    if score < .91 or (score < .999 and score-runner < .06):
+        return RewardMatch(raw=' '.join(variants)[:120], score=round(score,3),
+                           problem='Распознавание неоднозначно — проверь название')
+    return _match_from_item(item, found, score)
+
+def recognize_rewards(image, catalog: list[dict], roi=DEFAULT_ROI, ocr_func=ocr_strings) -> list[RewardMatch]:
+    """Four independent OCR passes. No gameplay automation, no screenshots saved."""
+    return [best_catalog_match(ocr_func(crop), catalog) for crop in crop_reward_slots(image,roi)]
+
+
+def ocr_strings_quick(image, lang: str = 'eng+rus', *, invert: bool = True) -> list[str]:
+    """One fast local OCR pass per slot; comprehensive OCR is the fallback."""
+    from PIL import ImageOps, ImageEnhance
+    import pytesseract
+    pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
+    cleaned = ImageOps.autocontrast(ImageOps.grayscale(image))
+    if invert:
+        cleaned = ImageOps.invert(cleaned)
+    # 2x prevents expensive 3x pixel inflation on HD / 4K screenshots.
+    cleaned = cleaned.resize((image.width*2, image.height*2))
+    cleaned = ImageEnhance.Contrast(cleaned).enhance(1.5)
+    try:
+        text = pytesseract.image_to_string(cleaned, lang=lang, config='--psm 6', timeout=2.2).strip()
+    except (pytesseract.TesseractError, RuntimeError) as exc:
+        raise RuntimeError('OCR не ответил вовремя или отсутствуют языковые пакеты rus+eng') from exc
+    return [text] if text else []
+
+
+def recognize_rewards_quick(image, catalog: list[dict], roi=DEFAULT_ROI, *,
+                            ocr_func=ocr_strings_quick, fallback=False) -> list[RewardMatch]:
+    """Parallel, bounded OCR; never block the reward selection on exhaustive OCR.
+
+    `fallback=True` tries one alternative contrast on unresolved slots rather
+    than the former 4 extra Tesseract executions per unresolved slot.
+    """
+    crops = crop_reward_slots(image, roi)
+    index = catalog_index(catalog)  # warm only once for each catalog object
+    del index
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix='relic-ocr') as pool:
+        futures = [pool.submit(ocr_func, part) for part in crops]
+        texts = []
+        for future in futures:
+            try:
+                texts.append(future.result())
+            except Exception:
+                texts.append([])
+    found = [best_catalog_match(v, catalog) for v in texts]
+    if fallback:
+        remaining = [i for i, item in enumerate(found) if not item.slug]
+        # Only one further pass, only for missing slots. Background/network
+        # price lookups are never performed in this OCR function.
+        if remaining and ocr_func is ocr_strings_quick:
+            with ThreadPoolExecutor(max_workers=min(2, len(remaining)), thread_name_prefix='relic-verify') as pool:
+                futures = {idx: pool.submit(ocr_strings_quick, crops[idx], invert=False) for idx in remaining}
+                for idx, future in futures.items():
+                    try:
+                        alt = best_catalog_match(future.result(), catalog)
+                        if alt.slug:
+                            found[idx] = alt
+                    except Exception:
+                        pass
+    return found

@@ -1,0 +1,23 @@
+'use strict';
+const {contextBridge,ipcRenderer}=require('electron');
+const listen=(channel,callback)=>{
+  if(typeof callback!=='function')return ()=>{};
+  const handler=(_event,value)=>callback(value);
+  ipcRenderer.on(channel,handler);
+  return ()=>ipcRenderer.removeListener(channel,handler);
+};
+contextBridge.exposeInMainWorld('tenno',Object.freeze({
+  health:()=>ipcRenderer.invoke('health'),
+  test:()=>ipcRenderer.invoke('test-notification'),
+  call:(command,args={})=>ipcRenderer.invoke('api-call',command,args),
+  chooseInventory:()=>ipcRenderer.invoke('choose-inventory'),
+  login:()=>ipcRenderer.invoke('login-market'),
+  logout:()=>ipcRenderer.invoke('logout-market'),
+  diagnosticsCopy:()=>ipcRenderer.invoke('diagnostics-copy'),
+  diagnosticsSave:()=>ipcRenderer.invoke('diagnostics-save'),
+  diagnosticsOpen:()=>ipcRenderer.invoke('diagnostics-open'),
+  onTrade:callback=>listen('trade',callback),
+  onHealth:callback=>listen('health',callback),
+  onBackend:callback=>listen('backend',callback),
+  onNotice:callback=>listen('notice',callback),
+}));

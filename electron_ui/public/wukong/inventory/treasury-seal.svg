@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256"><defs>
+<linearGradient id="metal" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#715025"/><stop offset=".28" stop-color="#f9d58b"/><stop offset=".5" stop-color="#c89646"/><stop offset=".76" stop-color="#ffe3a6"/><stop offset="1" stop-color="#95632a"/></linearGradient>
+<radialGradient id="core"><stop stop-color="#a7803a" stop-opacity=".34"/><stop offset="1" stop-color="#14202a" stop-opacity=".03"/></radialGradient></defs>
+<circle cx="128" cy="128" r="111" fill="url(#core)" stroke="url(#metal)" stroke-width="2.5"/>
+<circle cx="128" cy="128" r="97" fill="none" stroke="#bd914f" stroke-width="1" opacity=".8"/>
+<circle cx="128" cy="128" r="78" fill="none" stroke="#b28642" stroke-width="1.5" stroke-dasharray="2 7" opacity=".6"/>
+<g fill="none" stroke="url(#metal)" stroke-width="3.5" stroke-linejoin="round"><path d="M128 66 L189 127 L128 188 L67 127 Z"/><path d="M128 92 L164 127 L128 163 L92 127 Z"/></g>
+<path d="M128 48 L138 64 L128 81 L118 64 Z M128 174 L138 191 L128 208 L118 191 Z M48 128 L64 118 L81 128 L64 138 Z M175 128 L192 118 L208 128 L192 138 Z" fill="url(#metal)"/>
+<path d="M97 127 L128 97 L159 127 L128 159 Z" fill="url(#metal)" opacity=".2"/></svg>

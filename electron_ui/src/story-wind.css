@@ -1,0 +1,204 @@
+/* TENNO TRADE / Wukong Visual Master 0.3
+ * Universal journey wind + Stage 3 Treasury. Design-only; no markup layout edits.
+ * All art below is a separate transparent PNG asset in /public/wukong/story-wind.
+ * Original illustration layers remain independent of UI text and controls.
+ */
+.shell[data-wukong-scene] .workspace { position:relative; isolation:isolate; }
+.shell[data-wukong-scene] .workspace > :not(.wukong-wind-transition) {
+  position:relative; z-index:1;
+}
+/* On the home view, retain the original Wukong hero without extra permanent art. */
+.shell[data-wukong-scene]:not(.wukong-overview) .workspace {
+  background-color:#08131c;
+  background-image:
+    linear-gradient(180deg,rgba(4,11,17,.52),rgba(6,16,24,.30) 44%,rgba(5,14,22,.70) 100%),
+    url('../public/wukong/inventory/treasury-backdrop.webp');
+  background-repeat:no-repeat;
+  background-position:center top,center top;
+  background-size:100% 100%,cover;
+}
+/* One shared mountain landscape connects all seven chapters to the Overview. */
+.shell[data-wukong-scene]:not(.wukong-overview) .sidebar {
+  position:relative; isolation:isolate; overflow:hidden;
+  background:linear-gradient(180deg,#08141e 0%,#0c1923 60%,#091218 100%);
+  border-right-color:rgba(202,149,70,.8);
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .sidebar::before {
+  content:"";pointer-events:none;position:absolute;z-index:-1;
+  inset:auto -10px 0 -10px;height:54%;
+  background:url('../public/wukong/hero/sidebar-landscape.webp') center bottom/cover no-repeat;
+  opacity:.51;
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 43%);
+  mask-image:linear-gradient(to bottom,transparent,#000 43%);
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .sidebar nav button.active {
+  border-left-color:#e6b368;
+  background:linear-gradient(100deg,rgba(164,112,46,.25),rgba(27,42,48,.86));
+  box-shadow:inset 0 0 14px rgba(239,177,71,.055);
+}
+/* A single keyed decorative node replays on EVERY page switch.
+   It never intercepts clicks and is removed/recreated by Svelte's {#key page}. */
+.shell[data-wukong-scene] .workspace > .wukong-wind-transition {
+  pointer-events:none;position:absolute;z-index:7;
+  top:42px;left:-22%;width:145%;height:min(74vh,670px);
+  background:url('../public/wukong/story-wind/wind-transition.webp') center center/100% 100% no-repeat;
+  opacity:0;transform:translate3d(-12%,0,0);
+  animation:wukong-story-sweep 780ms cubic-bezier(.19,.75,.32,1) both;
+  will-change:transform,opacity;
+}
+@keyframes wukong-story-sweep {
+  0%{opacity:0;transform:translate3d(-27%,0,0) scale(1.02)}
+  24%{opacity:.58}
+  52%{opacity:.43}
+  100%{opacity:0;transform:translate3d(23%,-9px,0) scale(1.03)}
+}
+/* Functional page appears from behind the wind; no change to dimensions or scroll. */
+.shell[data-wukong-scene]:not(.wukong-overview) .workspace > .pagehead {
+  animation:wukong-story-reveal 460ms ease-out both;
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .workspace > .ux-page {
+  animation:wukong-story-reveal 540ms ease-out both;
+}
+@keyframes wukong-story-reveal {0%{opacity:.30;filter:brightness(.83)}100%{opacity:1;filter:brightness(1)}}
+
+/* === INVENTORY: TREASURY / Stage 03: the wind is now a SCENE, not a stripe. === */
+.shell.inventory-story .workspace::before {
+  content:"";pointer-events:none;position:absolute;z-index:0;
+  inset:0 0 auto 0;height:1000px;
+  background-image:
+    url('../public/wukong/story-wind/wind-header.webp'),
+    url('../public/wukong/story-wind/wind-middle.webp'),
+    radial-gradient(ellipse 65% 28% at 64% 32%,rgba(188,125,54,.14),transparent 85%);
+  background-repeat:no-repeat;
+  background-position:center 33px,center 260px,center center;
+  background-size:100% 350px,100% 330px,100% 100%;
+  opacity:.74;
+  animation:wukong-treasury-ambient 15s ease-in-out infinite alternate;
+}
+.shell.inventory-story .workspace::after {
+  content:"";pointer-events:none;position:absolute;z-index:0;
+  top:84px;left:0;width:min(34%,380px);height:1060px;
+  background:url('../public/wukong/story-wind/wind-left.webp') left top / 100% 100% no-repeat;
+  opacity:.54;
+  filter:drop-shadow(0 0 9px rgba(241,178,77,.15));
+  animation:wukong-treasury-vertical 12s ease-in-out infinite alternate;
+}
+.shell.inventory-story .pagehead::before {
+  left:12%;right:0;top:-37px;width:auto;height:164px;
+  background:url('../public/wukong/story-wind/wind-header.webp') right center / 100% 100% no-repeat;
+  opacity:.59;filter:drop-shadow(0 0 8px rgba(245,179,72,.13));
+}
+.shell.inventory-story .ux-page::before {
+  top:0;left:0;right:0;height:290px;
+  background:url('../public/wukong/story-wind/wind-middle.webp') center top/100% 100% no-repeat;
+  opacity:.49;filter:drop-shadow(0 0 4px rgba(245,179,72,.22));
+  animation:wukong-treasury-ambient 18s ease-in-out infinite alternate;
+}
+.shell.inventory-story .ux-page::after {
+  top:16px;left:0;right:0;height:420px;
+  background:url('../public/wukong/story-wind/wind-transition.webp') center/100% 100% no-repeat;
+  animation:wukong-treasury-residual 1350ms ease-out both;
+}
+.shell.inventory-story .ux-filter-strip {
+  background:linear-gradient(180deg,rgba(6,17,25,.20),rgba(6,17,25,.60));
+  border-radius:5px;
+}
+.shell.inventory-story .ux-context-empty .ux-empty-emblem {
+  filter:drop-shadow(0 0 16px rgba(232,170,64,.45));
+}
+@keyframes wukong-treasury-ambient {
+  from {transform:translate3d(-10px,0,0);opacity:.62}
+  to {transform:translate3d(11px,-8px,0);opacity:.78}
+}
+@keyframes wukong-treasury-vertical {
+  from {transform:translate3d(-9px,3px,0);opacity:.47}
+  to {transform:translate3d(7px,-7px,0);opacity:.59}
+}
+@keyframes wukong-treasury-residual {
+  0%{transform:translate3d(-40px,0,0);opacity:0}
+  35%{opacity:.44}
+  100%{transform:translate3d(55px,-5px,0);opacity:0}
+}
+
+/* === OTHER CHAPTERS: one world, differing wind and heraldry. ===
+   These remain paint-only; section hierarchy is unchanged. */
+.shell[data-wukong-scene='Мои ордера'] .workspace::before,
+.shell[data-wukong-scene='Торговые обращения'] .workspace::before,
+.shell[data-wukong-scene='Аналитика'] .workspace::before,
+.shell[data-wukong-scene='Реликвии и события'] .workspace::before,
+.shell[data-wukong-scene='Настройки'] .workspace::before {
+  content:"";pointer-events:none;position:absolute;z-index:0;
+  inset:0 0 auto 0;height:850px;
+  background-repeat:no-repeat;
+  opacity:.47;
+}
+/* Trader's command table: assertive horizontal metal-and-wind geometry. */
+.shell[data-wukong-scene='Мои ордера'] .workspace::before {
+  background-image:url('../public/wukong/story-wind/wind-middle.webp'),url('../public/wukong/story-wind/wind-sigil.webp');
+  background-position:center 104px,96% 350px;
+  background-size:100% 260px,270px 270px;
+  opacity:.45;
+}
+/* Hall of messages: spare and calm but still a recognizable mythic chamber. */
+.shell[data-wukong-scene='Торговые обращения'] .workspace::before {
+  background-image:url('../public/wukong/story-wind/wind-header.webp'),url('../public/wukong/story-wind/wind-sigil.webp');
+  background-position:center 55px,82% 205px;
+  background-size:100% 260px,320px 320px;
+  opacity:.38;
+}
+/* Astral calculations: celestial seal and a gentle edge of wind. */
+.shell[data-wukong-scene='Аналитика'] .workspace::before {
+  background-image:url('../public/wukong/story-wind/wind-sigil.webp'),url('../public/wukong/story-wind/wind-header.webp');
+  background-position:96% 100px,center 255px;
+  background-size:450px 450px,100% 270px;
+  opacity:.38;
+}
+/* Relic chronicles: active currents, but keep OCR result cards readable. */
+.shell[data-wukong-scene='Реликвии и события'] .workspace::before {
+  background-image:url('../public/wukong/story-wind/wind-middle.webp'),url('../public/wukong/story-wind/wind-sigil.webp');
+  background-position:center 76px,92% 360px;
+  background-size:100% 300px,300px 300px;
+  opacity:.43;
+}
+/* Master's workshop: quietest page, stable controls and diagnostics. */
+.shell[data-wukong-scene='Настройки'] .workspace::before {
+  background-image:url('../public/wukong/story-wind/wind-header.webp');
+  background-position:right 104px;
+  background-size:92% 245px;
+  opacity:.21;
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead h1 {
+  color:#ffe0ad;text-shadow:0 2px 15px rgba(224,155,55,.15);
+}
+/* Same gilding across panel families, without resizing or repositioning. */
+.shell[data-wukong-scene]:not(.wukong-overview) :is(.panel,.ux-feature-panel,.reward) {
+  border-color:rgba(209,158,86,.65);
+  box-shadow:inset 0 1px rgba(255,220,156,.09),0 5px 20px rgba(0,0,0,.15);
+}
+.shell[data-wukong-scene]:not(.wukong-overview) :is(.panel,.ux-feature-panel,.reward) :is(h2,h3) {
+  color:#f6c987;
+}
+@media (max-width:1180px) {
+  .shell.inventory-story .workspace::after {width:min(31%,265px);opacity:.35}
+  .shell.inventory-story .workspace::before {background-size:125% 300px,117% 270px,100% 100%;opacity:.57}
+  .shell.inventory-story .pagehead::before {left:21%;opacity:.42}
+  .shell[data-wukong-scene] .workspace>.wukong-wind-transition {height:480px}
+}
+@media (max-width:850px) {
+  .shell.inventory-story .workspace::after {opacity:.21}
+  .shell.inventory-story .workspace::before {opacity:.38}
+  .shell[data-wukong-scene]:not(.wukong-overview) .workspace::before {opacity:.28}
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell[data-wukong-scene] .workspace > .wukong-wind-transition {animation:none!important;opacity:0!important}
+  .shell[data-wukong-scene] .workspace > .pagehead,
+  .shell[data-wukong-scene] .workspace > .ux-page {animation:none!important;filter:none!important;opacity:1!important}
+  .shell.inventory-story .workspace::before,
+  .shell.inventory-story .workspace::after,
+  .shell.inventory-story .pagehead::before,
+  .shell.inventory-story .ux-page::before,
+  .shell.inventory-story .ux-page::after {
+    animation:none!important;transform:none!important;
+  }
+  .shell.inventory-story .ux-page::after {opacity:0!important}
+}

@@ -1,0 +1,362 @@
+'use strict';
+const {app,BrowserWindow,Notification,ipcMain,screen,dialog,session,shell,Menu,protocol,net} = require('electron');
+const path=require('node:path');
+const {TradeLogWatcher}=require('./log-watcher.cjs');
+const {PythonEngine}=require('./backend.cjs');
+const {forwardApiCall}=require('./api-commands.cjs');
+const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
+const {loadMarketLoginPage}=require('./login-entry.cjs');
+const {cachedImage}=require('./image-cache.cjs');
+const {nativeHostPath,availableNativeHost,runNativeHost}=require('./webview2-login.cjs');
+const fs=require('node:fs');
+const {clipboard}=require('electron');
+const diag=require('./worldstate-logs.cjs');
+protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
+let mainWindow, overlay, overlayTimer, loginWindow, authSession, loginTimer, lastMarketState;
+let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
+const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
+function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
+function setLegacyBlocked(block){
+  try{
+    if(block){fs.mkdirSync(path.dirname(legacyProfileBlock()),{recursive:true});fs.writeFileSync(legacyProfileBlock(),'1');}
+    else fs.rmSync(legacyProfileBlock(),{force:true});
+  }catch{emit('notice','Не удалось сохранить состояние выхода WFM. Проверь права на профиль приложения.');}
+}
+const legacyHost=()=>nativeHostPath({packaged:app.isPackaged,resourcesPath:process.resourcesPath});
+async function nativeVerify(token,generation){
+  const state=await engine.request('login',{token},45000);
+  if(generation!==nativeGeneration){
+    await engine.request('logout',{},12000).catch(()=>{});
+    throw new Error('Вход отменён');
+  }
+  if(!state?.connected)throw new Error('WFM не подтвердил аккаунт');
+  return state;
+}
+function nativeResult(result,{explicit=false}={}){
+  if(result.kind==='connected' && result.state){
+    nativeConnected=true;
+    setLegacyBlocked(false);
+    emit('backend',{event:'ready',value:result.state});
+    if(explicit)emit('backend',{event:'auth_success',value:'WFM подключён через WebView2: '+(result.state.username||'аккаунт подтверждён')});
+    return true;
+  }
+  return false;
+}
+async function restoreLegacySession(){
+  if(!legacyAllowed()||nativeConnected||!engine.ready)return {kind:'skipped'};
+  const file=legacyHost();
+  if(!availableNativeHost(file))return {kind:'unavailable'};
+  if(legacyProbePromise)return legacyProbePromise;
+  const generation=nativeGeneration;
+  const controller=new AbortController();nativeController=controller;
+  legacyProbePromise=runNativeHost({file,mode:'probe',signal:controller.signal,
+    verify:token=>nativeVerify(token,generation),timeoutMs:31000});
+  try{
+    const result=await legacyProbePromise;
+    if(generation===nativeGeneration)nativeResult(result);
+    return result;
+  }finally{legacyProbePromise=null;if(nativeController===controller)nativeController=null;}
+}
+async function loginViaLegacyWebView2(){
+  if(nativeLoginPromise)return {opened:true};
+  const file=legacyHost();
+  if(!availableNativeHost(file))return {opened:false,unavailable:true};
+  const generation=nativeGeneration;
+  const controller=new AbortController();nativeController=controller;
+  nativeLoginPromise=runNativeHost({file,mode:'login',signal:controller.signal,
+    verify:token=>nativeVerify(token,generation),timeoutMs:220000});
+  nativeLoginPromise.then(result=>{
+    if(generation!==nativeGeneration)return;
+    if(nativeResult(result,{explicit:true}))return;
+    if(result.kind==='error'||result.kind==='unavailable'){
+      emit('notice','WebView2 не запустился. Открою резервное окно авторизации Electron.');
+      setTimeout(()=>{if(generation===nativeGeneration)void marketLogin(true).catch(()=>{});},250);
+    }else if(result.kind==='timeout'){
+      emit('notice','Время ожидания WebView2 истекло. Нажми WFM ВХОД для повтора.');
+    }
+  }).finally(()=>{nativeLoginPromise=null;if(nativeController===controller)nativeController=null;});
+  return {opened:true,native:true};
+}
+
+const watcher=new TradeLogWatcher();
+const engine=new PythonEngine({binary:app.isPackaged?path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe'):null});
+function emit(channel,payload){if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,payload);}
+function overlayMessage(payload){
+  try{
+    if(overlay&&!overlay.isDestroyed())overlay.close();
+    const dims=screen.getPrimaryDisplay().workArea;
+    overlay=new BrowserWindow({width:420,height:128,x:dims.x+dims.width-440,y:dims.y+dims.height-156,
+      frame:false,resizable:false,skipTaskbar:true,alwaysOnTop:true,focusable:false,
+      webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'overlay-preload.cjs')}});
+    overlay.setAlwaysOnTop(true,'screen-saver');
+    overlay.loadFile(path.join(__dirname,'overlay.html'));
+    overlay.webContents.once('did-finish-load',()=>overlay?.webContents.send('trade',payload));
+    overlay.showInactive();
+    if(overlayTimer)clearTimeout(overlayTimer);
+    overlayTimer=setTimeout(()=>{if(overlay&&!overlay.isDestroyed())overlay.close();},8500);
+  }catch(err){emit('health',{state:'Ошибка баннера: '+err.message});}
+}
+function alertTrade(payload,isTest=false){
+  const title=isTest?'Проверка TENNO TRADE':'Торговое сообщение WFM';
+  const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+' · '+payload.price+' пл.':'Новое торговое обращение'}`;
+  const message={...payload,title,body,test:isTest};
+  emit('trade',message);overlayMessage(message);
+  try{if(Notification.isSupported())new Notification({title,body,silent:true}).show();}catch{}
+  if(!isTest){engine.request('inquiry',{sender:payload.sender,item:payload.item,price:payload.price}).catch(err=>emit('notice',err.message));}
+}
+function openWindow(){
+  mainWindow=new BrowserWindow({width:1480,height:890,minWidth:1080,minHeight:680,
+    backgroundColor:'#08121b',title:'TENNO TRADE — Desktop',autoHideMenuBar:true,
+    webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  // Hot reload is strictly opt-in for local development. Packaged builds
+  // always use bundled dist/index.html; never expose the dev server in release.
+  if(!app.isPackaged && process.env.TENNO_VITE_DEV_SERVER==='http://127.0.0.1:5173'){
+    mainWindow.loadURL('http://127.0.0.1:5173').catch(error=>emit('notice','Локальный Vite недоступен: '+error.message));
+  }else{
+    mainWindow.loadFile(path.join(__dirname,'..','dist','index.html'));
+  }
+  mainWindow.webContents.setWindowOpenHandler(({url})=>{
+    try{const parsed=new URL(url);if(parsed.protocol==='https:' && (parsed.hostname==='warframe.market'||parsed.hostname==='wiki.warframe.com'||parsed.hostname.endsWith('.warframestat.us'))){shell.openExternal(url);} }catch{}
+    return {action:'deny'};
+  });
+  mainWindow.webContents.once('did-finish-load',()=>{
+    emit('health',watcher.status());
+    engine.request('status').then(state=>emit('backend',{event:'ready',value:state})).catch(err=>emit('notice',err.message));
+  });
+}
+
+// Reuse the website's own session securely in Electron's OS-managed persistent
+// cookie store. Never write JWT/passwords to a TENNO TRADE file or renderer.
+function initMarketAuth(){
+  const ses=session.fromPartition(WFM_PARTITION);
+  authSession=new WfmAuthSession({
+    readCookies:()=>readWfmCookies(ses.cookies),
+    verify:token=>engine.request('login',{token},45000)
+  });
+  // Continue tracking signed-in cookie rotations after the login window closes.
+  // Only a WFM JWT triggers this check; no polling or credential copying.
+  ses.cookies.on('changed',(_event,cookie)=>{
+    if(isWfmCookie(cookie))scheduleMarketCheck();
+  });
+  return ses;
+}
+async function checkMarketSession({force=false,announce=false}={}){
+  if(!authSession||!engine.proc||!engine.proc.stdin.writable)return {kind:'unavailable'};
+  const result=await authSession.connect({force});
+  if(result.kind==='connected' && result.state){
+    lastMarketState='connected';
+    emit('backend',{event:'ready',value:result.state});
+    if(announce && !result.restored)emit('backend',{event:'auth_success',value:'WFM подключён: '+(result.state.username||'аккаунт подтверждён')});
+    if(loginWindow&&!loginWindow.isDestroyed())loginWindow.close();
+  }else if(result.kind==='error' && announce && lastMarketState!=='network'){
+    lastMarketState='network';
+    emit('notice','Не удалось проверить WFM через API. Проверь доступность api.warframe.market и попробуй позже.');
+  }else if((result.kind==='waiting'||result.kind==='missing') && announce && lastMarketState!=='waiting'){
+    lastMarketState='waiting';
+    emit('notice','Ожидаю вход на сайте WFM. Пока API отвечает как для гостя (HTTP 401); это не ошибка программы.');
+  }
+  // Waiting is NORMAL for WFM's unsigned/anonymous JWT and should not generate
+  // an alarming HTTP 401 message. A new cookie change automatically retries.
+  return result;
+}
+function scheduleMarketCheck({force=false}={}){
+  if(loginTimer)clearTimeout(loginTimer);
+  loginTimer=setTimeout(()=>{loginTimer=null;void checkMarketSession({force,announce:true});},700);
+}
+async function marketLogin(useElectron=false){
+  if(nativeLoginPromise)return {opened:true,native:true};
+  if(legacyProbePromise)await legacyProbePromise;
+  if(nativeConnected)return {opened:false,connected:true};
+  if(loginWindow&&!loginWindow.isDestroyed()){
+    loginWindow.focus();scheduleMarketCheck({force:true});return {opened:true};
+  }
+  lastMarketState=null;
+  if(!engine.proc || !engine.proc.stdin.writable){
+    throw new Error('Python-мост недоступен: WFM-вход невозможен.');
+  }
+  // If a valid session survives a portable application update, opening a
+  // browser is unnecessary. Only authenticated /v2/me can confirm it.
+  const cached=await checkMarketSession({force:true,announce:true});
+  if(cached.kind==='connected')return {opened:false,connected:true};
+  // Prefer the original 0.5.x WinForms/WebView2 profile, not a new Electron one.
+  // This also supports an existing old login session without Chrome extensions.
+  if(!useElectron){
+    const native=await loginViaLegacyWebView2();
+    if(native.opened)return native;
+    // Fallback is retained for machines where WebView2 Runtime isn't installed.
+    emit('notice','WebView2 недоступен. Использую резервное окно входа Electron.');
+  }
+  loginWindow=new BrowserWindow({width:1020,height:820,title:'WFM ВХОД — авторизация',autoHideMenuBar:false,parent:mainWindow,
+    webPreferences:{partition:WFM_PARTITION,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const wc=loginWindow.webContents;
+  let initialNavigation=true;
+  // Explicit recovery controls: no need to close the application or recompile
+  // when Chromium rejects WFM's deep link. These actions use the SAME profile.
+  loginWindow.setMenu(Menu.buildFromTemplate([
+    {label:'Warframe Market',submenu:[
+      {label:'Главная WFM',click:()=>void wc.loadURL('https://warframe.market/').catch(()=>emit('notice','Главная страница WFM недоступна'))},
+      {label:'Страница входа',click:()=>void loadMarketLoginPage(wc).then(r=>{
+        if(r.kind==='home-fallback')emit('notice','Страница входа недоступна; открыта главная WFM. Нажми Sign in в меню сайта.');
+        if(!r.loaded && r.kind!=='closed')emit('notice','WFM не загрузился. Проверь сеть и фильтрацию встроенного браузера.');
+      })},
+      {label:'Проверить подключение',click:()=>void checkMarketSession({force:true,announce:true})}
+    ]}
+  ]));
+  wc.setWindowOpenHandler(({url})=>{
+    if(isTrustedLoginUrl(url))wc.loadURL(url).catch(()=>{});
+    else emit('notice','Вход WFM: переход на неизвестный домен заблокирован');
+    return {action:'deny'};
+  });
+  wc.on('will-navigate',(event,url)=>{
+    if(!isTrustedLoginUrl(url)){
+      event.preventDefault();
+      emit('notice','Вход WFM: заблокирован переход на сторонний сайт');
+    }
+  });
+  wc.on('did-fail-load',(_event,code,_description,_url,isMainFrame)=>{
+    // Ignore the expected first deep-link failure: loadMarketLoginPage
+    // tries the public WFM page before reporting a user-visible error.
+    if(isMainFrame && code!==-3 && !initialNavigation){
+      emit('notice','Встроенный браузер WFM не загрузил страницу (код '+code+'). Проверь сеть или попробуй переход с главной страницы.');
+    }
+  });
+  const onNavigation=()=>scheduleMarketCheck();
+  wc.on('did-navigate',onNavigation);
+  wc.on('did-navigate-in-page',onNavigation);
+  loginWindow.on('closed',()=>{
+    if(loginTimer){clearTimeout(loginTimer);loginTimer=null;}
+    wc.removeListener('did-navigate',onNavigation);
+    wc.removeListener('did-navigate-in-page',onNavigation);
+    loginWindow=null;
+  });
+  const loaded=await loadMarketLoginPage(wc);
+  initialNavigation=false;
+  if(loaded.kind==='closed'){
+    // A verified session may close the login window while the page loads.
+    if(authSession?.lastState?.connected)return {opened:false,connected:true};
+    return {opened:false};
+  }
+  if(loaded.kind==='home-fallback'){
+    emit('notice','Прямая страница входа WFM недоступна во встроенном браузере. Открыта главная: нажми меню сайта → Sign in. Окно останется открытым.');
+  }
+  if(!loaded.loaded){
+    emit('notice','WFM не открылся во встроенном браузере (ошибка сети '+(loaded.code??'неизвестна')+'). Проверь доступность warframe.market, VPN/прокси и защиту сети.');
+    // Keep the window for retry instead of pretending WFM is unavailable to
+    // everyone or closing it immediately after a failed deep link.
+    loginWindow.setTitle('WFM ВХОД — соединение не установлено');
+    return {opened:true,networkError:true};
+  }
+  scheduleMarketCheck();
+  return {opened:true,fallback:loaded.kind==='home-fallback'};
+
+}
+async function logoutMarket(){
+  // Prevent an earlier WebView2 verification from re-connecting after logout.
+  nativeGeneration++;
+  if(nativeController)nativeController.abort();
+  nativeConnected=false;
+  setLegacyBlocked(true); // persists even if clearing old cookies fails.
+  if(loginWindow&&!loginWindow.isDestroyed())loginWindow.close();
+  if(loginTimer){clearTimeout(loginTimer);loginTimer=null;}
+  if(authSession)await authSession.invalidate();
+  // Disconnect the Python client before clearing the saved browser session.
+  const state=await engine.request('logout',{},12000);
+  // WFM cookies and Steam cookies in this partition are local to TENNO TRADE.
+  // Clear them on explicit Logout; normal app closure preserves them.
+  await session.fromPartition(WFM_PARTITION).clearStorageData({storages:['cookies']});
+  if(availableNativeHost(legacyHost())){
+    const cleared=await runNativeHost({file:legacyHost(),mode:'clear',timeoutMs:12000});
+    if(cleared.kind!=='cleared')emit('notice','Не удалось очистить прежнюю сессию WebView2. Автовосстановление заблокировано до нового входа.');
+  }
+  emit('backend',{event:'ready',value:state});
+  return state;
+}
+
+app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
+app.whenReady().then(()=>{
+  const imageRoot=path.join(app.getPath('userData'),'cache','item-images');
+  session.defaultSession.protocol.handle('tenno-image',async request=>{
+    try{
+      const parsed=new URL(request.url);
+      if(parsed.hostname!=='asset' || parsed.pathname!=='/item')return new Response('Not found',{status:404});
+      const image=await cachedImage(imageRoot,parsed.searchParams.get('key'),{fetcher:(url,options)=>net.fetch(url,options)});
+      return image?new Response(image.bytes,{headers:{'Content-Type':image.type,'Cache-Control':'public, max-age=86400'}}):new Response('Not found',{status:404});
+    }catch{return new Response('Image unavailable',{status:503});}
+  });
+  initMarketAuth();
+  ipcMain.handle('health',()=>watcher.status());
+  ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
+  ipcMain.handle('api-call',async(_event,command,args)=>{
+    const started=Date.now();
+    const result=await forwardApiCall(engine,command,args);
+    if(command==='world')diag.append('world_ipc',{
+      result:result.ok?'ok':'failed',
+      elapsed_ms:Date.now()-started,
+      error_type:result.ok?'none':'backend_rejected',
+    });
+    return result;
+  });
+  // No caller-provided paths: the renderer can only operate on our diagnostics.
+  ipcMain.handle('diagnostics-copy',()=>{
+    try{
+      const text=diag.allText();
+      clipboard.writeText(text);
+      return {ok:true,lines:text.split('\n').length-1};
+    }catch{return {ok:false,error:'Не удалось прочитать журнал'};}
+  });
+  ipcMain.handle('diagnostics-save',async()=>{
+    try{
+      const text=diag.allText();
+      const choice=await dialog.showSaveDialog(mainWindow,{
+        title:'Сохранить диагностический журнал',defaultPath:'TENNO_TRADE_worldstate.txt',
+        filters:[{name:'Текстовый файл',extensions:['txt']}],
+      });
+      if(choice.canceled||!choice.filePath)return {ok:false,cancelled:true};
+      await fs.promises.writeFile(choice.filePath,text,'utf8');
+      return {ok:true};
+    }catch{return {ok:false,error:'Не удалось сохранить журнал'};}
+  });
+  ipcMain.handle('diagnostics-open',()=>{
+    try{
+      const file=diag.location();
+      fs.mkdirSync(path.dirname(file),{recursive:true});
+      if(!fs.existsSync(file))diag.append('log_opened',{result:'created'});
+      shell.showItemInFolder(file);
+      return {ok:true};
+    }catch{return {ok:false,error:'Не удалось открыть папку с журналом'};}
+  });
+
+  ipcMain.handle('choose-inventory',async()=>{
+    const result=await dialog.showOpenDialog(mainWindow,{title:'Импорт инвентаря',properties:['openFile'],filters:[{name:'JSON инвентарь',extensions:['json']}]});
+    if(result.canceled||!result.filePaths.length)return {cancelled:true};
+    try{return {ok:true,data:await engine.request('import_inventory',{path:result.filePaths[0]},100000)};}
+    catch(e){return {ok:false,error:e.message};}
+  });
+  ipcMain.handle('login-market',()=>marketLogin());
+  ipcMain.handle('logout-market',logoutMarket);
+  engine.on('event',event=>{
+    emit('backend',event);
+    if(event.event==='ready'){
+      void (async()=>{
+        const electron=await checkMarketSession({announce:false});
+        if(electron.kind!=='connected' && legacyAllowed())await restoreLegacySession();
+      })();
+    }
+  });
+  engine.on('status',info=>{
+    diag.append('backend_status',{result:'unavailable'});
+    emit('notice',info);
+  });
+  watcher.on('trade',payload=>alertTrade(payload));
+  watcher.on('status',payload=>emit('health',payload));
+  diag.append('app_start',{
+    version:app.getVersion(),frozen:app.isPackaged,
+    engine_found:!app.isPackaged||fs.existsSync(path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe')),
+  });
+  engine.start();openWindow();watcher.start();
+});
+app.on('before-quit',()=>{
+  nativeGeneration++;nativeController?.abort();
+  watcher.stop();engine.stop();if(overlayTimer)clearTimeout(overlayTimer);
+});
+app.on('window-all-closed',()=>app.quit());

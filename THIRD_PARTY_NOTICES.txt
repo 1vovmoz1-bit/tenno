@@ -1,0 +1,35 @@
+Tesseract OCR: Apache-2.0. See https://github.com/tesseract-ocr/tesseract
+Language models eng and rus: tessdata_fast, Apache-2.0.
+Source: https://github.com/tesseract-ocr/tessdata_fast
+Debian package origins: tesseract-ocr-eng and tesseract-ocr-rus.
+Full Apache-2.0 text shipped as ocr_models/Apache-2.0-LICENSE.txt.
+Other DLLs copied from a local Tesseract Windows installation may have
+additional obligations depending on their original distribution.
+
+Inventory acquisition option: Sainan/warframe-api-helper (external user-selected or downloaded-on-demand
+binary, NOT bundled). License: MIT + Commons Clause (non-commercial-sale
+restriction); https://github.com/Sainan/warframe-api-helper/blob/senpai/LICENSE
+Reference application: WFHelper (MIT); https://github.com/WFHelper/wfhelper
+Only the documented inventory.json format / subprocess interface are used.
+No source or executable code from the helper is included in this archive.
+
+WFCD warframe-items — public item metadata fetched at runtime
+Source: https://github.com/WFCD/warframe-items
+License: MIT. No WFCD assets are bundled; names/flags/imageName metadata
+are cached locally from published JSON categories. Item images are downloaded
+only after user-initiated sync from https://cdn.warframestat.us/img/ (WFCD's
+published image CDN), with an offline placeholder if unavailable. Item artwork
+and the Warframe/Wukong marks are owned by their respective rightsholders,
+including Digital Extremes. Attribution retained here.
+
+Portable WFM sign-in in 0.5.16: Microsoft Edge is installed on the Windows
+computer and is NOT included or redistributed with TENNO TRADE. The application
+uses a temporary Edge profile via the Chromium DevTools Protocol (CDP) only to
+verify an explicitly authorized Warframe Market login. Dependency
+`websocket-client` is subject to its own BSD-style license.
+
+Installer distribution: Tesseract OCR binaries are copied from a Windows build-machine
+installation; preserve its bundled COPYING/LICENSE/NOTICE files and check library
+licences and redistributable requirements before public release. Electron/Chromium,
+Python dependency and NSIS distribution licenses also apply. No paid third-party helper
+is redistributed.

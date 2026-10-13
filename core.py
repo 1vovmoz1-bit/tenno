@@ -1,0 +1,823 @@
+"""Warframe Trade Assistant MVP: local inventory parser and read-only market client.
+
+Only selected trade-related fields are retained in memory; decrypted account JSON
+is never saved. The public Warframe.market catalog is cached without user data.
+"""
+from __future__ import annotations
+import json
+import hashlib
+import os
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from categories import is_requiem_mod
+from diagnostics import log_event, log_exception
+
+KEY = b"LEO-ALEC\tEO-ALEC"
+IV = b"12FGB36-LE3-q=9\x00"
+BASE = "https://api.warframe.market/v2"
+CACHE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "WFTradeAssistant"
+CATALOG_TTL = 24 * 3600
+DETAILS_TTL = 24 * 3600
+DETAIL_CACHE_FILE = "market_item_details.json"
+_api_lock = threading.Lock()
+_api_last_call = 0.0
+HEADERS = {
+    "User-Agent": "TennoTrade/0.2.9 (personal-market-analyzer)",
+    "Accept": "application/json",
+    "Language": "ru",
+    "Platform": "pc",
+    "Crossplay": "true",
+}
+CATEGORIES = (
+    "MiscItems", "Recipes", "RawUpgrades", "Upgrades", "SpecialItems",
+    "Consumables", "FusionTreasures", "EmailItems", "CrewShipRawSalvage",
+)
+
+
+@dataclass
+class Item:
+    key: str
+    source: str
+    game_ref: str
+    quantity: int  # Units available to sell, never equipped copies
+    equipped_quantity: int = 0
+    rank: int | None = None
+    slug: str = ""
+    name: str = ""
+    max_rank: int | None = None
+    charges: int | None = None  # 3 for virgin Requiem stack, unknown for used copies
+    max_charges: int | None = None
+    best_sell: float | None = None  # lowest online sell listing (per trade)
+    best_buy: float | None = None  # highest online buy listing (per trade)
+    sell_per_trade: int = 1
+    buy_per_trade: int = 1
+    price_checked: float | None = None
+    market_id: str = ""
+    tradable: bool | None = None
+    bulk: bool = False
+    variant_unhandled: bool = False
+    set_root: bool = False
+    game_name: str = ""  # resolved against WFCD, independent of WFM
+    game_tradable: bool | None = None
+    market_candidate_slug: str = ""  # Display-only, inferred from an exact name; NEVER publish
+
+    @property
+    def sell_unit(self) -> float | None:
+        if self.best_sell is None: return None
+        return self.best_sell / self.sell_per_trade
+
+    @property
+    def buy_unit(self) -> float | None:
+        if self.best_buy is None: return None
+        return self.best_buy / self.buy_per_trade
+
+
+@dataclass
+class Snapshot:
+    mastery_rank: int | None
+    trades_left: int | None
+    synced_utc: str
+    items: list[Item]
+    examined_records: int
+    fingerprint: str = ""
+    protected_mods: int = 0
+    mod_instances_without_id: int = 0
+    verified_for_trading: bool = True  # False for safe read-only preview of incomplete roots
+
+
+def collect_equipped_mod_ids(root: dict) -> set[str]:
+    """Collect the mod instance IDs fitted in ANY equipment configuration.
+
+    We deliberately include inactive configs (A/B/C), inactive weapons, warframes,
+    companions, archwing equipment etc. Each instance is reserved only once, even
+    when several loadouts reference it. IDs remain in memory only.
+    """
+    equipped: set[str] = set()
+    for inventory_list in root.values():
+        if not isinstance(inventory_list, list):
+            continue
+        for equipment in inventory_list:
+            if not isinstance(equipment, dict):
+                continue
+            configurations = equipment.get("Configs")
+            if not isinstance(configurations, list):
+                continue
+            for cfg in configurations:
+                if not isinstance(cfg, dict):
+                    continue
+                slots = cfg.get("Upgrades")
+                if isinstance(slots, list):
+                    for uid in slots:
+                        if isinstance(uid, dict):
+                            uid = uid.get('$oid') or uid.get('ItemId')
+                        if isinstance(uid, str) and uid:
+                            equipped.add(uid.lower())
+    return equipped
+
+
+def read_snapshot(path: str | os.PathLike) -> Snapshot:
+    """Decrypt a local AlecaFrame lastData.dat and extract inventory only.
+
+    No decrypted JSON, unique player IDs or session data are written to disk.
+    """
+    data = Path(path).read_bytes()
+    fingerprint = hashlib.sha256(data).hexdigest()
+    if not data or len(data) % 16 != 0:
+        raise ValueError("Некорректный размер lastData.dat (ожидается AES-CBC).")
+    decryptor = Cipher(algorithms.AES(KEY), modes.CBC(IV)).decryptor()
+    plain = decryptor.update(data) + decryptor.finalize()
+    pad = plain[-1]
+    if not (1 <= pad <= 16 and plain[-pad:] == bytes([pad]) * pad):
+        raise ValueError("Не удалось расшифровать файл: формат или ключ изменились.")
+    try:
+        root = json.loads(plain[:-pad])
+        if isinstance(root.get("InventoryJson"), str):
+            root = json.loads(root["InventoryJson"])
+        elif isinstance(root.get("InventoryJSON"), str):
+            root = json.loads(root["InventoryJSON"])
+    except (UnicodeDecodeError, json.JSONDecodeError, AttributeError, TypeError) as e:
+        raise ValueError("Данные инвентаря не распознаны.") from e
+    if not isinstance(root, dict) or not isinstance(root.get("MiscItems"), list):
+        raise ValueError("Отсутствуют ключевые разделы инвентаря Warframe.")
+
+    return snapshot_from_root(root, fingerprint=fingerprint)
+
+
+def verified_inventory_shape(root: object) -> str | None:
+    """Distinguish full account snapshots from mission deltas and nested fragments.
+
+    Some fresh accounts have 0-19 items. They must not be rejected solely for
+    having few records. Sparse roots need *strong independent account evidence*
+    and all four explicit trade-section arrays, even when those arrays are empty.
+    No missing mod section is silently guessed to be empty.
+    """
+    if not isinstance(root, dict) or 'InventoryChanges' in root:
+        return None
+    required = ('MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades')
+    if not all(isinstance(root.get(name), list) for name in required):
+        return None
+    if any(any(not isinstance(row, dict) for row in root[name]) for name in required):
+        return None
+    records = sum(len(root[name]) for name in required)
+    equipment = ('Suits', 'LongGuns', 'Pistols', 'Melee', 'Sentinels')
+    has_equipment = any(isinstance(root.get(name), list) for name in equipment)
+    common_metadata = ('LastInventorySync', 'RegularCredits')
+    if records >= 20 and (has_equipment or any(name in root for name in common_metadata)):
+        return 'standard'
+    # Small fresh-account snapshot: require multiple unrelated account fields
+    # AND an explicit equipment section, not just a tiny mission payload.
+    account_keys = ('PlayerLevel', 'TradesRemaining', 'RegularCredits',
+                    'LastInventorySync', 'SubscribedToEmails', 'Created',
+                    'FusionPoints', 'PremiumCredits')
+    present = sum(root.get(name) is not None for name in account_keys)
+    if present >= 3 and has_equipment:
+        return 'sparse'
+    return None
+
+
+def possible_inventory_preview(root: object) -> bool:
+    """Account-shaped read-only preview, including missing early-game mod lists.
+
+    A missing mod section is NEVER interpreted as an empty owned-mod list for
+    trading.  Previews are display-only, regardless of record count.
+    """
+    if not isinstance(root, dict) or 'InventoryChanges' in root:
+        return False
+    if not isinstance(root.get('MiscItems'), list) or not isinstance(root.get('Suits'), list):
+        return False
+    if not any(bool(row) for row in root['Suits'] if isinstance(row, dict)):
+        return False
+    sections = ('MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades', 'Suits')
+    if any(k in root and (not isinstance(root[k], list) or
+                         any(not isinstance(row, dict) for row in root[k]))
+           for k in sections):
+        return False
+    # Full legacy preview shape: suit evidence and three inventory categories.
+    if isinstance(root.get('Recipes'), list) and isinstance(root.get('RawUpgrades'), list):
+        return True
+    # Some brand-new accounts have no RawUpgrades or Upgrades field at all.
+    # Demand additional independent account metadata before showing anything.
+    fields = ('PlayerLevel', 'TradesRemaining', 'RegularCredits',
+              'LastInventorySync', 'SubscribedToEmails', 'Created',
+              'FusionPoints', 'PremiumCredits')
+    if sum(root.get(field) is not None for field in fields) < 3:
+        return False
+    return isinstance(root.get('Recipes'), list) or isinstance(root.get('RawUpgrades'), list)
+
+
+def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: bool = False) -> Snapshot:
+    """Extract *only* trade data from a validated account JSON in memory.
+
+    The same mod protection is applied to both AlecaFrame and experimental
+    read-only process scanning. No raw credentials, IDs or account JSON persist.
+    """
+    if require_complete:
+        if verified_inventory_shape(root) is None:
+            raise ValueError("Полный снимок аккаунта не подтверждён. Проверка разделов и метаданных не пройдена.")
+    elif not isinstance(root, dict) or not isinstance(root.get("MiscItems"), list):
+        raise ValueError("Отсутствуют ключевые разделы инвентаря Warframe.")
+    if not fingerprint:
+        # Never store raw account JSON; a digest distinguishes snapshots.
+        fingerprint = hashlib.sha256(json.dumps(root, ensure_ascii=False,
+                            sort_keys=True).encode('utf-8')).hexdigest()
+    equipped_ids = collect_equipped_mod_ids(root)
+    items: dict[tuple[str, str, int | None], Item] = {}
+    examined = 0
+    protected_mods = 0
+    missing_mod_id = 0
+    for category in CATEGORIES:
+        for record in root.get(category, []) or []:
+            examined += 1
+            if not isinstance(record, dict):
+                continue
+            game_ref = record.get("ItemType")
+            if not isinstance(game_ref, str) or not game_ref.startswith("/Lotus/"):
+                continue
+            count = record.get("ItemCount", 1)
+            if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                continue  # Never invent sellable quantity for malformed counts.
+            if count == 0:
+                continue
+            rank = None
+            if category == "RawUpgrades":
+                rank = 0
+            elif category == "Upgrades":
+                fp = record.get("UpgradeFingerprint", "")
+                try:
+                    parsed = json.loads(fp) if isinstance(fp, str) else fp
+                    rank = parsed.get("lvl") if isinstance(parsed, dict) else None
+                    rank = int(rank) if isinstance(rank, (int, float)) else None
+                except (ValueError, TypeError):
+                    rank = None
+            # Upgrades are individually identified instances. Never offer a copy
+            # already fitted to ANY equipment, even in an inactive configuration.
+            # If the mod instance has no ID, its equipped state is unknown: block it.
+            reserved = False
+            if category == "Upgrades":
+                raw_id = record.get("ItemId")
+                uid = raw_id.get("$oid") if isinstance(raw_id, dict) else raw_id
+                if not isinstance(uid, str) or not uid:
+                    missing_mod_id += count
+                    reserved = True
+                elif uid.lower() in equipped_ids:
+                    protected_mods += count
+                    reserved = True
+            # Do not estimate custom prices for Rivens from ordinary mod listings.
+            if "random" in game_ref.lower() and "mod" in game_ref.lower():
+                continue
+            k = (category, game_ref, rank)
+            if k not in items:
+                it = Item(key=f"{category}:{game_ref}:{rank}", source=category,
+                          game_ref=game_ref, quantity=0, rank=rank)
+                if is_requiem_mod(it) and category == "RawUpgrades":
+                    it.charges = 3
+                items[k] = it
+            if reserved:
+                items[k].equipped_quantity += count
+            else:
+                items[k].quantity += count
+    sync = "Неизвестно"
+    oid = root.get("LastInventorySync", {})
+    if isinstance(oid, dict):
+        oid = oid.get("$oid", "")
+    if isinstance(oid, str) and len(oid) >= 8:
+        try:
+            sync = datetime.fromtimestamp(int(oid[:8], 16), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        except (ValueError, OverflowError, OSError):
+            pass
+    # Explicitly discard root now; the app holds only the extracted, trade-related fields.
+    mr = root.get("PlayerLevel")
+    left = root.get("TradesRemaining")
+    result = Snapshot(mastery_rank=mr if isinstance(mr, int) else None,
+                      trades_left=left if isinstance(left, int) else None,
+                      synced_utc=sync, items=list(items.values()), examined_records=examined,
+                      fingerprint=fingerprint, protected_mods=protected_mods,
+                      mod_instances_without_id=missing_mod_id)
+    # Caller controls the lifetime of the original account JSON.
+    return result
+
+
+def request_json(url: str) -> Any:
+    # Both order and item-detail requests share the same API budget.
+    # A lock ensures that running sequential/background operations cannot burst
+    # above the public API's nominal 3 requests/second.
+    global _api_last_call
+    with _api_lock:
+        since = time.monotonic() - _api_last_call
+        if since < .40:
+            time.sleep(.40 - since)
+        _api_last_call = time.monotonic()
+    req = urllib.request.Request(url, headers=HEADERS)
+    try:
+        with urllib.request.urlopen(req, timeout=22) as res:
+            return json.load(res)
+    except urllib.error.HTTPError as e:
+        # HTTP 404 may be recoverable (nickname retry); record only code, not
+        # the URL, which could contain a profile name or private query.
+        log_event('app', 'wfm-public-api-http', level='WARNING', details={'code': e.code})
+        raise RuntimeError(f"Warframe Market HTTP {e.code}. Попробуй позже.") from e
+    except (urllib.error.URLError, TimeoutError) as e:
+        log_exception('app', 'wfm-public-api-network', e)
+        raise RuntimeError(f"Нет ответа Warframe Market: {e}") from e
+
+
+def load_catalog(cache_max_age=CATALOG_TTL) -> list[dict]:
+    """Fetch public catalog or reuse local cached copy (no private inventory)."""
+    cache = CACHE_DIR / "market_items.json"
+    schema_marker = CACHE_DIR / "market_items.schema2"
+    # v1 silently discarded WFM products that lacked gameRef. Force exactly
+    # one fresh request after an upgrade; never trust the old cache as complete.
+    if (cache.exists() and schema_marker.is_file()
+            and time.time() - cache.stat().st_mtime < cache_max_age):
+        try:
+            content = json.loads(cache.read_text(encoding="utf-8"))
+            if isinstance(content, list): return content
+        except (OSError, ValueError):
+            pass
+    response = request_json(BASE + "/items")
+    data = response.get("data", []) if isinstance(response, dict) else []
+    if isinstance(data, dict): data = data.get("items", [])
+    if not isinstance(data, list) or not data:
+        raise RuntimeError("Warframe Market вернул неизвестный формат каталога.")
+    # WFM v2 permits valid market products without gameRef. The old filter
+    # discarded those products and made the market catalog incomplete.
+    clean = [x for x in data if isinstance(x, dict) and isinstance(x.get("slug"), str)
+             and x["slug"] and isinstance(x.get("id"), str) and x["id"]]
+    if not clean:
+        raise RuntimeError("Каталог WFM не содержит товаров с ID и slug.")
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(clean, ensure_ascii=False), encoding="utf-8")
+    schema_marker.write_text("2", encoding="ascii")
+    return clean
+
+
+def load_order_catalog(cache_max_age=CATALOG_TTL) -> list[dict]:
+    """Complete WFM v2 ID→name/slug catalog for interpreting personal orders.
+
+    Some traded items do not expose gameRef and are therefore omitted by the
+    inventory-matching catalog. Order IDs must not be resolved from that subset.
+    Only public item metadata is cached; no accounts, orders or tokens.
+    """
+    cache = CACHE_DIR / 'wfm_order_catalog.json'
+    if cache.exists() and time.time() - cache.stat().st_mtime < cache_max_age:
+        try:
+            saved = json.loads(cache.read_text(encoding='utf-8'))
+            if isinstance(saved,list) and saved: return saved
+        except (OSError, ValueError):
+            pass
+    payload = request_json(BASE + '/items')
+    data = payload.get('data', []) if isinstance(payload, dict) else []
+    if isinstance(data, dict): data = data.get('items',[])
+    if not isinstance(data,list):
+        raise RuntimeError('Warframe Market вернул неизвестный формат справочника товаров')
+    items = [obj for obj in data if isinstance(obj,dict) and obj.get('id') and obj.get('slug')]
+    if not items:
+        raise RuntimeError('В каталоге нет ID и адресов предметов')
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    cache.write_text(json.dumps(items, ensure_ascii=False),encoding='utf-8')
+    return items
+
+
+def _detail_cache_path() -> Path:
+    return CACHE_DIR / DETAIL_CACHE_FILE
+
+
+def load_detail_cache() -> dict[str, dict]:
+    """Public metadata only. No usernames, tokens or inventory details."""
+    try:
+        cache = json.loads(_detail_cache_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(cache, dict):
+        return {}
+    return {slug: rec for slug,rec in cache.items()
+            if isinstance(slug, str) and isinstance(rec, dict)
+            and isinstance(rec.get("timestamp"), (int, float))
+            and time.time()-rec["timestamp"] <= DETAILS_TTL}
+
+
+def save_detail_cache(cache: dict[str, dict]) -> None:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = _detail_cache_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def apply_item_detail(item: Item, detail: dict) -> bool:
+    """Only a full-item boolean tradable is authoritative.
+
+    The compact /v2/items list normally lacks this field; missing is unknown,
+    not false and certainly not true. Complex variants stay blocked.
+    """
+    if not isinstance(detail, dict):
+        return False
+    if detail.get("slug") not in (None, item.slug):
+        return False
+    if isinstance(detail.get("id"), str) and item.market_id and detail["id"] != item.market_id:
+        return False
+    flag = detail.get("tradable")
+    if isinstance(flag, bool):
+        item.tradable = flag
+    item.bulk = detail.get("bulkTradable") is True
+    item.set_root = detail.get("setRoot", item.set_root) is True
+    # Conservative: any complex option appearing in list OR detail blocks
+    # batch suggestions unless its variant is explicitly implemented.
+    max_charges = detail.get("maxCharges")
+    # A fresh full-item response is authoritative about optional capabilities.
+    # Clear stale values from the compact listing when this field is absent.
+    item.max_charges = max_charges if type(max_charges) is int else None
+    charges_complex = bool(max_charges) and not (
+        is_requiem_mod(item) and item.charges == 3 and max_charges == 3)
+    item.variant_unhandled = (item.set_root
+        or bool(detail.get("subtypes")) or charges_complex
+        or bool(detail.get("maxAmberStars")) or bool(detail.get("maxCyanStars")))
+    if is_requiem_mod(item) and item.charges != 3:
+        item.variant_unhandled = True
+    # Full-item details take precedence over abbreviated catalog fields. In
+    # particular, a stale maxRank must not add a forbidden rank to a POST.
+    item.max_rank = (detail["maxRank"] if isinstance(detail.get("maxRank"), int)
+                     and not isinstance(detail.get("maxRank"), bool) else None)
+    return isinstance(flag, bool)
+
+
+def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
+    """Check single item with /v2/items/{slug}; cache 24 h.
+
+    Returns True if trade status was supplied, False otherwise.
+    Network errors bubble up so callers can display honest progress.
+    """
+    if not item.slug:
+        raise ValueError("Предмет не сопоставлен с рынком")
+    cache = cache if cache is not None else load_detail_cache()
+    cached = cache.get(item.slug)
+    if (isinstance(cached, dict) and isinstance(cached.get("timestamp"), (int, float))
+            and time.time()-cached["timestamp"] <= DETAILS_TTL
+            and isinstance(cached.get("detail"), dict)):
+        return apply_item_detail(item, cached["detail"])
+
+    url = BASE + "/items/" + urllib.parse.quote(item.slug, safe="")
+    response = request_json(url)
+    detail = response.get("data") if isinstance(response, dict) else None
+    if isinstance(detail, dict) and "item" in detail and isinstance(detail["item"], dict):
+        detail = detail["item"]
+    if not isinstance(detail, dict):
+        raise RuntimeError("Неизвестный формат ответа об отдельном предмете")
+    if detail.get("slug") not in (None, item.slug):
+        raise RuntimeError("Ответ рынка относится к другому предмету")
+    if isinstance(detail.get("id"), str) and item.market_id and detail["id"] != item.market_id:
+        raise RuntimeError("Несовпадение идентификатора предмета")
+    # Store only structural metadata needed for tradeability and variant safety.
+    fields = ("slug", "id", "tradable", "bulkTradable", "setRoot", "subtypes",
+              "maxCharges", "maxAmberStars", "maxCyanStars", "maxRank")
+    clean = {k:detail[k] for k in fields if k in detail}
+    cache[item.slug] = {"timestamp": time.time(), "detail": clean}
+    save_detail_cache(cache)
+    return apply_item_detail(item, clean)
+
+
+def _market_name_key(name: str) -> str:
+    """Conservative case/space-insensitive name key (no fuzzy substitutions)."""
+    import re
+    return re.sub(r'\s+', ' ', name.strip()).casefold()
+
+
+def _market_english_title(row: dict) -> str:
+    # English is used only for candidate discovery; WFM lists locale-specific
+    # names. We never infer a sellable market ID from this match.
+    i18n = row.get('i18n')
+    en = (i18n.get('en') or {}) if isinstance(i18n, dict) else {}
+    return en.get('name', '') if isinstance(en, dict) and isinstance(en.get('name'), str) else ''
+
+
+def _possible_market_candidate(it: Item, market_by_name: dict[str,list[dict]]) -> str:
+    """Offer only a *link* to a unique exact-name match. Never trade from it."""
+    if not it.game_name or it.game_tradable is False:
+        return ''
+    candidates=market_by_name.get(_market_name_key(it.game_name), [])
+    # Relic WFM listings may use 'Axi A13 Relic' while game data has
+    # 'Axi A13 Intact'. Present as a suggestion only, never a trade mapping.
+    if not candidates and '/game/projections/' in it.game_ref.lower():
+        import re
+        relic = re.fullmatch(r'(.+?)\s+(Intact|Exceptional|Flawless|Radiant)', it.game_name, re.I)
+        if relic:
+            candidates=market_by_name.get(_market_name_key(relic.group(1) + ' Relic'), [])
+            candidates=[row for row in candidates if 'relic' in row.get('slug', '').lower()]
+    if len(candidates) != 1:
+        return ''
+    row = candidates[0]
+    # A different explicit reference is evidence against a safe match.
+    # If WFM has an unrelated gameRef, do not even suggest it.
+    ref = row.get('gameRef')
+    if isinstance(ref, str) and ref:
+        from item_metadata import _normalized_ref
+        if _normalized_ref(ref) == _normalized_ref(it.game_ref):
+            return row.get('slug', '')
+        # Relic variant references are often refinements of the base relic.
+        if '/game/projections/' not in it.game_ref.lower():
+            return ''
+        normalized_ref=_normalized_ref(ref)
+        base=_normalized_ref(it.game_ref)
+        if not (normalized_ref.startswith(base) and
+                normalized_ref[len(base):] in ('bronze','silver','gold','platinum')):
+            return ''
+    return row.get('slug','')
+
+
+def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
+    """Exact gameRef matching only. Never guess identities from names."""
+    from item_metadata import _normalized_ref
+    by_ref: dict[str, list[dict]] = defaultdict(list)
+    by_name: dict[str,list[dict]] = defaultdict(list)
+    for x in catalog:
+        game_ref = x.get("gameRef")
+        if isinstance(game_ref, str) and x.get("slug"):
+            by_ref[_normalized_ref(game_ref)].append(x)
+        en = _market_english_title(x)
+        if en and x.get('slug'):
+            by_name[_market_name_key(en)].append(x)
+    detail_cache = load_detail_cache()
+    recognized = 0
+    ambiguous = 0
+    for it in items:
+        it.slug = it.market_id = it.market_candidate_slug = ""
+        it.name = it.game_name or ""
+        it.tradable = it.game_tradable
+        it.bulk = it.variant_unhandled = it.set_root = False
+        it.max_charges = None
+        it.best_sell = it.best_buy = it.price_checked = None
+        matches = by_ref.get(_normalized_ref(it.game_ref), [])
+        # When identical gameRefs correspond to multiple variants, refuse to guess.
+        if len(matches) != 1:
+            if len(matches) > 1: ambiguous += 1
+            if not matches:
+                it.market_candidate_slug=_possible_market_candidate(it, by_name)
+            continue
+        m = matches[0]
+        max_rank = m.get("maxRank")
+        if it.rank is not None and it.rank > 0 and not isinstance(max_rank, int):
+            # Could be mod without explicit rank in list; query may support rank later.
+            pass
+        trans = m.get("i18n") or {}
+        ru = trans.get("ru") or {}
+        en = trans.get("en") or {}
+        it.name = ru.get("name") or en.get("name") or m["slug"].replace("_", " ")
+        it.slug = m["slug"]
+        it.market_id = m.get("id", "") if isinstance(m.get("id"), str) else ""
+        it.tradable = m.get("tradable") if isinstance(m.get("tradable"), bool) else None
+        it.bulk = m.get("bulkTradable") is True
+        it.set_root = m.get("setRoot") is True
+        max_charges = m.get("maxCharges")
+        it.max_charges = max_charges if isinstance(max_charges, int) else None
+        it.variant_unhandled = (bool(m.get("subtypes")) or bool(m.get("maxAmberStars"))
+                                or bool(m.get("maxCyanStars")) or it.set_root
+                                or (bool(max_charges) and not (is_requiem_mod(it) and it.charges == 3 and max_charges == 3)))
+        if is_requiem_mod(it) and it.charges != 3:
+            it.variant_unhandled = True
+        it.max_rank = max_rank if isinstance(max_rank, int) else None
+        cached = detail_cache.get(it.slug)
+        if isinstance(cached, dict) and isinstance(cached.get("detail"), dict):
+            apply_item_detail(it, cached["detail"])
+        recognized += 1
+    return recognized, ambiguous
+
+
+def _top_price(orders: list[dict]) -> tuple[float | None, int]:
+    if not orders: return None, 1
+    # The API /top already selects and ranks the best order.
+    for order in orders:
+        if not isinstance(order, dict): continue
+        price = order.get("platinum")
+        per_trade = order.get("perTrade") or 1
+        if isinstance(price, (int, float)) and isinstance(per_trade, int) and per_trade > 0:
+            return float(price), per_trade
+    return None, 1
+
+
+def fetch_top_orders(item: Item) -> None:
+    if not item.slug:
+        raise ValueError("Предмет ещё не сопоставлен с каталогом.")
+    uri = BASE + "/orders/item/" + urllib.parse.quote(item.slug, safe="") + "/top"
+    if is_requiem_mod(item) and item.charges == 3:
+        uri += "?charges=3"
+    elif item.rank is not None and isinstance(item.max_rank, int) and item.max_rank > 0:
+        uri += "?rank=" + str(min(max(0, item.rank), item.max_rank))
+    response = request_json(uri)
+    data = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(data, dict):
+        raise RuntimeError("Неизвестный формат ответа по объявлениям.")
+    item.best_sell, item.sell_per_trade = _top_price(data.get("sell") or [])
+    item.best_buy, item.buy_per_trade = _top_price(data.get("buy") or [])
+    item.price_checked = time.time()
+
+
+def normalize_public_profile(username: str) -> str:
+    """Accept the actual WFM profile slug OR the public profile URL."""
+    name=username.strip()
+    if name.startswith(('https://','http://')):
+        parsed=urllib.parse.urlparse(name)
+        if parsed.scheme != 'https' or (parsed.hostname or '').lower() not in ('warframe.market','www.warframe.market'):
+            raise ValueError('Вставь ссылку на профиль именно warframe.market.')
+        parts=[urllib.parse.unquote(part) for part in parsed.path.split('/') if part]
+        if len(parts)!=2 or parts[0].lower()!='profile':
+            raise ValueError('Нужна ссылка вида https://warframe.market/profile/ИМЯ_WFM')
+        name=parts[1]
+    if not name or len(name)>120 or any(c.isspace() or c in '/\\?#' for c in name):
+        raise ValueError('Укажи ник профиля Warframe Market, не ник в игре, либо ссылку на профиль.')
+    return name
+
+
+def _is_public_not_found(error: BaseException) -> bool:
+    cause=getattr(error,'__cause__',None)
+    return isinstance(cause,urllib.error.HTTPError) and cause.code==404
+
+
+def get_public_user_orders(username: str) -> list[dict]:
+    """Read visible orders only; resolve public WFM slug to userId on 404.
+
+    404 is not an empty order list. A game IGN can differ from the market slug.
+    """
+    name=normalize_public_profile(username)
+    uri=BASE+'/orders/user/'+urllib.parse.quote(name,safe='')
+    try:
+        payload=request_json(uri)
+    except RuntimeError as exc:
+        if not _is_public_not_found(exc):
+            raise
+        # The public user slug is often normalized to lowercase by the site.
+        # Retrying a READ on 404 is safe and does not create any WFM order.
+        canonical=name.lower()
+        if canonical != name:
+            try:
+                response=request_json(BASE+'/orders/user/'+urllib.parse.quote(canonical,safe=''))
+                data=response.get('data') if isinstance(response,dict) else None
+                if not isinstance(data,list):
+                    raise RuntimeError('Некорректный ответ при проверке публичного ника.')
+                return [o for o in data if isinstance(o,dict)]
+            except RuntimeError as retry_error:
+                if not _is_public_not_found(retry_error):
+                    raise
+        # A verified profile might be addressable by userId even when its slug is not.
+        try:
+            user_data=request_json(BASE+'/user/'+urllib.parse.quote(canonical,safe=''))
+        except RuntimeError as lookup_error:
+            if _is_public_not_found(lookup_error):
+                raise ValueError('Профиль Warframe Market не найден. Проверь ник WFM (не ник в игре) или вставь ссылку с сайта.') from None
+            raise
+        user=(user_data or {}).get('data') if isinstance(user_data,dict) else None
+        user_id=user.get('id') if isinstance(user,dict) else None
+        if not isinstance(user_id,str) or not user_id:
+            raise RuntimeError('Профиль WFM доступен, но сервер не вернул идентификатор пользователя.')
+        try:
+            payload=request_json(BASE+'/orders/userId/'+urllib.parse.quote(user_id,safe=''))
+        except RuntimeError as id_error:
+            if _is_public_not_found(id_error):
+                raise RuntimeError('WFM нашёл профиль, но API публичных ордеров недоступно. Попробуй позже.') from None
+            raise
+    data=payload.get('data') if isinstance(payload,dict) else None
+    if not isinstance(data,list):
+        raise RuntimeError('Не удалось прочитать список публичных объявлений профиля WFM')
+    return [x for x in data if isinstance(x,dict)]
+
+
+def market_link(item: Item) -> str:
+    return "https://warframe.market/items/" + urllib.parse.quote(item.slug, safe="")
+
+
+def fetch_item_orders(item: Item) -> list[dict]:
+    """Browse the full online list, supplemented by server-verified top orders.
+
+    /orders/item is the full listing (including offline accounts); /top is a
+    separate server-filtered online list.  Some optional order fields can be
+    absent in a full listing.  We MUST NOT silently discard a verified online
+    top order merely because one of those optional fields is omitted.
+    """
+    if not item.slug:
+        raise ValueError("Предмет не найден на Warframe Market")
+    path = BASE + "/orders/item/" + urllib.parse.quote(item.slug, safe="")
+    full: list[dict] = []
+    top: dict[str, list[dict]] = {}
+    errors = []
+    try:
+        response = request_json(path)
+        data = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(data, list):
+            raise RuntimeError("Неверный формат полного списка ордеров")
+        full = [dict(o) for o in data if isinstance(o, dict)]
+    except Exception as exc:
+        errors.append(f"общий список: {exc}")
+
+    top_url = path + "/top"
+    # On the /top endpoint the server itself applies this exact variant filter.
+    # Used/installed Requiems with unknown charges remain browse-only: show all.
+    verified_charges = is_requiem_mod(item) and item.charges == 3
+    if verified_charges:
+        top_url += "?charges=3"
+    elif (not is_requiem_mod(item) and item.rank is not None
+          and isinstance(item.max_rank, int) and item.max_rank > 0):
+        top_url += "?rank=" + str(min(max(0, item.rank), item.max_rank))
+    try:
+        response = request_json(top_url)
+        data = response.get("data") if isinstance(response, dict) else None
+        if not isinstance(data, dict) or not all(isinstance(data.get(k), list) for k in ("sell", "buy")):
+            raise RuntimeError("Неверный формат топ-ордеров")
+        top = {k: data[k] for k in ("sell", "buy")}
+    except Exception as exc:
+        errors.append(f"топ-ордера: {exc}")
+
+    if len(errors) == 2:
+        raise RuntimeError("; ".join(errors))
+
+    result = list(full)
+    index = {o["id"]: o for o in result if isinstance(o.get("id"), str)}
+    for kind, orders in top.items():
+        for raw in orders:
+            if not isinstance(raw, dict):
+                continue
+            # Trust the server-filtered /top ONLY for online presence and an
+            # exact variant explicitly requested via a query parameter.
+            o = dict(raw)
+            if o.get("type") not in (None, kind):
+                continue
+            o["type"] = kind
+            if verified_charges:
+                if o.get("charges") not in (None, 3):
+                    continue
+                o["_top_charges_verified"] = True
+                o.setdefault("charges", 3)
+            if (not is_requiem_mod(item) and item.rank is not None
+                    and isinstance(item.max_rank, int) and item.max_rank > 0):
+                if o.get("rank") not in (None, item.rank):
+                    continue
+                o["_top_rank_verified"] = True
+                o.setdefault("rank", item.rank)
+            o["_top_online_verified"] = True
+            o["_from_top"] = True
+            key = o.get("id")
+            if isinstance(key, str) and key in index:
+                existing = index[key]
+                for field in ("_top_online_verified", "_top_charges_verified",
+                              "_top_rank_verified", "_from_top"):
+                    if o.get(field):
+                        existing[field] = True
+                # Prefer full-list user details; top may have a fresher status.
+                if isinstance(o.get("user"), dict):
+                    existing["user"] = o["user"]
+                for field in ("charges", "rank"):
+                    if existing.get(field) is None and field in o:
+                        existing[field] = o[field]
+            else:
+                result.append(o)
+                if isinstance(key, str):
+                    index[key] = o
+    return result
+
+
+def filter_live_orders(orders: list[dict], item: Item, kind: str = "sell") -> list[dict]:
+    """Only online sellers/buyers and exact supported mod variant.
+
+    For other items with mixed subtypes, never silently pretend listings match
+    the inventory: leave browsing visible but avoid using them as exact prices.
+    """
+    if kind not in ("sell", "buy"):
+        return []
+    filtered = []
+    for order in orders:
+        if not isinstance(order, dict) or order.get("type") != kind:
+            continue
+        user = order.get("user")
+        online = (isinstance(user, dict) and user.get("status") in ("online", "ingame"))
+        if not online and not order.get("_top_online_verified"):
+            continue
+        if order.get("visible") is False:
+            continue
+        if is_requiem_mod(item):
+            # Unknown used-mod charges are not suitable for automatically
+            # posting a sale, but should not suppress browsing market orders.
+            if item.charges == 3 and not (
+                order.get("charges") == 3 or order.get("_top_charges_verified")
+            ):
+                continue
+            if item.charges not in (None, 3) and order.get("charges") != item.charges:
+                continue
+        elif isinstance(item.max_rank, int) and item.max_rank > 0 and item.rank is not None:
+            if order.get("rank", 0) != item.rank and not order.get("_top_rank_verified"):
+                continue
+        platinum = order.get("platinum")
+        if not isinstance(platinum, (int,float)) or platinum <= 0:
+            continue
+        filtered.append(order)
+    filtered.sort(key=lambda o: (o["platinum"] / max(1,(o.get("perTrade") or 1)),
+                                  str((o.get("user") or {}).get("ingameName", "")).lower()),
+                  reverse=(kind == "buy"))
+    return filtered

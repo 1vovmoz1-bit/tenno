@@ -1,0 +1,228 @@
+/* TENNO TRADE · Wukong Visual Master v0.4: SILVER CLOUDS
+   Visual-only refinement layered after v0.3. No markup size, flow or data changes.
+   Clouds are independent muted transparent PNGs, movement uses opacity/transform.
+   Older golden wind resources stay archived but are not rendered. */
+
+/* Slow airborne atmosphere on all non-Overview screens.
+   Shared mountain landscape and Wukong hero remain unchanged. */
+.shell[data-wukong-scene]:not(.wukong-overview) .workspace::before,
+.shell[data-wukong-scene='Мои ордера'] .workspace::before,
+.shell[data-wukong-scene='Торговые обращения'] .workspace::before,
+.shell[data-wukong-scene='Аналитика'] .workspace::before,
+.shell[data-wukong-scene='Реликвии и события'] .workspace::before,
+.shell[data-wukong-scene='Настройки'] .workspace::before {
+  content:"";pointer-events:none;position:absolute;z-index:0;
+  inset:0 0 auto 0;height:950px;
+  background-image:
+    url('../public/wukong/story-cloud/cloud-canopy.webp'),
+    url('../public/wukong/story-cloud/cloud-depth.webp');
+  background-repeat:no-repeat;
+  background-position:center 42px,center 345px;
+  background-size:105% 310px,102% 310px;
+  opacity:.27;
+  filter:none;
+  -webkit-mask-image:linear-gradient(to bottom,#000 0%,#000 46%,transparent 92%);
+  mask-image:linear-gradient(to bottom,#000 0%,#000 46%,transparent 92%);
+  animation:tenno-cloud-breathe 28s ease-in-out infinite alternate;
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .workspace::after {
+  content:"";pointer-events:none;position:absolute;z-index:0;
+  top:98px;left:0;width:min(29%,340px);height:940px;
+  background:url('../public/wukong/story-cloud/cloud-edge.webp') left center/100% 100% no-repeat;
+  opacity:.20;filter:none;
+  animation:tenno-cloud-side 38s ease-in-out infinite alternate;
+}
+
+/* Same Svelte keyed node, new look: realistic bright-gray air, no magic ribbons. */
+.shell[data-wukong-scene] .workspace > .wukong-wind-transition {
+  background:url('../public/wukong/story-cloud/cloud-arrival.webp') center center/100% 100% no-repeat;
+  pointer-events:none;
+  top:70px;left:-12%;width:124%;height:min(49vh,430px);
+  opacity:0;filter:none;
+  transform:translate3d(-14%,0,0);
+  animation:tenno-cloud-enter 680ms cubic-bezier(.18,.67,.38,1) both;
+  will-change:transform,opacity;
+}
+@keyframes tenno-cloud-enter {
+  0%{opacity:0;transform:translate3d(-13%,4px,0)}
+  29%{opacity:.25}
+  68%{opacity:.12}
+  100%{opacity:0;transform:translate3d(12%,-5px,0)}
+}
+@keyframes tenno-cloud-breathe {
+  0%{transform:translate3d(-7px,2px,0);opacity:.23}
+  100%{transform:translate3d(9px,-4px,0);opacity:.31}
+}
+@keyframes tenno-cloud-side {
+  0%{transform:translate3d(-7px,1px,0);opacity:.16}
+  100%{transform:translate3d(6px,-7px,0);opacity:.22}
+}
+
+/* Treasury: slightly more cloud character, still behind actual controls. */
+.shell.inventory-story[data-wukong-scene="Инвентарь"] .workspace::before {
+  background-position:center 33px,center 335px;
+  background-size:109% 315px,103% 330px;
+  opacity:.38;
+}
+.shell.inventory-story[data-wukong-scene="Инвентарь"] .workspace::after {
+  background:url('../public/wukong/story-cloud/cloud-edge.webp') left center/100% 100% no-repeat;
+  top:96px;width:min(27%,340px);height:980px;
+  opacity:.24;filter:none;
+  animation:tenno-cloud-side 38s ease-in-out infinite alternate;
+}
+.shell.inventory-story .pagehead::before {
+  content:"";pointer-events:none;position:absolute;
+  top:-34px;left:19%;right:0;width:auto;height:155px;
+  background:url('../public/wukong/story-cloud/cloud-depth.webp') center/100% 100% no-repeat;
+  opacity:.18;filter:none;
+  animation:none;
+}
+.shell.inventory-story .ux-page::before {
+  content:"";pointer-events:none;position:absolute;z-index:0;
+  top:0;left:0;right:0;height:265px;
+  background:url('../public/wukong/story-cloud/cloud-canopy.webp') center top/100% 100% no-repeat;
+  opacity:.17;filter:none;
+  animation:tenno-cloud-breathe 28s ease-in-out infinite alternate;
+}
+.shell.inventory-story .ux-page::after {
+  content:"";pointer-events:none;position:absolute;z-index:0;
+  top:9px;left:0;right:0;height:240px;
+  background:url('../public/wukong/story-cloud/cloud-arrival.webp') center center/100% 100% no-repeat;
+  opacity:0;filter:none;
+  animation:tenno-cloud-residual 740ms ease-out both;
+}
+@keyframes tenno-cloud-residual {
+  0%{opacity:0;transform:translate3d(-28px,0,0)}
+  42%{opacity:.13}
+  100%{opacity:0;transform:translate3d(30px,-3px,0)}
+}
+/* Remove v0.2 gilded streaming ornaments while retaining panel engraving/seals. */
+.shell.inventory-story .ux-feature-panel::before {
+  background-image:none;opacity:0;filter:none;
+}
+.shell.inventory-story .ux-context-panel::before {
+  background-image:url('../public/wukong/inventory/treasury-divider.svg');
+  opacity:.36;filter:none;
+}
+/* No gold motes / random sparkles over the instruction text. */
+.shell.inventory-story .ux-context-empty {
+  background:radial-gradient(ellipse 65% 34% at 50% 24%,rgba(177,192,196,.065),transparent 100%);
+}
+/* Preserve authentic gold UI accents and all existing table/background paint. */
+
+@media (max-width:1180px) {
+  .shell[data-wukong-scene]:not(.wukong-overview) .workspace::before {
+    background-size:125% 275px,117% 260px;
+    opacity:.24;
+  }
+  .shell.inventory-story[data-wukong-scene="Инвентарь"] .workspace::before{opacity:.30}
+  .shell.inventory-story[data-wukong-scene="Инвентарь"] .workspace::after{opacity:.18;width:min(24%,245px)}
+}
+@media (max-width:850px) {
+  .shell[data-wukong-scene]:not(.wukong-overview) .workspace::before{opacity:.19}
+  .shell[data-wukong-scene]:not(.wukong-overview) .workspace::after{opacity:.11}
+  .shell.inventory-story .ux-page::before{opacity:.08}
+}
+@media (prefers-reduced-motion:reduce) {
+  .shell[data-wukong-scene] .workspace > .wukong-wind-transition,
+  .shell[data-wukong-scene]:not(.wukong-overview) .workspace::before,
+  .shell[data-wukong-scene]:not(.wukong-overview) .workspace::after,
+  .shell.inventory-story .pagehead::before,
+  .shell.inventory-story .ux-page::before,
+  .shell.inventory-story .ux-page::after {animation:none!important;transform:none!important}
+  .shell[data-wukong-scene] .workspace > .wukong-wind-transition,
+  .shell.inventory-story .ux-page::after{opacity:0!important}
+}
+
+
+/* Stage 05.1 — corrected ART-ONLY chapter headers.
+   IMPORTANT: no full screenshot is ever used as a background.
+   Only the original illustrated landscape, separate translucent clouds,
+   CSS lighting and existing SVG ornaments. Business UI is still real DOM. */
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead {
+  position:relative;
+  isolation:isolate;
+  overflow:hidden;
+  min-height:118px;
+  padding:18px 14px 28px;
+  margin:18px 0 22px;
+  border:1px solid rgba(205,150,76,.58);
+  border-radius:5px;
+  background-color:#09141d;
+  box-shadow:inset 0 1px rgba(239,202,141,.12),0 8px 22px rgba(0,0,0,.24);
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:0;
+  pointer-events:none;
+  background:
+    linear-gradient(90deg,rgba(5,13,20,.75) 0%,rgba(5,13,20,.27) 41%,rgba(5,13,20,.31) 80%,rgba(5,13,20,.66) 100%),
+    url('../public/wukong/hero/banner-atmosphere.webp') center 45%/cover no-repeat;
+  opacity:.77;
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead::after {
+  content:"";
+  position:absolute;
+  left:14px;
+  bottom:2px;
+  width:min(350px,35vw);
+  height:20px;
+  pointer-events:none;
+  z-index:1;
+  background:url('../public/wukong/ui/hero-divider.svg') left center/contain no-repeat;
+  opacity:.9;
+  filter:drop-shadow(0 0 4px rgba(226,172,87,.15));
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead > * {position:relative;z-index:2}
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead h1 {
+  font:700 32px/1.1 Georgia,'Times New Roman',serif;
+  margin:8px 0 0;
+  color:#ffe1a7;
+  text-shadow:0 1px rgba(56,29,11,.95),0 3px 13px rgba(220,144,54,.22);
+}
+.shell[data-wukong-scene]:not(.wukong-overview) .pagehead .side-status {
+  align-self:flex-start;
+  max-width:36%;
+  padding-top:18px;
+  color:#b7c8cb;
+  text-shadow:0 1px 4px #07111c;
+}
+/* Chapter one: warmer lighting and a moonlit landscape, entirely free of UI text. */
+.shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead {
+  min-height:132px;
+  padding-top:22px;
+}
+.shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead::before {
+  background:
+    linear-gradient(90deg,rgba(4,12,19,.82) 0%,rgba(4,12,19,.53) 25%,rgba(4,12,19,.16) 58%,rgba(4,12,19,.2) 78%,rgba(4,12,19,.66) 100%),
+    url('../public/wukong/section-headers/inventory-landscape-only.webp') 54% 49% / cover no-repeat;
+  opacity:1;
+}
+.shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead h1 {
+  font-size:38px;
+  line-height:1.04;
+  color:#ffe3aa;
+  text-shadow:0 1px rgba(57,27,10,.95),0 4px 14px rgba(211,131,36,.3);
+}
+.shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead::after {
+  bottom:0;
+  width:min(400px,37vw);
+}
+@media(max-width:1180px){
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead {min-height:108px;padding:14px 10px 22px}
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead h1 {font-size:29px}
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead::after {left:10px;width:min(300px,43vw)}
+  .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead {min-height:120px}
+  .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead h1 {font-size:34px}
+}
+@media(max-width:760px){
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead::before {background-position:center;background-size:cover}
+  .shell[data-wukong-scene]:not(.wukong-overview) .pagehead .side-status {max-width:32%;font-size:11px}
+  .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead::before {
+    background:
+      linear-gradient(90deg,rgba(4,12,19,.85),rgba(4,12,19,.22) 67%,rgba(4,12,19,.61)),
+      url('../public/wukong/section-headers/inventory-landscape-only.webp') center/cover no-repeat;
+  }
+}

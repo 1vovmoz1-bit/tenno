@@ -1,0 +1,83 @@
+"""A local, sanitized copy of the last successful inventory import.
+
+Never persist the helper's raw JSON, session values, account identifiers, mod
+instance IDs, loadouts, passwords or authentication tokens. A restored snapshot
+is never proof of possession: a user must confirm each item before publishing.
+A full, verified market mapping and recent price checks are still mandatory.
+"""
+from __future__ import annotations
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from core import Item, Snapshot
+
+CACHE_PATH = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'last_inventory_snapshot.json'
+SCHEMA = 1
+MAX_BYTES = 8_000_000
+SOURCES = {'MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades', 'SpecialItems',
+           'Consumables', 'FusionTreasures', 'EmailItems', 'CrewShipRawSalvage'}
+
+
+def _safe_item(item: Item) -> dict:
+    return {'source': item.source, 'game_ref': item.game_ref,
+            'quantity': item.quantity, 'equipped_quantity': item.equipped_quantity,
+            'rank': item.rank, 'charges': item.charges}
+
+
+def _atomic_json(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    if len(data) > MAX_BYTES:
+        raise ValueError('Снимок слишком велик для локального кэша.')
+    tmp = path.with_suffix('.json.tmp')
+    try:
+        with tmp.open('wb') as stream:
+            stream.write(data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def save_last_snapshot(sn: Snapshot, path: Path = CACHE_PATH) -> None:
+    if not sn.verified_for_trading:
+        return  # Incomplete or unverifiable snapshot never replaces the good one.
+    _atomic_json(path, {'schema': SCHEMA, 'saved_utc': datetime.now(timezone.utc).isoformat(),
+                        'synced_utc': sn.synced_utc, 'mastery_rank': sn.mastery_rank,
+                        'trades_left': sn.trades_left, 'examined_records': sn.examined_records,
+                        'fingerprint': sn.fingerprint, 'items': [_safe_item(x) for x in sn.items]})
+
+
+def load_last_snapshot(path: Path = CACHE_PATH) -> tuple[Snapshot, str] | None:
+    try:
+        if not path.is_file() or path.stat().st_size > MAX_BYTES:
+            return None
+        saved = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(saved, dict) or saved.get('schema') != SCHEMA:
+            return None
+        rows = saved.get('items')
+        if not isinstance(rows, list) or not 0 < len(rows) <= 100_000:
+            return None
+        items = []
+        for row in rows:
+            if not isinstance(row, dict): return None
+            source, ref = row.get('source'), row.get('game_ref')
+            qty, equipped = row.get('quantity'), row.get('equipped_quantity')
+            rank, charges = row.get('rank'), row.get('charges')
+            if (source not in SOURCES or not isinstance(ref, str) or
+                not ref.startswith('/Lotus/') or len(ref) > 512 or
+                type(qty) is not int or type(equipped) is not int or
+                not 0 <= qty <= 10**9 or not 0 <= equipped <= 10**9 or
+                (rank is not None and (type(rank) is not int or not 0 <= rank <= 100)) or
+                (charges is not None and (type(charges) is not int or not 0 <= charges <= 100))):
+                return None
+            items.append(Item(key=f'{source}:{ref}:{rank}', source=source, game_ref=ref,
+                              quantity=qty, equipped_quantity=equipped, rank=rank, charges=charges))
+        sn = Snapshot(mastery_rank=saved.get('mastery_rank') if type(saved.get('mastery_rank')) is int else None,
+                      trades_left=saved.get('trades_left') if type(saved.get('trades_left')) is int else None,
+                      synced_utc=str(saved.get('synced_utc') or 'Неизвестно'), items=items,
+                      examined_records=int(saved.get('examined_records') or len(items)),
+                      fingerprint=str(saved.get('fingerprint') or ''), verified_for_trading=False)
+        return sn, str(saved.get('saved_utc') or '')
+    except (OSError, ValueError, TypeError, OverflowError, UnicodeError):
+        return None

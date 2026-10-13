@@ -1,0 +1,70 @@
+{
+  "name": "tenno-trade-desktop",
+  "version": "0.6.5-beta.4",
+  "private": true,
+  "description": "TENNO TRADE desktop interface (Electron + Svelte + Python engine)",
+  "main": "native/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "electron": "electron .",
+    "start": "npm run build && npm run electron",
+    "test": "node --test native/*.test.cjs",
+    "dist:win": "npm run dist:installer",
+    "dist:portable": "npm run build && npm run pack:portable",
+    "dev:desktop": "node scripts/dev-launcher.cjs",
+    "pack:dir": "electron-builder --config electron-builder.config.cjs --win --dir --x64",
+    "pack:portable": "electron-builder --config electron-builder.config.cjs --win portable --x64",
+    "dist:dir": "npm run build && npm run pack:dir",
+    "pack:installer": "electron-builder --config electron-builder.config.cjs --win nsis --x64",
+    "dist:installer": "npm run build && npm run pack:installer"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "6.2.4",
+    "electron": "41.0.0",
+    "electron-builder": "26.15.0",
+    "svelte": "5.55.0",
+    "vite": "7.3.0"
+  },
+  "build": {
+    "appId": "app.tennotrade.desktop",
+    "productName": "TENNO TRADE Desktop",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "native/**/*",
+      "!native/**/*.test.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "TENNO_TRADE_PORTABLE.${ext}",
+      "signExecutable": false,
+      "icon": "build/tenno_trade.ico"
+    },
+    "extraResources": [
+      {
+        "from": "backend_dist/tenno_engine",
+        "to": "tenno_engine"
+      }
+    ],
+    "compression": "maximum",
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "TENNO TRADE",
+      "uninstallDisplayName": "TENNO TRADE Desktop",
+      "artifactName": "TENNO_TRADE_Setup_${version}.${ext}",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": false
+    }
+  }
+}

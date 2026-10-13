@@ -1,0 +1,99 @@
+/* TENNO TRADE · Sidebar skin, compatible with tenno_EXPORT.
+   Presentation-only layer. No navigation event handlers, state or layout edited.
+   Dedicated asset files, no rasterized screenshots or UI text baked into images. */
+.shell > .sidebar {
+  --nav-gold:#e9b86f;
+  --nav-ivory:#f5e7cf;
+  border-right-color:rgba(207,150,77,.57);
+}
+.shell > .sidebar .brand {
+  position:relative;
+  gap:12px;
+  padding:12px 8px 54px;
+  flex-shrink:0;
+}
+.shell > .sidebar .brand-mark {
+  display:block;flex:none;
+  width:41px;height:41px;
+  font-size:0;line-height:0;color:transparent;
+  background:url('../public/wukong/navigation/brand.png') center/contain no-repeat;
+  filter:drop-shadow(0 0 7px rgba(231,161,72,.19));
+}
+.shell > .sidebar .brand strong {
+  display:block;
+  font-size:16.5px;line-height:1.15;
+  font-weight:800;letter-spacing:1.75px;
+  white-space:nowrap;
+  color:#ffdfaa;
+  background:linear-gradient(180deg,#fff8e9 3%,#ffdfaa 46%,#d5a36c 100%);
+  -webkit-background-clip:text;background-clip:text;
+  -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 1px 4px rgba(222,157,73,.17));
+}
+.shell > .sidebar .brand::after {
+  content:"";position:absolute;pointer-events:none;
+  bottom:35px;left:16px;width:148px;height:1px;
+  background:linear-gradient(90deg,rgba(239,188,100,.42),rgba(239,188,100,.10),transparent);
+}
+.shell > .sidebar nav {gap:5px;}
+.shell > .sidebar nav button {
+  position:relative;isolation:isolate;
+  display:flex;align-items:center;
+  width:100%;min-width:0;min-height:49px;
+  padding:11px 7px 11px 10px;gap:9px;
+  border:1px solid transparent;border-left:3px solid transparent;
+  border-radius:5px;
+  background:transparent;
+  color:#dce6eb;font-size:13px;font-weight:650;letter-spacing:.06px;
+  white-space:nowrap;text-align:left;
+  transition:background 180ms ease,color 180ms ease,border-color 180ms ease,box-shadow 180ms ease;
+}
+.shell > .sidebar nav .nav-icon {
+  display:block;flex:0 0 24px;width:24px;height:24px;
+  font-size:0;line-height:0;color:transparent;
+  background-repeat:no-repeat;background-position:center;background-size:24px 24px;
+  opacity:.95;
+  filter:drop-shadow(0 0 3px rgba(231,165,75,.13));
+  transition:filter 180ms ease,opacity 180ms ease;
+}
+.shell > .sidebar nav button:nth-child(1) .nav-icon{background-image:url('../public/wukong/navigation/overview.png')}
+.shell > .sidebar nav button:nth-child(2) .nav-icon{background-image:url('../public/wukong/navigation/inventory.png')}
+.shell > .sidebar nav button:nth-child(3) .nav-icon{background-image:url('../public/wukong/navigation/orders.png')}
+.shell > .sidebar nav button:nth-child(4) .nav-icon{background-image:url('../public/wukong/navigation/inquiries.png')}
+.shell > .sidebar nav button:nth-child(5) .nav-icon{background-image:url('../public/wukong/navigation/analytics.png')}
+.shell > .sidebar nav button:nth-child(6) .nav-icon{background-image:url('../public/wukong/navigation/relics.png')}
+.shell > .sidebar nav button:nth-child(7) .nav-icon{background-image:url('../public/wukong/navigation/settings.png')}
+.shell > .sidebar nav button:hover:not(.active){
+  background:linear-gradient(95deg,rgba(206,147,76,.13),rgba(35,50,56,.30) 67%,transparent);
+  color:#ffe2b1;border-left-color:rgba(222,164,82,.60);
+}
+.shell > .sidebar nav button:hover .nav-icon,
+.shell > .sidebar nav button.active .nav-icon {
+  opacity:1;filter:drop-shadow(0 0 5px rgba(241,184,102,.36)) brightness(1.12);
+}
+.shell > .sidebar nav button.active,
+.wukong-overview > .sidebar nav button.active {
+  border:1px solid rgba(225,166,78,.77);
+  border-left:3px solid #f4c775;
+  background:linear-gradient(100deg,rgba(104,73,39,.67),rgba(45,46,40,.85) 65%,rgba(22,34,39,.90));
+  color:#ffe4ae;font-weight:750;
+  box-shadow:inset 0 1px 0 rgba(255,226,168,.17),inset 2px 0 11px rgba(221,155,64,.09),0 0 13px rgba(211,148,61,.10);
+}
+.shell > .sidebar nav button.active::after {
+  content:"";position:absolute;right:9px;top:9px;width:7px;height:7px;
+  border-top:1px solid rgba(246,203,127,.72);
+  border-right:1px solid rgba(246,203,127,.72);
+  pointer-events:none;opacity:.65;
+}
+.shell > .sidebar nav button:focus-visible{outline:2px solid #f7ce8c;outline-offset:2px}
+@media(max-width:1220px){
+  .shell > .sidebar .brand{gap:6px;padding:12px 3px 51px}
+  .shell > .sidebar .brand-mark{width:32px;height:32px}
+  .shell > .sidebar .brand strong{font-size:13.2px;letter-spacing:.9px}
+  .shell > .sidebar .brand::after{bottom:31px;width:120px}
+  .shell > .sidebar nav button{font-size:11.7px;min-height:46px;gap:6px;padding:10px 3px 10px 7px}
+  .shell > .sidebar nav .nav-icon{width:21px;height:21px;flex-basis:21px;background-size:21px 21px}
+}
+@media(prefers-reduced-motion:reduce){
+  .shell > .sidebar nav button,.shell > .sidebar nav .nav-icon{transition:none!important}
+}

@@ -1,0 +1,975 @@
+"""Private, newline-JSON IPC engine for the Electron front-end.
+
+No TCP server, eval, arbitrary Python entrypoints, renderer access to JWT, or
+transmission of the helper's raw inventory. Every mutation goes through the
+existing authenticated WFM client and its validations. Communication is only
+via the child process' stdin/stdout pipes.
+"""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import queue
+import threading
+import time
+from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from pathlib import Path
+
+from core import attach_catalog, fetch_top_orders, load_catalog, load_order_catalog, Item, CACHE_DIR
+from inventory_provider import load_inventory_file, configured_helper, ensure_helper, acquire_with_helper
+from snapshot_cache import save_last_snapshot, load_last_snapshot
+from item_metadata import apply_item_metadata, resolve_metadata
+from market_media import market_media
+from categories import item_category
+from planner import make_draft, suggest_price, proposals, clean_export
+from market_analysis import fetch_history
+from trade_analytics import CostBasis, personal_report, closed_order_week
+from trade_center import TradeJournal, canonical_item, compatible_order
+from activity import ChatLogTail
+from world_events import fetch_worldstate
+from worldstate_diagnostics import log_world, log_world_start
+from wfm_trade import WFMTradeClient, MarketUncertainError, requiem_candidates, publish_batch
+from wfm_presence import WFMStatusClient, STATUS_LABELS
+from relic_scanner import DEFAULT_ROI, validate_roi, recognize_rewards_quick, catalog_index, best_catalog_match
+from relic_auto import RelicAutoMonitor
+from relic_prices import RelicPriceCache
+from inventory_prices import InventoryPriceCache
+from relic_contents import get_relic_contents
+from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
+from order_market import PublicOrderMarket, price_guidance
+
+MAX_INBOUND = 160_000
+SEND_LOCK = threading.Lock()
+
+# On some frozen Windows/PyInstaller runtimes, redirected standard streams use
+# the system ANSI code page (e.g. cp1251) even though Electron expects UTF-8.
+# Keep stdin explicit, but make the line-delimited JSON wire format ASCII-only
+# so its bytes are identical in UTF-8, cp1251, and other Windows code pages.
+for _stream_name in ('stdin', 'stdout'):
+    _stream = getattr(sys, _stream_name, None)
+    if _stream is not None and hasattr(_stream, 'reconfigure'):
+        try:
+            _stream.reconfigure(encoding='utf-8')
+        except (OSError, ValueError):
+            # ASCII wire-format below is still safe if reconfiguration fails.
+            pass
+
+
+def send(packet):
+    with SEND_LOCK:
+        # JSON Unicode escapes escapes preserve the exact Unicode values after
+        # JSON.parse, independent of the frozen executable's output encoding.
+        sys.stdout.write(json.dumps(packet, ensure_ascii=True, default=str, separators=(',', ':')) + '\n')
+        sys.stdout.flush()
+
+
+def number(value, lo, hi, name):
+    if type(value) is not int or not lo <= value <= hi:
+        raise ValueError(f'{name}: допустимо {lo}–{hi}')
+    return value
+
+
+def string(value, limit=160, label='Параметр'):
+    if not isinstance(value, str) or not 0 < len(value.strip()) <= limit:
+        raise ValueError(f'{label}: некорректное значение')
+    return value.strip()
+
+
+class Engine:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.trade = WFMTradeClient()
+        self.journal = TradeJournal()
+        self.costs = CostBasis()
+        self.catalog = []
+        self.market_by_id = {}
+        self.market_by_slug = {}
+        self.metadata = {}
+        self._public_cache_started = False
+        self._mod_ru_requested = False
+        self._mod_ru_started = False
+        self._mod_ru_next_retry = 0
+        self._mod_ru_catalog_ready = False
+        self.items = []
+        self.price_cache = InventoryPriceCache()
+        self.public_order_market = PublicOrderMarket()
+        self._price_queue = queue.Queue()
+        self._price_priority = queue.Queue()
+        self.stopping = threading.Event()
+        self._price_pending = set()
+        threading.Thread(target=self._watch_inventory_prices, name="tenno-inventory-prices", daemon=True).start()
+        self.snapshot = None
+        self._restored_inventory = False  # Only an authenticated, previously verified local cache.
+        self.orders = []
+        self.inquiries = []
+        self.auto = False  # Explicit opt-in; never auto-mutate upon initial launch.
+        self.consumed = set()
+        self._prepared = []
+        self.tail = ChatLogTail()
+        self.relic_events = queue.Queue()
+        self.relic_roi = DEFAULT_ROI
+        self.relic_monitor = None
+        self.relic_prices = RelicPriceCache(on_update=self._on_relic_price)
+        self.presence = WFMStatusClient(lambda name, detail: send({'event': 'presence', 'value': {'name': name, 'detail': detail}}))
+        threading.Thread(target=self._watch_relic_events, name='tenno-relic-events', daemon=True).start()
+        self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='tenno-bridge')
+        previous = load_last_snapshot()
+        if previous:
+            self.snapshot = previous[0]
+            self.items = previous[0].items
+            self._restored_inventory = True
+        threading.Thread(target=self._watch_game, name='tenno-game-journal', daemon=True).start()
+
+    def start_public_cache(self):
+        """Refresh public reference data in the background, never hold up startup.
+
+        Existing on-disk WFM/WFCD caches are reused until their own TTLs expire.
+        Missing network connectivity cannot invalidate a previously loaded catalog.
+        """
+        with self.lock:
+            if self._public_cache_started:
+                return
+            self._public_cache_started = True
+        for source in ('wfm', 'wfcd'):
+            threading.Thread(target=self._warm_public_cache, args=(source,),
+                             name='tenno-public-' + source, daemon=True).start()
+
+    def _warm_public_cache(self, source):
+        try:
+            if source == 'wfm':
+                cache = CACHE_DIR / 'market_items.json'
+                try:
+                    cached = json.loads(cache.read_text(encoding='utf-8'))
+                    if (isinstance(cached,list) and cached and all(isinstance(x,dict) and
+                        isinstance(x.get('id'),str) and isinstance(x.get('slug'),str) for x in cached)):
+                        with self.lock:
+                            self.catalog = cached
+                            self.market_by_id = {entry['id']:entry for entry in cached if entry.get('id')}
+                            self.market_by_slug = {entry['slug']:entry for entry in cached if entry.get('slug')}
+                            self._bind_catalog()
+                        catalog_index(cached)
+                        send({'event':'relic_catalog_ready','value':{'count':len(cached),'source':'disk'}})
+                except (OSError, ValueError, UnicodeError):
+                    pass
+                try:
+                    data = load_catalog()
+                except Exception:
+                    # Offline fallback only for an already saved, correctly shaped
+                    # public catalog. Do not silently invent market IDs.
+                    cache = CACHE_DIR / 'market_items.json'
+                    data = json.loads(cache.read_text(encoding='utf-8'))
+                    if not isinstance(data, list) or not data or not all(
+                            isinstance(x, dict) and x.get('id') and x.get('slug') for x in data):
+                        raise ValueError('В кэше WFM нет корректного каталога')
+                with self.lock:
+                    self.catalog = data
+                    self.market_by_id = {entry['id']:entry for entry in data if entry.get('id')}
+                    self.market_by_slug = {entry['slug']:entry for entry in data if entry.get('slug')}
+                    catalog_index(self.catalog)
+                    self._bind_catalog()
+                self.relic_prices.schedule(self.relic_prices.recent(12))
+            else:
+                data, errors = resolve_metadata()
+                if not data:
+                    raise ValueError('Справочник WFCD пока недоступен')
+                with self.lock:
+                    self.metadata = data
+                    if self.items:
+                        apply_item_metadata(self.items, data)
+                        if self.catalog:self._bind_catalog()
+            if source == 'wfcd' and (RU_MOD_CACHE.is_file() or self._mod_ru_requested):
+                # A large first-time localization pack must not compete with
+                # relic OCR at application startup; download only on inventory visit.
+                self._start_russian_mods()
+            # Emit the updated inventory with its enriched names and images.
+            # No credentials or decrypted source snapshot are sent here.
+            send({'event': 'public_cache', 'value': {
+                'source': source, 'inventory': self.inventory(),
+                'orders': self._order_rows() if source == 'wfm' and self.orders else None}})
+        except Exception:
+            # Automatic cache refresh must never prevent other operations.
+            send({'event': 'public_cache_error', 'value': {
+                'source': source, 'message': 'Не удалось обновить публичный справочник; повторим при следующем запуске'}})
+
+    def _start_russian_mods(self):
+        with self.lock:
+            if self._mod_ru_started or self._mod_ru_catalog_ready or time.time()<getattr(self,'_mod_ru_next_retry',0) or not self.metadata:
+                return False
+            self._mod_ru_started=True
+        mod_ru_log('background.start', result='started', detail='WFCD Russian mod catalog')
+        threading.Thread(target=self._warm_russian_mods,
+                         name='tenno-ru-mod-descriptions',daemon=True).start()
+        return True
+
+    def mod_localization_start(self, _args):
+        self._mod_ru_requested=True
+        started=self._start_russian_mods()
+        with self.lock:
+            status=('loading' if self._mod_ru_started else
+                    'ready' if self._mod_ru_catalog_ready else
+                    'waiting_for_metadata' if not self.metadata else
+                    'retry_cooldown' if time.time()<self._mod_ru_next_retry else 'idle')
+        return {'started':started, 'requested':True, 'status':status}
+
+    def mod_localization_log(self, args):
+        # Explicit read-only IPC endpoint: bounded safe diagnostics, no secrets.
+        return {'text':read_mod_ru_log(limit=min(120, max(1, int(args.get('limit', 70)))))}
+
+    def _warm_russian_mods(self):
+        # A slim local Russian subset survives offline restarts. No user data
+        # is written to this cache; the large upstream pack is never saved.
+        with self.lock:
+            refs=[ref for ref,row in self.metadata.items() if row.get('category')=='Mods']
+        mod_ru_log('background.refs', result='start', detail=f'count={len(refs)}')
+        try:
+            localized=load_mod_russian(refs)
+            if not localized:
+                with self.lock:
+                    self._mod_ru_started=False
+                    self._mod_ru_next_retry=time.time()+300
+                mod_ru_log('background.finish', result='no_matches', detail='Retry after 300 seconds; see catalog.error above')
+                send({'event':'mod_ru_status','value':{'ready':False,'status':'retry_cooldown'}})
+                return
+            with self.lock:
+                applied=0
+                for ref,ru in localized.items():
+                    if ref in self.metadata and self.metadata[ref].get('category')=='Mods':
+                        self.metadata[ref].update(ru)
+                        applied+=1
+                self._mod_ru_started=False
+                self._mod_ru_catalog_ready=True
+                payload=self.inventory()
+            mod_ru_log('background.finish', result='ready', detail=f'applied={applied} requested={len(refs)}')
+            send({'event':'public_cache','value':{'source':'ru', 'inventory':payload}})
+            send({'event':'mod_ru_status','value':{'ready':True,'status':'ready','count':applied}})
+        except Exception as exc:
+            # Do not hide the failure class from diagnostics; never log raw responses.
+            with self.lock:
+                self._mod_ru_started=False
+                self._mod_ru_next_retry=time.time()+300
+            mod_ru_log('background.error', result=type(exc).__name__, detail='Retry after 300 seconds')
+            send({'event':'mod_ru_status','value':{'ready':False,'status':'retry_cooldown'}})
+
+    def mod_localization_item(self, args):
+        """Urgent, read-only, individual Russian description on double click."""
+        item = self._item(string(args.get('key'), 600, 'Предмет'))
+        if item is None or item_category(item) not in ('mods', 'requiem'):
+            raise ValueError('Модификация не найдена')
+        from item_metadata import _normalized_ref
+        ref = _normalized_ref(item.game_ref)
+        mod_ru_log('item.open', ref, 'started', 'Urgent translation on double click')
+        with self.lock:
+            record = self.metadata.get(ref)
+            if not record:
+                mod_ru_log('item.lookup', ref, 'missing_metadata', 'No exact WFCD ID in local catalog')
+                return {'ready': False, 'reason': 'Точного ID мода нет в справочнике WFCD. Открой «Лог описания».'}
+            if record.get('description_ru') or any(record.get('stats_ru') or []):
+                mod_ru_log('item.lookup', ref, 'local_cache_hit', 'Russian translation available')
+                return {'ready': True, 'item': self._row(item)}
+            english_name = record.get('name') or item.game_name
+            all_mod_refs = [key for key, row in self.metadata.items() if row.get('category') == 'Mods']
+        try:
+            translated = load_one_mod_russian(ref, english_name, mod_refs=all_mod_refs)
+        except Exception as exc:
+            mod_ru_log('item.exception', ref, type(exc).__name__, 'Urgent translation failed')
+            translated = None
+        if translated:
+            mod_ru_log('item.finish', ref, 'ready', 'Russian translation applied')
+            with self.lock:
+                current = self.metadata.get(ref)
+                if current is not None:
+                    current.update(translated)
+                row = self._row(item)
+            send({'event': 'mod_ru_item', 'value': row})
+            return {'ready': True, 'item': row}
+        # A failure is terminal for this attempt. Background catalog refresh may
+        # subsequently deliver the missing description via `public_cache`.
+        self._mod_ru_requested = True
+        started=self._start_russian_mods()
+        with self.lock:
+            running=self._mod_ru_started
+            ready=self._mod_ru_catalog_ready
+            cooldown=time.time()<self._mod_ru_next_retry
+        if running:
+            reason='Русский текст не найден; загружается общий справочник WFCD.'
+        elif ready:
+            reason='Русский перевод этого мода отсутствует в загруженном справочнике WFCD.'
+        elif cooldown:
+            reason='Обновление русского справочника не удалось; повтор через несколько минут.'
+        else:
+            reason='Русский текст не найден; обновление справочника пока не запущено.'
+        mod_ru_log('item.finish', ref, 'missing', f'background_running={running} catalog_ready={ready} cooldown={cooldown} started={started}')
+        return {'ready':False,'reason':reason + ' Открой «Лог описания» для деталей.'}
+
+    def relic_contents(self, args):
+        item=self._item(string(args.get('key'),600,'Реликвия'))
+        if item is None or item_category(item)!='relics':
+            raise ValueError('Выбранный предмет не является реликвией')
+        payload = get_relic_contents(item.name or item.game_name or '', item.game_ref)
+        rewards = payload.get('rewards') if isinstance(payload, dict) else None
+        if not isinstance(rewards, list) or not rewards:
+            return payload
+        catalog = getattr(self, 'catalog', None) or []
+        prices = getattr(self, 'relic_prices', None)
+        enriched = []
+        slugs = []
+        for reward in rewards:
+            row = dict(reward) if isinstance(reward, dict) else reward
+            if not isinstance(row, dict):
+                continue
+            label = row.get('name')
+            if catalog and isinstance(label, str) and label.strip():
+                match = best_catalog_match([label], catalog)
+                if match.slug:
+                    row['name_en'] = label
+                    row['name'] = match.name or label
+                    row['slug'] = match.slug
+                    row['ducats'] = match.ducats
+                    if prices is not None:
+                        try:
+                            row['market'] = prices.snapshot(match.slug)
+                        except Exception:
+                            row['market'] = {'sell': None, 'buy': None, 'checked': None, 'status': 'unavailable'}
+                    slugs.append(match.slug)
+            enriched.append(row)
+        if slugs and prices is not None:
+            try:
+                prices.schedule(list(dict.fromkeys(slugs)), urgent=True)
+            except Exception:
+                pass
+        return {**payload, 'rewards': enriched}
+
+    def state(self):
+        with self.lock:
+            return {'connected': self.trade.connected, 'username': self.trade.username,
+                    'inventory_count': len(self.items),
+                    'verified': bool(self.snapshot and self.snapshot.verified_for_trading),
+                    'cached_inventory': bool(self.snapshot and self._restored_inventory and
+                                             not self.snapshot.verified_for_trading),
+                    'catalog_count': len(self.catalog), 'auto': self.auto,
+                    'synced': self.snapshot.synced_utc if self.snapshot else '',
+                    'orders_count': len(self.orders)}
+
+    def _item(self, key):
+        with self.lock:
+            return next((item for item in self.items if item.key == key), None)
+
+    def _row(self, item):
+        meta = self.metadata.get(item.game_ref.lower()) or {}
+        if not meta:
+            # ref normalization is intentionally limited to WFCD matching.
+            from item_metadata import _normalized_ref, metadata_by_name
+            meta = self.metadata.get(_normalized_ref(item.game_ref)) or metadata_by_name(self.metadata, item.name)
+        catalog_row = (self.market_by_id.get(item.market_id) if item.market_id else None) or self.market_by_slug.get(item.market_candidate_slug)
+        i18n = catalog_row.get('i18n') if isinstance(catalog_row,dict) else None
+        localized_en = i18n.get('en') if isinstance(i18n,dict) else None
+        english = localized_en.get('name') if isinstance(localized_en,dict) else None
+        return {'key': item.key, 'name': item.name or item.game_name or item.game_ref.split('/')[-1],
+                'wiki_query': english or item.game_name or item.name,
+                'market_link_slug': item.slug or item.market_candidate_slug,
+                'price_reference_only': bool(not item.market_id and item.market_candidate_slug),
+                'price_scope': getattr(item,'price_scope','online'), 
+                'game_ref': item.game_ref, 'source': item.source, 'category': item_category(item),
+                'quantity': item.quantity, 'equipped': item.equipped_quantity,
+                'rank': item.rank, 'charges': item.charges, 'slug': item.slug, 'market_id': item.market_id,
+                'sell': item.sell_unit, 'buy': item.buy_unit, 'price_checked': item.price_checked,
+                'tradable': item.tradable, 'image': meta.get('imageName') or meta.get('parentImageName') or (market_media(catalog_row).get('imageName') if catalog_row else None),
+                'rarity': meta.get('rarity'), 'type': meta.get('type'),
+                'description': meta.get('description_ru') or '',
+                'stats': meta.get('stats_ru') or [],
+                'ru_description_ready': bool(meta.get('description_ru') or any(meta.get('stats_ru') or []))}
+
+    def inventory(self, limit=4000):
+        with self.lock:
+            return {'items': [self._row(i) for i in self.items[:limit]], 'state': self.state()}
+
+    def _bind_catalog(self):
+        if self.catalog and self.items:
+            if self.metadata:
+                apply_item_metadata(self.items, self.metadata)
+            attach_catalog(self.items, self.catalog)
+            for item in self.items:
+                self.price_cache.apply(item)
+
+    def sync_catalog(self, _):
+        rows = load_catalog()
+        with self.lock:
+            self.catalog = rows
+            self.market_by_id = {entry['id']:entry for entry in rows if entry.get('id')}
+            self.market_by_slug = {entry['slug']:entry for entry in rows if entry.get('slug')}
+            catalog_index(self.catalog)
+            self._bind_catalog()
+        return self.inventory()
+
+    def metadata_refresh(self, _):
+        info, errors = resolve_metadata()
+        with self.lock:
+            self.metadata = info
+            if self.items: apply_item_metadata(self.items, info)
+        return {'rows': len(info), 'errors': errors}
+
+    def import_inventory(self, args):
+        source = Path(string(args.get('path'), 1000, 'Путь инвентаря'))
+        if not source.is_file(): raise ValueError('Файл инвентаря не найден')
+        snapshot = load_inventory_file(source)
+        with self.lock:
+            self.snapshot = snapshot
+            self._restored_inventory = False
+            self._prepared = []
+            self.items = snapshot.items
+            self._bind_catalog()
+            if snapshot.verified_for_trading:
+                save_last_snapshot(snapshot)
+        return self.inventory()
+
+    def sync_helper(self, args):
+        location = str(args.get('helper_path') or '')
+        helper = ensure_helper(location or None)
+        snapshot = acquire_with_helper(helper)
+        with self.lock:
+            self.snapshot = snapshot
+            self._restored_inventory = False
+            self._prepared = []
+            self.items = snapshot.items
+            self._bind_catalog()
+            if snapshot.verified_for_trading:
+                save_last_snapshot(snapshot)
+        return self.inventory()
+
+    def price(self, args):
+        key = string(args.get('key'), 600, 'Предмет')
+        it = self._item(key)
+        if not it: raise ValueError('Предмет не найден в текущем инвентаре')
+        if not self.price_cache.get(it, fresh=True):
+            self._refresh_inventory_price(it)
+        return self._row(it)
+
+    def price_urgent(self, args):
+        """Immediate read-only quote for a double-click, independent of FIFO queue.
+
+        Results update the same disk cache and push to UI; no publication is made.
+        """
+        key=string(args.get('key'),600,'Предмет')
+        item=self._item(key)
+        if item is None:raise ValueError('Предмет не найден в инвентаре')
+        if not (item.slug and item.market_id or item.market_candidate_slug):
+            raise ValueError('Этот предмет не найден среди товаров WFM; цена отсутствует')
+        if self.price_cache.get(item,fresh=True) and (item.best_sell is not None or item.best_buy is not None):
+            row=self._row(item)
+            send({'event':'price','value':row})
+            return row
+        self._refresh_inventory_price(item)
+        row=self._row(item)
+        send({'event':'price','value':row})
+        return row
+
+    def order_market(self, args):
+        """Read live listings for a verified owned order, never query an arbitrary URL."""
+        order_id=string(args.get('id'),128,'ID ордера')
+        with self.lock:
+            order=next((o for o in self.orders if str(o.get('id'))==order_id),None)
+        if not order:
+            raise ValueError('Ордер не найден среди загруженных объявлений')
+        item_id=order.get('itemId')
+        if not isinstance(item_id,str):
+            raise ValueError('У ордера отсутствует WFM ID предмета')
+        result=self.public_order_market.fetch(item_id=item_id,
+            rank=order.get('rank'),charges=order.get('charges'),subtype=order.get('subtype'),
+            own_name=self.trade.username)
+        # Advice is read-only; comparing a SELL order with BUY quotes is unsafe.
+        result = dict(result)
+        result['price_guidance'] = price_guidance(result, own_price=order.get('platinum'),
+            own_per_trade=order.get('perTrade') or 1, side=order.get('type'))
+        return result
+
+    def prices_start(self, args):
+        """Queue visible prices without blocking the renderer; one WFM worker.
+
+        Refresh stays opt-in for forced reload; ordinary navigation reuses a
+        30 minute TTL and never queues the entire (often 1k+) inventory.
+        """
+        keys = args.get('keys')
+        if not isinstance(keys,list) or len(keys)>250:
+            raise ValueError('Ожидается список до 250 предметов')
+        if args.get('force') not in (True, False, None) or args.get('priority') not in (True,False,None):
+            raise ValueError('Некорректный режим обновления цен')
+        force = args.get('force') is True
+        priority = args.get('priority') is True
+        queued=0
+        with self.lock:
+            by_key={item.key:item for item in self.items}
+            for key in keys:
+                if not isinstance(key,str) or len(key)>600:continue
+                item=by_key.get(key)
+                if not item or not (item.slug and item.market_id or item.market_candidate_slug):continue
+                if not force and self.price_cache.get(item,fresh=True):continue
+                if item.key in self._price_pending:
+                    if priority:self._price_priority.put((item.key,force))
+                    continue
+                self._price_pending.add(item.key)
+                (self._price_priority if priority else self._price_queue).put((item.key,force))
+                queued+=1
+        return {'queued':queued,'requested':len(keys)}
+
+    def _refresh_inventory_price(self, item):
+        # A unique exact-name match may provide a READ-ONLY price even where
+        # gameRef is missing. Never give that item a sellable market ID.
+        if item.slug and item.market_id:
+            fetch_top_orders(item)
+        elif item.market_candidate_slug:
+            if item.rank not in (None,0) and not isinstance(item.max_rank,int):
+                raise ValueError('Для ранговой модификации нет точной ценовой вариации WFM')
+            reference=replace(item, slug=item.market_candidate_slug)
+            fetch_top_orders(reference)
+            item.best_sell=reference.best_sell
+            item.best_buy=reference.best_buy
+            item.sell_per_trade=reference.sell_per_trade
+            item.buy_per_trade=reference.buy_per_trade
+            item.price_checked=reference.price_checked
+        else:
+            raise ValueError('Нет проверенного соответствия каталогу WFM')
+        # /top contains only online offers. If empty, a single public read
+        # obtains visible offers (including offline users) without guessing a price.
+        item.price_scope='online'
+        if item.best_sell is None and item.best_buy is None:
+            summary=self.public_order_market.fetch(
+                item_id=item.market_id if item.market_id else '',
+                slug=item.slug if item.market_id else item.market_candidate_slug,
+                rank=item.rank if isinstance(item.max_rank,int) and item.max_rank>0 else None,
+                charges=item.charges if item.max_charges else None)
+            item.best_sell=summary['best_sell'] if summary['best_sell'] is not None else summary['best_sell_visible']
+            item.best_buy=summary['best_buy'] if summary['best_buy'] is not None else summary['best_buy_visible']
+            if item.best_sell is not None or item.best_buy is not None:
+                item.sell_per_trade=item.buy_per_trade=1
+                item.price_scope='visible'
+        self.price_cache.save(item)
+
+    def _watch_inventory_prices(self):
+        while not self.stopping.is_set():
+            source=self._price_priority
+            try:
+                key, force=source.get_nowait()
+            except queue.Empty:
+                source=self._price_queue
+                try:
+                    key, force=source.get(timeout=0.35)
+                except queue.Empty:
+                    continue
+            try:
+                item=self._item(key)
+                if not item or not (item.slug and item.market_id or item.market_candidate_slug):continue
+                # A high-priority click can supersede a queued background check.
+                # Its old background entry is discarded when processed later.
+                if not force and self.price_cache.get(item,fresh=True):continue
+                self._refresh_inventory_price(item)
+                send({'event':'price','value':self._row(item)})
+            except Exception as exc:
+                send({'event':'price_failed','value':{'key':key,'message':str(exc)[:160] or 'Цена WFM недоступна'}})
+            finally:
+                with self.lock:
+                    self._price_pending.discard(key)
+                source.task_done()
+
+    def prices(self, args):
+        # Compatibility with old callers. This command now schedules updates
+        # and returns immediately, rather than waiting through 30+ API calls.
+        limit=number(args.get('limit',30),1,100,'Лимит')
+        with self.lock:
+            keys=[x.key for x in self.items if (x.slug or x.market_candidate_slug) and x.quantity>0][:limit]
+        return self.prices_start({'keys':keys, 'force':True})
+
+    def detail(self, args):
+        key = string(args.get('key'), 600)
+        with self.lock:
+            item = self._item(key)
+            if item is None: raise ValueError('Предмет не найден')
+            row = self._row(item)
+            if item.market_id:
+                market = next((x for x in self.catalog if x.get('id') == item.market_id), None)
+                if market: row['market_image'] = market_media(market)
+            return row
+
+    def login(self, args):
+        # Main process sends JWT from a warframe.market-only cookie; never to renderer.
+        token = string(args.get('token'), 15000, 'Токен')
+        self.trade.connect_with_token(token)
+        try:
+            self.presence.disconnect()
+            self.presence = WFMStatusClient(lambda name, detail: send({'event':'presence','value':{'name':name,'detail':detail}}))
+            self.presence.connect(token)
+        except Exception:
+            pass  # Order authentication remains independent of presence WS.
+        return self.state()
+
+    def logout(self, _):
+        self.trade.disconnect()
+        self.presence.disconnect()
+        with self.lock: self.orders = []
+        return self.state()
+
+    def _item_names(self, order):
+        item_id = str(order.get('itemId') or '')
+        with self.lock:
+            entry = next((r for r in self.catalog if r.get('id') == item_id), None)
+            if entry:
+                names=[str((entry.get('i18n', {}).get(lang) or {}).get('name') or '') for lang in ('en','ru')]
+                names=[x for x in names if x]
+                return names or [str(entry.get('slug') or item_id)]
+            local = next((i for i in self.items if i.market_id == item_id), None)
+            return [local.name] if local else []
+
+    def _order_rows(self):
+        with self.lock:
+            originals = list(self.orders)
+            catalog_index = {r.get('id'):r for r in self.catalog if isinstance(r,dict) and r.get('id')}
+            local_index = {i.market_id:i for i in self.items if i.market_id}
+        result = []
+        for order in originals:
+            row = dict(order)
+            item_id = str(order.get('itemId') or '')
+            record = catalog_index.get(item_id) or {}
+            translations = record.get('i18n') if isinstance(record.get('i18n'),dict) else {}
+            en = (translations.get('en') or {}).get('name') if isinstance(translations.get('en'),dict) else None
+            ru = (translations.get('ru') or {}).get('name') if isinstance(translations.get('ru'),dict) else None
+            local = local_index.get(item_id)
+            row['display_name'] = (en if isinstance(en,str) and en.strip() else
+                local.name if local and local.name else str(record.get('slug') or item_id or 'Неизвестный предмет'))
+            # Append only catalog-verified RU; no invented transliteration.
+            row['ru_name'] = (ru.strip() if isinstance(ru,str) and ru.strip()
+                and ru.strip().casefold()!=str(row['display_name']).strip().casefold() else '')
+            result.append(row)
+        return result
+
+    def orders_list(self, _):
+        if not self.trade.connected: raise ValueError('Сначала войди в WFM')
+        orders = self.trade.my_orders()
+        with self.lock: self.orders = orders
+        return {'orders': self._order_rows(), 'state':self.state()}
+
+    def update_order(self, args):
+        oid = string(args.get('id'), 128, 'ID ордера')
+        price = args.get('platinum'); qty = args.get('quantity')
+        if price is not None: number(price, 1, 900000, 'Цена')
+        if qty is not None: number(qty, 1, 9999, 'Количество')
+        self.trade.update_order(oid, platinum=price, quantity=qty)
+        return self.orders_list({})
+
+    def close_order(self, args):
+        oid = string(args.get('id'), 128, 'ID ордера')
+        qty = number(args.get('quantity'),1,9999,'Проданное количество')
+        # UI explicit confirmation required; no silent auto-repeat after ambiguous failure.
+        before = next((o for o in self.trade.my_orders() if str(o.get('id')) == oid), None)
+        self.trade.close_order(oid, qty)
+        self.journal.add('wfm_changed', order_id=oid,operation='close',before=before,
+                         quantity=qty,status='confirmed')
+        return self.orders_list({})
+
+    def delete_order(self, args):
+        oid = string(args.get('id'),128,'ID ордера')
+        self.trade.delete_order(oid)
+        self.journal.add('wfm_changed',order_id=oid,operation='delete',status='confirmed')
+        return self.orders_list({})
+
+    def publish(self, args):
+        key = string(args.get('key'),600,'Предмет')
+        qty = number(args.get('quantity'),1,9999,'Количество')
+        price = number(args.get('platinum'),1,900000,'Цена')
+        with self.lock:
+            it = self._item(key)
+            snapshot = self.snapshot
+        if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory):
+            raise ValueError('Для публикации нужен синхронизированный ранее инвентарь, а не неполный снимок')
+        if not snapshot.verified_for_trading and args.get('stock_confirmed') is not True:
+            raise ValueError('Подтверди вручную наличие выбранного предмета и количество')
+        if it is None: raise ValueError('Предмет не найден')
+        draft = make_draft(it, snapshot.fingerprint, platinum=price, quantity=qty,
+                           manual_check=args.get('manual_check') is True)
+        if not self.trade.connected: raise ValueError('Сначала войди в Warframe Market')
+        # No automatic POST retry; this is one deliberate user action.
+        with self.lock: mapping = {x.key:x for x in self.items}
+        result = publish_batch(self.trade,[draft],mapping,snapshot.fingerprint)
+        return {'results':[{'name':d.name,'status':status,'note':note} for d,status,note in result]}
+
+    def plan(self, args):
+        kind=str(args.get('kind') or 'top')
+        if kind not in ('top','requiem'):
+            raise ValueError('Неизвестный режим подбора')
+        with self.lock:
+            snapshot=self.snapshot
+            rows=list(self.items)
+        if snapshot is None or not (snapshot.verified_for_trading or self._restored_inventory):
+            raise ValueError('Для подготовки продаж нужен полный инвентарь из предыдущей синхронизации')
+        if kind=='requiem':
+            drafts,skipped=requiem_candidates(rows,snapshot.fingerprint)
+        else:
+            drafts=proposals(rows,snapshot.fingerprint,limit=12)
+            skipped=[]
+        self._prepared=drafts[:40]
+        return {'drafts':[{'key':d.item_key,**clean_export(d)} for d in self._prepared],
+                'skipped':[{'name':n,'reason':why} for n,why in skipped[:15]]}
+
+    def publish_prepared(self, args):
+        if args.get('confirm') is not True:
+            raise ValueError('Нужно явное подтверждение публикации')
+        with self.lock:
+            snapshot=self.snapshot
+            rows={x.key:x for x in self.items}
+        if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory) or not self._prepared:
+            raise ValueError('Нет подготовленного списка или сохранённого проверенного инвентаря')
+        if not snapshot.verified_for_trading and args.get('stock_confirmed') is not True:
+            raise ValueError('Подтверди наличие и количество всех товаров из подборки')
+        prepared=self._prepared
+        self._prepared=[]  # One attempt, never re-use after uncertain POST.
+        if not self.trade.connected:
+            raise ValueError('Сначала войди в WFM')
+        results=publish_batch(self.trade,prepared,rows,snapshot.fingerprint)
+        return {'results':[{'name':d.name,'status':status,'note':note} for d,status,note in results]}
+
+    def stats(self, args):
+        period = str(args.get('period','30d'))
+        if period not in ('1d','7d','30d','all'): raise ValueError('Неизвестный период')
+        # Only successful EE.log game_trade entries belong under confirmed trades.
+        # Incoming WFM inquiries and edited/closed orders must never masquerade as sales.
+        confirmed=[entry for entry in self.journal.entries if entry.get('event')=='game_trade']
+        return {'personal':personal_report(self.journal.entries,self.costs.values,period=period),
+                'history':list(reversed(confirmed[-100:])),
+                'costs':self.costs.values}
+
+    def cost(self, args):
+        name = string(args.get('name'),160,'Предмет')
+        value = self.costs.set(name,args.get('value'))
+        return {'name':name,'cost':value}
+
+    def market_week(self, args):
+        max_items = number(args.get('limit',10),1,25,'Лимит')
+        with self.lock: candidates = [x for x in self.items if x.slug]
+        rows=[]
+        for item in candidates[:max_items]:
+            try:
+                rec = closed_order_week(fetch_history(item))
+                if rec:
+                    rows.append({'name':item.name, 'slug':item.slug, **rec})
+            except Exception: pass
+        rows.sort(key=lambda x:-x.get('turnover',0))
+        return {'items':rows,'scanned':min(max_items,len(candidates)),'scope':'Выборка доступного инвентаря, не весь рынок'}
+
+    def world(self, _):
+        log_world('bridge_request', stage='world')
+        try:
+            cycles, fissures = fetch_worldstate()
+        except Exception as exc:
+            log_world('bridge_error', stage='world', error_type=type(exc).__name__)
+            raise
+        log_world('bridge_success', stage='world', cycle_count=len(cycles),
+                  fissure_count=len(fissures))
+        return {'cycles':[asdict(x) for x in cycles], 'fissures':[asdict(x) for x in fissures[:120]]}
+
+    def inquiry(self, args):
+        sender = string(args.get('sender'),40,'Игрок')
+        name = args.get('item')
+        if name is not None: name = string(name,160,'Название')
+        price = args.get('price')
+        if price is not None: number(price,1,900000,'Цена')
+        matches=[o for o in self.orders if price is not None and o.get('platinum')==price
+                 and canonical_item(name or '') in {canonical_item(x) for x in self._item_names(o)}]
+        oid = str(matches[0]['id']) if len(matches)==1 else ''
+        rec={'stamp':time.time(),'sender':sender,'name':name or 'Торговое обращение','price':price,'order_id':oid}
+        with self.lock: self.inquiries=([rec]+self.inquiries)[:80]
+        self.journal.add('inquiry',player=sender,name=rec['name'],price=price,order_id=oid)
+        return {'matched_order':oid}
+
+    def set_auto(self,args):
+        # Never silently turn on after app restart; on requires explicit click.
+        if type(args.get('enabled')) is not bool: raise ValueError('Некорректный переключатель')
+        self.auto = args['enabled']
+        return self.state()
+
+    def wfm_status(self, args):
+        status = str(args.get('status') or '')
+        if status not in STATUS_LABELS:
+            raise ValueError('Разрешённые статусы: в игре, онлайн, невидимый')
+        if not self.presence.set_status(status):
+            raise ValueError('WebSocket WFM ещё не готов; подожди подключения')
+        return {'requested': status, 'server_confirmation': False}
+
+    def relic_scan(self, args):
+        if not self.catalog:
+            raise ValueError('Сначала загрузи каталог WFM')
+        if os.name != 'nt':
+            raise ValueError('Сканирование экрана работает только на Windows')
+        from PIL import ImageGrab
+        start=time.monotonic()
+        frame = ImageGrab.grab(all_screens=False)
+        try:
+            matches=recognize_rewards_quick(frame,self.catalog,self.relic_roi,fallback=False)
+        finally:
+            del frame  # Never persist a screenshot or send it to Electron.
+        result=self._relic_match_rows(matches)
+        self.relic_prices.schedule([m.slug for m in matches if m.slug], urgent=True)
+        return {'matches':result, 'scan_ms':round((time.monotonic()-start)*1000)}
+
+    def _relic_match_rows(self, matches):
+        rows=[]
+        for match in matches:
+            row=asdict(match)
+            row['market']=self.relic_prices.snapshot(match.slug)
+            rows.append(row)
+        return rows
+
+    def _on_relic_price(self, slug, price):
+        send({'event':'relic_prices', 'value':{'slug':slug,'market':price}})
+
+    def relic_roi_set(self, args):
+        region = validate_roi(args.get('roi'))
+        self.relic_roi = region
+        return {'roi': list(region)}
+
+    def relic_auto(self, args):
+        enabled=args.get('enabled')
+        if type(enabled) is not bool:
+            raise ValueError('Некорректный переключатель')
+        if enabled:
+            if not self.catalog:
+                raise ValueError('Для OCR нужен каталог WFM')
+            if os.name != 'nt':
+                raise ValueError('Автосканер доступен только на Windows')
+            if self.relic_monitor is None:
+                self.relic_monitor=RelicAutoMonitor(self.relic_events,
+                    catalog_getter=lambda: self.catalog,
+                    roi_getter=lambda:self.relic_roi,
+                    screen_fallback_getter=lambda:False)
+                self.relic_monitor.start()
+        else:
+            if self.relic_monitor is not None:
+                self.relic_monitor.stop()
+                self.relic_monitor=None
+        return {'enabled':enabled}
+
+    def _watch_relic_events(self):
+        """Separate 150ms relic response from the 1.2s game-trade polling."""
+        while not self.stopping.is_set():
+            try:
+                name, data = self.relic_events.get(timeout=.15)
+            except queue.Empty:
+                continue
+            try:
+                if name == 'relic_auto_detected':
+                    _catalog, matches, origin, *timing = data
+                    # Local price lookup must never block recognition or UI.
+                    send({'event':'relic','value':{'matches':self._relic_match_rows(matches),
+                          'origin':origin, 'scan_ms':timing[0] if timing else None,
+                          'detection_ms':timing[1] if len(timing)>1 else None}})
+                    self.relic_prices.schedule([m.slug for m in matches if m.slug], urgent=True)
+                elif name == 'relic_auto_error':
+                    send({'event':'notice','value':str(data)[:200]})
+            except Exception as exc:
+                send({'event':'notice','value':'Ошибка обработки реликвий: '+str(exc)[:170]})
+
+    def _watch_game(self):
+        while not self.stopping.wait(1.2):
+            try:
+                _whispers, trades = self.tail.poll()
+                for trade in trades:
+                    self._record_game(trade)
+            except Exception as exc:
+                send({'event':'notice','value':'Ошибка обработки EE.log: '+str(exc)[:170]})
+
+    def _record_game(self, trade):
+        current = self._order_rows()
+        candidates=[]
+        for o in current:
+            qty=compatible_order(trade,o,self._item_names(o))
+            if qty is not None: candidates.append((o,qty))
+        oid=str(candidates[0][0]['id']) if len(candidates)==1 else ''
+        name=trade.items[0][0] if len(trade.items)==1 else 'Несколько предметов'
+        amount=trade.received_platinum if trade.side=='sell' else trade.offered_platinum
+        self.journal.add('game_trade',player=trade.player,name=name,
+                         quantity=trade.items[0][1] if len(trade.items)==1 else None,
+                         price=amount,direction=trade.side,trade_token=trade.token,
+                         offered=list(trade.offered),received=list(trade.received),order_id=oid)
+        send({'event':'game_trade','value':{'player':trade.player,'name':name,'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,'order_id':oid}})
+        if len(candidates)!=1 or not self.auto or not self.trade.connected:
+            return
+        o,qty = candidates[0]
+        now=time.time()
+        matched = any(x.get('sender','').casefold()==trade.player.casefold() and x.get('order_id')==str(o['id'])
+                      and 0 <= now-x.get('stamp',0) <= 3600 for x in self.inquiries)
+        token = (trade.token,int(trade.seen_at//12))
+        if not matched or token in self.consumed:
+            return
+        self.consumed.add(token)
+        # WFM close_order re-checks server ownership and quantity and fails closed.
+        def attempt():
+            try:
+                result = self.close_order({'id':str(o['id']),'quantity':qty})
+                send({'event':'orders_changed','value':result})
+                send({'event':'notice','value':f'Автоучёт: {name}, {qty} шт. подтверждён WFM'})
+            except Exception as exc:
+                send({'event':'notice','value':'Автосписание не подтверждено. Не повторяй без сверки WFM: '+str(exc)[:160]})
+        self.pool.submit(attempt)
+
+    def dispatch(self, command, args):
+        funcs={'status':lambda a:self.state(), 'inventory':lambda a:self.inventory(),
+               'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,
+               'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
+               'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'detail':self.detail,
+               'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,
+               'login':self.login, 'logout':self.logout, 'orders':self.orders_list,
+               'order_update':self.update_order,'order_close':self.close_order,
+               'order_delete':self.delete_order,'publish':self.publish,
+               'plan':self.plan, 'publish_prepared':self.publish_prepared,
+               'stats':self.stats,'cost_set':self.cost,'market_week':self.market_week,
+               'world':self.world,'inquiry':self.inquiry,'auto':self.set_auto,
+               'wfm_status':self.wfm_status,'relic_scan':self.relic_scan,
+               'relic_roi':self.relic_roi_set,'relic_auto':self.relic_auto}
+        if command not in funcs: raise ValueError('Неизвестная команда')
+        return funcs[command](args)
+
+    def shutdown(self):
+        self.stopping.set()
+        if self.relic_monitor:self.relic_monitor.stop()
+        self.relic_prices.stop()
+        self.presence.disconnect()
+        self.pool.shutdown(wait=False,cancel_futures=True)
+        self.trade.disconnect()
+
+
+def main():
+    log_world_start('0.6.5-beta.4')
+    engine = Engine()
+    send({'event':'ready','value':engine.state()})
+    engine.start_public_cache()
+    for line in sys.stdin:
+        if len(line) > MAX_INBOUND:
+            send({'id':None,'ok':False,'error':'Слишком длинный запрос'})
+            continue
+        try:
+            job = json.loads(line)
+            if not isinstance(job,dict): raise ValueError('Недопустимое сообщение')
+            ident = job.get('id')
+            if type(ident) is not int or ident < 0: raise ValueError('Неверный идентификатор')
+            cmd = string(job.get('command'),40,'Команда')
+            args = job.get('args') or {}
+            if not isinstance(args,dict): raise ValueError('Параметры должны быть объектом')
+        except (ValueError,TypeError) as exc:
+            send({'id':None,'ok':False,'error':str(exc)})
+            continue
+
+        def task(request_id=ident, name=cmd, params=args):
+            try:
+                value = engine.dispatch(name,params)
+                send({'id':request_id,'ok':True,'data':value})
+            except Exception as exc:
+                if name == 'world':
+                    log_world('bridge_task_error', stage='world', error_type=type(exc).__name__)
+                send({'id':request_id,'ok':False,'error':str(exc)[:500]})
+
+        engine.pool.submit(task)
+    engine.shutdown()
+
+
+if __name__ == '__main__':
+    main()

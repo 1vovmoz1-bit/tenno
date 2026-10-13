@@ -1,0 +1,221 @@
+"""Structured, read-only EE.log trade parsing and conservative WFM order matching.
+
+Never touches the game process and never sends an API order by itself. Matching
+trade exchanges to WFM orders is separate from confirming a WFM mutation.
+Original implementation; references the public EE.log format, not GPL source.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path
+import json
+import os
+import re
+import time
+
+TRADE_SUCCESS = 'the trade was successful'
+DIALOG = 'Dialog::CreateOkCancel'
+MAX_DIALOG = 40000
+VALID_NICK = re.compile(r'^[A-Za-z0-9_.#-]{2,40}$')
+RANK_SUFFIX = re.compile(r'\s*\((?:R|Rank\s*)(\d{1,2})\)\s*$', re.I)
+
+
+def canonical_item(name: str) -> str:
+    """Only punctuation/whitespace normalization; never fuzzy-substring matches."""
+    name = RANK_SUFFIX.sub('', str(name or ''))
+    # Preserve Unicode letters/digits, including localized Cyrillic item names.
+    return re.sub(r'[\W_]+', ' ', name.casefold(), flags=re.UNICODE).strip()
+
+
+def name_with_rank(name: str) -> tuple[str, int | None]:
+    clean = str(name or '').strip()
+    match = RANK_SUFFIX.search(clean)
+    rank = int(match.group(1)) if match else None
+    # Warframe draws the filled/empty rank dots with private Unicode glyphs.
+    filled = clean.count('\ue114')
+    dots = filled + clean.count('\ue112')
+    if dots:
+        rank = filled
+        clean = clean.split('\ue114')[0].split('\ue112')[0]
+    return canonical_item(clean), rank
+
+
+@dataclass(frozen=True)
+class TradeExchange:
+    token: str
+    player: str
+    offered: tuple[tuple[str, int], ...]
+    received: tuple[tuple[str, int], ...]
+    offered_platinum: int
+    received_platinum: int
+    seen_at: float
+
+    @property
+    def side(self) -> str:
+        return ('sell' if self.received_platinum > 0 and self.offered_platinum == 0 else
+                'buy' if self.offered_platinum > 0 and self.received_platinum == 0 else 'exchange')
+
+    @property
+    def items(self):
+        return self.offered if self.side == 'sell' else self.received
+
+
+PLATINUM = re.compile(r'\bplatinum\s*x\s*(\d{1,7})\b', re.I)
+INLINE_QTY = re.compile(r'\s+x\s+(\d{1,4})\s*$', re.I)
+
+
+def _items(section: str) -> tuple[tuple[str, int], ...]:
+    counts = {}
+    for part in section.splitlines():
+        text = part.strip(' \t\r\n,')
+        # Skip UI markers, unrecognised metadata, and plat records.
+        if not text or 'platinum' in text.casefold() or 'dialog::' in text.casefold():
+            continue
+        if 'title=' in text:
+            text = text.split('title=', 1)[0].rstrip(' ,')
+        m = INLINE_QTY.search(text)
+        qty = int(m.group(1)) if m else 1
+        label = text[:m.start()].strip() if m else text
+        if not 1 <= qty <= 9999 or len(label) > 160 or not label or any(x in label for x in ('=', '\x00')):
+            continue
+        counts[label] = counts.get(label, 0) + qty
+    return tuple(counts.items())
+
+
+def parse_trade_dialog(text: str, *, when: float | None = None) -> TradeExchange | None:
+    """Parse a confirmed-dialog snapshot; success is validated by the caller.
+
+    Reject any incomplete/truncated dialog. All player-provided strings remain
+    local; raw chat and EE.log bytes are never saved in the journal.
+    """
+    start = text.casefold().rfind(DIALOG.casefold())
+    if start < 0:
+        return None
+    text = text[start:]
+    body = re.search(r'you\s+are\s+offering:\s*(.*?)\s*and\s+will\s+receive\s+from\s+(.+?)\s+the\s+following:\s*(.*?)(?:,\s*title=|\)\s*$)', text, re.I | re.S)
+    if not body:
+        return None
+    player = body.group(2).strip().rstrip(''.join(chr(x) for x in range(0xE000,0xE050))).strip()
+    if not VALID_NICK.fullmatch(player):
+        return None
+    give, take = body.group(1), body.group(3)
+    offered = _items(give)
+    received = _items(take)
+    offered_p = sum(int(v) for v in PLATINUM.findall(give))
+    received_p = sum(int(v) for v in PLATINUM.findall(take))
+    if not (offered or received or offered_p or received_p):
+        return None
+    if max(offered_p, received_p) > 900000:
+        return None
+    now = time.time() if when is None else when
+    stable = json.dumps((player, offered, received, offered_p, received_p), ensure_ascii=False)
+    token = sha256(stable.encode('utf-8')).hexdigest()[:22]
+    return TradeExchange(token, player, offered, received, offered_p, received_p, now)
+
+
+class TradeDetector:
+    """A small rolling parser driven by new, complete EE.log lines."""
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.dialog = ''
+        self.began_at = 0.0
+        self.seen = {}
+
+    def reset(self):
+        self.dialog = ''
+        self.began_at = 0.0
+        self.seen.clear()
+
+    def feed(self, line: str) -> TradeExchange | None:
+        now = self.clock()
+        if DIALOG.casefold() in line.casefold():
+            self.dialog = line[line.casefold().rfind(DIALOG.casefold()):] + '\n'
+            self.began_at = now
+        elif self.dialog and now-self.began_at < 180:
+            self.dialog += line + '\n'
+            if len(self.dialog) > MAX_DIALOG:
+                self.dialog = ''
+        else:
+            self.dialog = ''
+        if TRADE_SUCCESS not in line.casefold():
+            return None
+        # Success alone contains no item details. Never create an inferred sale.
+        completed = self.dialog if self.dialog and now-self.began_at < 180 else ''
+        self.dialog = ''
+        if not completed:
+            return None
+        found = parse_trade_dialog(completed)
+        if found is None:
+            return None
+        if now - self.seen.get(found.token, float('-inf')) < 8:
+            return None
+        self.seen[found.token] = now
+        if len(self.seen) > 300:
+            self.seen = {key: seen for key, seen in self.seen.items() if now-seen < 15}
+        return found
+
+
+def compatible_order(trade: TradeExchange, order: dict, item_names: list[str]) -> int | None:
+    """Quantity only if exactly one type of item, matching variant and total plat.
+
+    A multi-item barter, unknown price or ambiguous rank is NEVER auto-closable.
+    """
+    if trade.side not in ('sell', 'buy') or order.get('type') != trade.side:
+        return None
+    rows = trade.items
+    if len(rows) != 1:
+        return None
+    entry_name, qty = rows[0]
+    norm, rank = name_with_rank(entry_name)
+    if not norm or norm not in {canonical_item(v) for v in item_names if v}:
+        return None
+    order_rank = order.get('rank')
+    if type(order_rank) is int and rank != order_rank:
+        return None
+    # Without an explicit rank in a ranked listing, game evidence is insufficient.
+    if type(order_rank) is int and rank is None:
+        return None
+    if any(order.get(key) is not None for key in ('charges', 'subtype', 'amberStars', 'cyanStars')):
+        return None
+    available, price = order.get('quantity'), order.get('platinum')
+    bundle = order.get('perTrade') or 1
+    plat = trade.received_platinum if trade.side == 'sell' else trade.offered_platinum
+    if (type(qty) is not int or type(available) is not int or type(price) is not int
+            or type(bundle) is not int or qty < 1 or qty > available
+            or bundle < 1 or qty % bundle or price * (qty // bundle) != plat):
+        return None
+    return qty
+
+
+JOURNAL_PATH = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'trade_history.json'
+
+
+class TradeJournal:
+    """Atomic bounded local trade history. Does not store log lines or credentials."""
+    def __init__(self, path: Path = JOURNAL_PATH):
+        self.path = Path(path)
+        self.entries = []
+        try:
+            entries = json.loads(self.path.read_text(encoding='utf-8'))
+            if isinstance(entries, list):
+                self.entries = [x for x in entries[-500:] if isinstance(x, dict)]
+        except (OSError, ValueError, UnicodeError):
+            pass
+
+    def add(self, kind: str, **details) -> dict:
+        permitted = ('order_id', 'name', 'player', 'price', 'quantity', 'before', 'after',
+                     'status', 'direction', 'trade_token', 'operation', 'note',
+                     'offered', 'received')
+        entry = {'event': kind, 'when': time.strftime('%Y-%m-%d %H:%M:%S')}
+        entry.update({key: value for key, value in details.items() if key in permitted})
+        self.entries.append(entry)
+        self.entries = self.entries[-500:]
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix('.tmp')
+        try:
+            temp.write_text(json.dumps(self.entries, ensure_ascii=False, indent=2), encoding='utf-8')
+            os.replace(temp, self.path)
+        finally:
+            temp.unlink(missing_ok=True)
+        return entry
