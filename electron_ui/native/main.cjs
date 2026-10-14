@@ -112,6 +112,14 @@ function openWindow(){
     titleBarStyle:'hidden',
     titleBarOverlay:{color:'#08121b',symbolColor:'#dfba7c',height:38},
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  // Temporary diagnostic: count wheel events seen by Chromium/Electron.
+  let nativeWheelCount = 0;
+  mainWindow.webContents.on('input-event', (_event, input) => {
+    if (input?.type !== 'mouseWheel') return;
+    nativeWheelCount++;
+    // No raw logs or user input payloads are persisted.
+    mainWindow.webContents.send('tenno-native-wheel', {count:nativeWheelCount});
+  });
   // Hot reload is strictly opt-in for local development. Packaged builds
   // always use bundled dist/index.html; never expose the dev server in release.
   if(!app.isPackaged && process.env.TENNO_VITE_DEV_SERVER==='http://127.0.0.1:5173'){
