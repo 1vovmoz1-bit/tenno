@@ -226,3 +226,23 @@
       url('../public/wukong/section-headers/inventory-landscape-only.webp') center/cover no-repeat;
   }
 }
+
+/* Compact treasury banner for the primary 1280x800 window. */
+@media (min-width:1081px) and (max-width:1500px) and (max-height:900px) {
+  .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead {
+    box-sizing:border-box;
+    min-height:90px;
+    margin:8px 0 10px;
+    padding:11px 14px 17px;
+  }
+  .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead h1 {
+    margin:0;
+    font-size:32px;
+    line-height:1.12;
+  }
+  .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead::after {
+    bottom:0;
+    width:min(285px,32vw);
+    height:15px;
+  }
+}
