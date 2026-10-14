@@ -1231,3 +1231,9 @@ body{background:#08121b}
   text-align:center;overflow-wrap:anywhere;word-break:normal;
 }
 .wukong-overview .cycles-preview .cycle-state{justify-self:end;align-self:start}
+
+/* Inventory keeps one page of artwork mounted at a time. */
+.ux-inventory-pagination{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px}
+.ux-inventory-pagination .ux-gold-button{flex:1 1 0;width:auto;min-height:38px;margin:0}
+.ux-inventory-pagination small{white-space:nowrap;color:#a4b7c1;font-size:11px}
+.ux-inventory-pagination .ux-gold-button:disabled{opacity:.45;cursor:default}
