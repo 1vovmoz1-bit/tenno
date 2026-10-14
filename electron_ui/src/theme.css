@@ -1220,3 +1220,14 @@ body{background:#08121b}
 .shell.inventory-story .ux-inventory-context-compact .ux-inventory-mod-empty {
   color:#92a9b0;font-size:10px;font-style:italic;
 }
+
+/* Keep phase badges distinct from long planet names on narrow cards. */
+.wukong-overview .cycles-preview .cycle-head{
+  display:grid;grid-template-columns:minmax(0,1fr) max-content;
+  align-items:start;column-gap:4px;min-height:29px;
+}
+.wukong-overview .cycles-preview .cycle-head strong{
+  display:block;min-width:0;width:100%;flex:none;
+  text-align:center;overflow-wrap:anywhere;word-break:normal;
+}
+.wukong-overview .cycles-preview .cycle-state{justify-self:end;align-self:start}
