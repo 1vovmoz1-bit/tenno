@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
-const {imageUrl,imageCachePath,cachedImage,pruneImageCache,MAX_DATABASE_CACHE_BYTES,MAX_MAIN_CACHE_BYTES}=require('./image-cache.cjs');
+const {imageUrl,imageCachePath,cachedImage,transientImage,pruneImageCache,MAX_DATABASE_CACHE_BYTES,MAX_MAIN_CACHE_BYTES}=require('./image-cache.cjs');
 
 test('only public WFCD and WFM image key paths accepted',()=>{
   assert.equal(imageUrl('Mods/galvanized_reflex.png'),'https://cdn.warframestat.us/img/Mods/galvanized_reflex.png');
@@ -93,3 +93,26 @@ test('reference cache eviction never deletes a main-cache file',()=>inTemp(async
   assert.equal((await cachedImage(main,'same.png',{fetcher:()=>{throw Error('offline');}})).cached,true);
   assert.equal((await pruneImageCache(database,7)).bytes,7);
 }));
+
+test('inventory images are transient and never written to disk',async()=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tenno-transient-'));
+  const calls=[];
+  const fetcher=async(url,options)=>{
+    calls.push({url,options});
+    return new Response(Uint8Array.from([137,80,78,71,1,2,3]),{
+      status:200,headers:{'content-type':'image/png'}
+    });
+  };
+  try{
+    const first=await transientImage('Resources/sample.png',{fetcher});
+    const second=await transientImage('Resources/sample.png',{fetcher});
+    assert.equal(first.cached,false);
+    assert.deepEqual(first.bytes,second.bytes);
+    assert.equal(calls.length,2);
+    assert.equal(calls[0].options.cache,'no-store');
+    assert.equal(calls[0].options.headers['Cache-Control'],'no-store');
+    assert.deepEqual(await fs.readdir(root),[]);
+    assert.equal(await transientImage('../secret.png',{fetcher}),null);
+    assert.equal(calls.length,2);
+  }finally{await fs.rm(root,{recursive:true,force:true});}
+});

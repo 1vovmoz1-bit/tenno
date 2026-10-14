@@ -77,23 +77,16 @@ async function pruneImageCache(root,maxBytes=MAX_MAIN_CACHE_BYTES){
   });
 }
 
-async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_CACHE_BYTES}={}){
+// Shared guarded image fetch; transient inventory images must never reach the disk cache.
+async function fetchImage(key,{fetcher=globalThis.fetch,transient=false}={}){
   const url=imageUrl(key);
   if(!url)return null;
-  cacheLimit(maxBytes);
-  const filename=imageCachePath(root,key);
-  try{
-    const stat=await fs.stat(filename);
-    if(stat.isFile() && stat.size>0 && stat.size<=MAX_IMAGE_BYTES){
-      const bytes=await fs.readFile(filename);
-      const used=new Date();
-      await fs.utimes(filename,used,used).catch(()=>{});
-      const item=states.get(root)?.files?.get(path.basename(filename));
-      if(item)item.used=used.getTime();
-      return {bytes,type:imageType(key),cached:true};
-    }
-  }catch{}
-  const response=await fetcher(url,{signal:AbortSignal.timeout(15000)});
+  const options={signal:AbortSignal.timeout(15000)};
+  if(transient){
+    options.cache='no-store';
+    options.headers={'Cache-Control':'no-store'};
+  }
+  const response=await fetcher(url,options);
   if(!response?.ok)return null;
   const header=String(response.headers?.get?.('content-type')||'').toLowerCase();
   if(header && !header.startsWith('image/'))return null;
@@ -118,6 +111,32 @@ async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_
     bytes=Buffer.from(await response.arrayBuffer());
   }
   if(!bytes.length || bytes.length>MAX_IMAGE_BYTES)return null;
+  return {bytes,type:imageType(key),cached:false};
+}
+
+async function transientImage(key,{fetcher=globalThis.fetch}={}){
+  return fetchImage(key,{fetcher,transient:true});
+}
+
+async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_CACHE_BYTES}={}){
+  const url=imageUrl(key);
+  if(!url)return null;
+  cacheLimit(maxBytes);
+  const filename=imageCachePath(root,key);
+  try{
+    const stat=await fs.stat(filename);
+    if(stat.isFile() && stat.size>0 && stat.size<=MAX_IMAGE_BYTES){
+      const bytes=await fs.readFile(filename);
+      const used=new Date();
+      await fs.utimes(filename,used,used).catch(()=>{});
+      const item=states.get(root)?.files?.get(path.basename(filename));
+      if(item)item.used=used.getTime();
+      return {bytes,type:imageType(key),cached:true};
+    }
+  }catch{}
+  const downloaded=await fetchImage(key,{fetcher});
+  if(!downloaded)return null;
+  const {bytes}=downloaded;
   await withCacheLock(root,async state=>{
     await loadIndex(root,state);
     await fs.mkdir(root,{recursive:true});
@@ -132,4 +151,4 @@ async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_
   });
   return {bytes,type:imageType(key),cached:false};
 }
-module.exports={MAX_IMAGE_BYTES,MAX_MAIN_CACHE_BYTES,MAX_DATABASE_CACHE_BYTES,imageUrl,imageType,imageCachePath,pruneImageCache,cachedImage};
+module.exports={MAX_IMAGE_BYTES,MAX_MAIN_CACHE_BYTES,MAX_DATABASE_CACHE_BYTES,imageUrl,imageType,imageCachePath,pruneImageCache,cachedImage,transientImage};

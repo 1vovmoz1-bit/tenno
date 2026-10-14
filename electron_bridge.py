@@ -23,6 +23,7 @@ from inventory_provider import load_inventory_file, configured_helper, ensure_he
 from snapshot_cache import save_last_snapshot, load_last_snapshot
 from item_metadata import apply_item_metadata, resolve_metadata
 from market_media import market_media
+from inventory_media import build_parent_art_index, inventory_art_candidates
 from categories import item_category
 from planner import make_draft, suggest_price, proposals, clean_export
 from market_analysis import fetch_history
@@ -88,6 +89,8 @@ class Engine:
         self.market_by_id = {}
         self.market_by_slug = {}
         self.metadata = {}
+        self._art_index_source = None
+        self._art_index = {}
         self._public_cache_started = False
         self._mod_ru_requested = False
         self._mod_ru_started = False
@@ -364,6 +367,12 @@ class Engine:
             from item_metadata import _normalized_ref, metadata_by_name
             meta = self.metadata.get(_normalized_ref(item.game_ref)) or metadata_by_name(self.metadata, item.name)
         catalog_row = (self.market_by_id.get(item.market_id) if item.market_id else None) or self.market_by_slug.get(item.market_candidate_slug)
+        # Cached once per WFCD dictionary, not once per item row.
+        if self._art_index_source is not self.metadata:
+            index = build_parent_art_index(self.metadata)
+            self._art_index = index
+            self._art_index_source = self.metadata
+        art = inventory_art_candidates(item, meta, catalog_row, self._art_index)
         i18n = catalog_row.get('i18n') if isinstance(catalog_row,dict) else None
         localized_en = i18n.get('en') if isinstance(i18n,dict) else None
         english = localized_en.get('name') if isinstance(localized_en,dict) else None
@@ -376,7 +385,7 @@ class Engine:
                 'quantity': item.quantity, 'equipped': item.equipped_quantity,
                 'rank': item.rank, 'charges': item.charges, 'slug': item.slug, 'market_id': item.market_id,
                 'sell': item.sell_unit, 'buy': item.buy_unit, 'price_checked': item.price_checked,
-                'tradable': item.tradable, 'image': meta.get('imageName') or meta.get('parentImageName') or (market_media(catalog_row).get('imageName') if catalog_row else None),
+                'tradable': item.tradable, 'image': art[0] if art else None, 'images': art,
                 'rarity': meta.get('rarity'), 'type': meta.get('type'),
                 'fusion_limit': meta.get('fusionLimit'),
                 'polarity': meta.get('polarity'), 'base_drain': meta.get('baseDrain'),

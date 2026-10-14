@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 ROOT_URL = 'https://raw.githubusercontent.com/WFCD/warframe-items/master/data/json/'
 DATA_DIR = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'wfcd_data'
 CATEGORIES = ('Relics', 'Components', 'Resources', 'Mods', 'Misc', 'Primary',
-              'Secondary', 'Melee', 'Warframes', 'Arcanes', 'Arch-Gun',
+              'Secondary', 'Melee', 'Warframes', 'Arcanes', 'Gear', 'Fish', 'Skins', 'Arch-Gun',
               'Arch-Melee', 'Archwing', 'Pets', 'Sentinels', 'SentinelWeapons')
 TTL = 7 * 86400
 MAX_DATA = 32_000_000
@@ -250,6 +250,10 @@ def apply_item_metadata(items, metadata: dict[str,dict]) -> int:
     for it in items:
         record=metadata.get(_normalized_ref(it.game_ref))
         if not record:
+            continue
+        # The added artwork-only datasets must not change market identity,
+        # tradeability, or item naming during inventory synchronization.
+        if record.get('category') in ('Gear', 'Fish', 'Skins'):
             continue
         found += 1
         it.game_name = record['name']
