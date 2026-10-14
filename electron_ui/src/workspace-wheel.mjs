@@ -1,25 +1,25 @@
 /**
- * Route wheel rotation to the only page scroll root in every tab.
- * Does not handle middle-button presses or horizontal panning.
+ * Scroll the common workspace for wheel events anywhere inside its screen
+ * rectangle. This avoids relying on DOM hit-testing through decorative layers.
  */
 export function installWorkspaceWheel(workspace) {
   if (!workspace) return {destroy() {}};
-  const doc = workspace.ownerDocument;
-  const root = workspace.closest('.shell');
-
-  function wheel(event) {
+  const view = workspace.ownerDocument?.defaultView;
+  const receiver = view || workspace;
+  function onWheel(event) {
     if (!event.deltaY || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const path = event.composedPath?.() || [];
-    const target = path.find(node => node?.nodeType === 1) || event.target;
-    if (!target || !root?.contains(target)) return;
-    if (target.closest?.('.sidebar, [role="dialog"], .tenno-item-dialog-backdrop')) return;
+    const target = event.target;
+    if (target?.closest?.('.sidebar, [role="dialog"], .tenno-item-dialog-backdrop')) return;
+    const bounds = workspace.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom) return;
     const max = workspace.scrollHeight - workspace.clientHeight;
     if (max <= 0) return;
-    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? workspace.clientHeight : 1);
-    workspace.scrollTop = Math.max(0, Math.min(max, workspace.scrollTop + delta));
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? workspace.clientHeight : 1);
+    const next = Math.max(0, Math.min(max, workspace.scrollTop + pixels));
     if (event.cancelable) event.preventDefault();
+    workspace.scrollTop = next;
   }
-
-  doc.addEventListener('wheel', wheel, {capture:true, passive:false});
-  return {destroy() {doc.removeEventListener('wheel', wheel, true);}};
+  receiver.addEventListener('wheel', onWheel, {capture: true, passive: false});
+  return {destroy() {receiver.removeEventListener('wheel', onWheel, true);}};
 }
