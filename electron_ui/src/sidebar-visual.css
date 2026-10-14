@@ -230,3 +230,15 @@
 
 /* Lift navigation clear of the enlarged mountain foreground. */
 .shell > .sidebar nav{margin-top:-12px}
+
+/* Consistent lower-contrast mountain scene on every tab, including Overview. */
+.shell.wukong-overview > .sidebar::before,
+.shell[data-wukong-scene]:not(.wukong-overview) > .sidebar::before {
+  inset:auto -10px 0 -10px;
+  height:54%;
+  background:url('../public/wukong/hero/sidebar-landscape.webp') center bottom/cover no-repeat;
+  opacity:.44;
+  filter:brightness(.68);
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 43%);
+  mask-image:linear-gradient(to bottom,transparent,#000 43%);
+}
