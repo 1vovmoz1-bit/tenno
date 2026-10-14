@@ -72,14 +72,14 @@
   const readable=x=>x?.display_name||x?.name||x?.slug||'Предмет';
   const archonColors={azure:'лазурный',crimson:'багровый',amber:'янтарный',violet:'фиолетовый',topaz:'топазовый',emerald:'изумрудный'};
   const itemName=x=>{
-    const original=String(readable(x)).replace(/^(?:<[^>]{1,90}>\\s*)+/,'').trim();
-    const shard=original.match(/^(Tauforged\\s+)?(Azure|Crimson|Amber|Violet|Topaz|Emerald)\\s+Archon\\s+Shard$/i);
+    const original=String(readable(x)).replace(/^(?:<[^>]{1,90}>\s*)+/,'').trim();
+    const shard=original.match(/^(Tauforged\s+)?(Azure|Crimson|Amber|Violet|Topaz|Emerald)\s+Archon\s+Shard$/i);
     if(!shard)return original;
     const russian=`${shard[1]?'Тау-кованный ':''}${archonColors[shard[2].toLowerCase()]} осколок архонта`;
     return `${original} (${russian})`;
   };
   const itemDescription=x=>{
-    const description=String(x?.description||x?.short_description||'').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();
+    const description=String(x?.description||x?.short_description||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
     if(description)return description.length>96?description.slice(0,95).trimEnd()+'…':description;
     return ({mods:'Мод',requiem:'Реквием-мод',prime:'Прайм-предмет',arcanes:'Аркан',relics:'Реликвия',misc:'Предмет'})[x?.category]||'Предмет Warframe';
   };
