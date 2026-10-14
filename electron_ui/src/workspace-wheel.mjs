@@ -16,15 +16,16 @@ export function installWorkspaceWheel(workspace, getStyle = el => getComputedSty
     if (target.closest?.('select, textarea, [contenteditable="true"]')) return;
 
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? workspace.clientHeight : 1);
-    let trappedInNestedPanel = false;
+    // Let a nested scrollable panel consume wheel input while it has room.
     for (let element = target; element && element !== workspace; element = element.parentElement) {
       const overflowY = getStyle(element)?.overflowY;
       if (!['auto', 'scroll'].includes(overflowY) || element.scrollHeight <= element.clientHeight + 1) continue;
       const remaining = element.scrollHeight - element.clientHeight;
       if (delta > 0 ? element.scrollTop < remaining - 1 : element.scrollTop > 1) return;
-      trappedInNestedPanel = true;
     }
-    if (!trappedInNestedPanel || workspace.scrollHeight <= workspace.clientHeight + 1) return;
+    // Every other point inside the tab scrolls the common workspace, including
+    // cards, backgrounds, and exhausted inner scroll areas.
+    if (workspace.scrollHeight <= workspace.clientHeight + 1) return;
 
     const next = Math.max(0, Math.min(workspace.scrollHeight - workspace.clientHeight, workspace.scrollTop + delta));
     if (next === workspace.scrollTop) return;
