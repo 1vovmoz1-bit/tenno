@@ -17,9 +17,9 @@ _PARENT_CATEGORIES = frozenset({
     'Resources', 'Gear', 'Misc',
 })
 _PART_SUFFIX = re.compile(
-    r'(?:\\s+|\\s*[:·()]\\s*)(?:blueprint|chassis|systems|neuroptics|helmet|'
-    r'barrel|receiver|stock|handle|blade|черте[жжё]ж|чертёж|чертеж)'
-    r'\\s*\\)?$', re.IGNORECASE,
+    r'(?:\s+|\s*[:·()]\s*)(?:blueprint|chassis|systems|neuroptics|helmet|'
+    r'barrel|receiver|stock|handle|blade|черт[её]ж)'
+    r'\s*\)?$', re.IGNORECASE,
 )
 
 
@@ -31,7 +31,7 @@ def _key(value):
 
 
 def _name(value):
-    return re.sub(r'\\s+', ' ', value.strip()).casefold() if isinstance(value, str) else ''
+    return re.sub(r'\s+', ' ', value.strip()).casefold() if isinstance(value, str) else ''
 
 
 def _parent_name(value):
