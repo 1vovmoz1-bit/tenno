@@ -70,6 +70,20 @@
     return 'tenno-image://asset/item?key='+encodeURIComponent(key);
   };
   const readable=x=>x?.display_name||x?.name||x?.slug||'Предмет';
+  const archonColors={azure:'лазурный',crimson:'багровый',amber:'янтарный',violet:'фиолетовый',topaz:'топазовый',emerald:'изумрудный'};
+  const itemName=x=>{
+    const original=String(readable(x)).replace(/^(?:<[^>]{1,90}>\\s*)+/,'').trim();
+    const shard=original.match(/^(Tauforged\\s+)?(Azure|Crimson|Amber|Violet|Topaz|Emerald)\\s+Archon\\s+Shard$/i);
+    if(!shard)return original;
+    const russian=`${shard[1]?'Тау-кованный ':''}${archonColors[shard[2].toLowerCase()]} осколок архонта`;
+    return `${original} (${russian})`;
+  };
+  const itemDescription=x=>{
+    const description=String(x?.description||x?.short_description||'').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim();
+    if(description)return description.length>96?description.slice(0,95).trimEnd()+'…':description;
+    return ({mods:'Мод',requiem:'Реквием-мод',prime:'Прайм-предмет',arcanes:'Аркан',relics:'Реликвия',misc:'Предмет'})[x?.category]||'Предмет Warframe';
+  };
+  const itemPriceStatus=x=>x?.price_checked?'Цена проверена':x?.market_link_slug?'Цена обновляется…':x?.sell==null?'Нет товара WFM':'';
   const orderLabel=o=>{
     const en=readable(o),ru=String(o?.ru_name||'').trim();
     return ru && /[A-Za-z]/.test(en) && ru.toLocaleLowerCase('ru')!==en.toLocaleLowerCase('ru')
@@ -747,11 +761,15 @@
             <div class="ux-list-tools"><span>Показано {inventoryRows.length} из {inventoryMatchingCount} · Двойной щелчок — карточка / награды реликвии</span><label>Сортировка <select bind:value={inventorySort}><option value="name">Название А–Я</option><option value="quantity">Количество ↓</option><option value="sell">Цена продажи ↓</option><option value="buy">Цена покупки ↓</option></select></label></div>
             <div class="ux-card-grid ux-inventory-only-cards">
               {#each inventoryRows as row (row.key)}
-                <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)} title="Один щелчок — цена; двойной — карточка или награды реликвии">
+                <button class="ux-item-tile ux-inventory-card" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)} title="Один щелчок — цена; двойной — карточка или награды реликвии">
                   <span class="ux-thumb" class:ux-mod-thumb={isMod(row)}>{#if picture(row.image)}<img src={picture(row.image)} alt="" loading="lazy" onerror={e=>e.currentTarget.style.display='none'}/>{:else}◇{/if}</span>
-                  <strong title={readable(row)}>{readable(row)}</strong>
-                  <span class="ux-tile-meta">В наличии: {row.quantity}</span>
-                  <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет SELL-предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
+                  <strong class="ux-inventory-name" title={itemName(row)}>{itemName(row)}</strong>
+                  <span class="ux-inventory-description" title={itemDescription(row)}>{itemDescription(row)}</span>
+                  <span class="ux-inventory-metrics">
+                    <span class="ux-inventory-metric"><small>Кол-во</small><b>{row.quantity}</b></span>
+                    <span class="ux-inventory-metric"><small>SELL</small><b>{#if row.sell!=null}<span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}—{/if}</b></span>
+                  </span>
+                  <span class="ux-inventory-price-hint">{#if row.sell!=null}{itemPriceStatus(row)}{:else}{row.price_checked?'Нет SELL-предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
                 </button>
               {:else}<div class="ux-empty-state">По этому фильтру предметы не найдены. Измени категорию или поиск.</div>{/each}
             </div>
@@ -762,7 +780,7 @@
           <aside class="ux-feature-panel ux-context-panel ux-inventory-context-compact">
             <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>{selected?'Рынок и продажа':'Выбери предмет'}</h2></div></div>
             {#if selected}
-              <div class="ux-context-title"><div class="ux-context-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt="" onerror={e=>e.currentTarget.style.display='none'}/>{:else}◈{/if}</div><div><strong>{readable(selected)}</strong><small>{selected.quantity} шт. в наличии</small></div></div>
+              <div class="ux-context-title"><div class="ux-context-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt="" onerror={e=>e.currentTarget.style.display='none'}/>{:else}◈{/if}</div><div><strong>{itemName(selected)}</strong><small>{selected.quantity} шт. в наличии</small></div></div>
               <div class="ux-detail-body">
                 <div class="ux-price-pair"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
                 <div class="ux-inventory-price-note" title="Цена проверяется автоматически при выборе предмета. Свежий результат сохраняется локально.">
