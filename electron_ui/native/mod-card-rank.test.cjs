@@ -95,3 +95,21 @@ test('mod card rank styling never changes its fixed geometry or other pages',()=
   assert.match(css,/\.tenno-item-dialog \.tenno-mod-card::after \{content:none\}/);
   assert.doesNotMatch(css,/height:418px|height:390px|width:232px/);
 });
+
+test('engraved metal detailing is scoped to the mod card and retains its silhouette',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
+  const segment=css.slice(css.indexOf('/* Forged Warframe card detailing.'));
+  assert.ok(segment.length>1000,'The engraved finish should be present');
+  for(const detail of [
+    '.tenno-item-dialog .tenno-mod-card::before',
+    '.tenno-item-dialog .tenno-mod-card::after',
+    '.tenno-item-dialog .tenno-mod-card .tenno-mod-rank::before',
+    '.tenno-item-dialog .tenno-mod-card .tenno-mod-image::before',
+    '.tenno-item-dialog .tenno-mod-card .tenno-mod-name::after',
+    '.tenno-item-dialog .tenno-mod-card .tenno-mod-type::before'
+  ]) assert.ok(segment.includes(detail),detail);
+  assert.match(segment,/radial-gradient\(circle at 14px 96px/);
+  assert.match(segment,/data-mod-rank-stage="max"/);
+  assert.doesNotMatch(segment,/(?:^|[;{])\s*(?:width|height|flex-basis|min-height|max-height)\s*:\s*(?:232|418|390|167)px/m);
+  assert.doesNotMatch(segment,/url\(|@import|animation:\s*infinite/);
+});
