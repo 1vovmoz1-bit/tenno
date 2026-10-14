@@ -1,0 +1,35 @@
+/* Inventory mod viewer only. All existing dimensions, text-fit and WFM UI are untouched. */
+.tenno-item-dialog .tenno-mod-card {
+  --mod-edge:#ac7b50; --mod-glint:#f3c08b; --mod-haze:rgba(177,102,47,.26);
+  border-color:var(--mod-edge);
+  background:radial-gradient(ellipse at 50% 7%,var(--mod-haze),transparent 57%),
+    linear-gradient(165deg,#292825,#10191d 42%,#201c16 79%,var(--mod-edge));
+  box-shadow:inset 0 0 0 2px var(--mod-glint),inset 0 0 0 7px #131b1cbb,
+    inset 0 -27px 22px var(--mod-haze),0 12px 33px #000b;
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] {
+  --mod-edge:#879eaf; --mod-glint:#d8e9f4; --mod-haze:rgba(101,157,193,.24);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] {
+  --mod-edge:#c59b49; --mod-glint:#ffe4a3; --mod-haze:rgba(213,157,51,.28);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="primed"] {
+  --mod-edge:#a2c9d1; --mod-glint:#e3f9ff; --mod-haze:rgba(109,198,221,.28);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="riven"] {
+  --mod-edge:#8c68c4; --mod-glint:#cdb2ff; --mod-haze:rgba(117,63,174,.34);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="requiem"] {
+  --mod-edge:#58535a; --mod-glint:#b88787; --mod-haze:rgba(146,40,45,.24);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank,
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank span,
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type {color:var(--mod-glint)}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-image {
+  box-shadow:inset 0 0 0 1px var(--mod-edge),0 1px 6px #0009;
+}
+.tenno-item-dialog .tenno-mod-card::after {
+  content:'';position:absolute;inset:4px;pointer-events:none;
+  border:1px solid color-mix(in srgb,var(--mod-glint) 35%,transparent);
+  border-radius:inherit;opacity:.65;
+}
