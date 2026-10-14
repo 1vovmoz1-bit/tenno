@@ -16,7 +16,7 @@
     ['Arch-Melee','Арч-ближнее'],['Archwing','Арчвинги'],['SentinelWeapons','Оружие стражей']];
   const safeImage=key=>typeof key==='string' && /^[a-zA-Z0-9_/.-]{1,220}$/.test(key) &&
     !key.includes('..') && /\.(png|jpe?g|webp)$/i.test(key)
-      ? 'tenno-image://asset/item?key='+encodeURIComponent(key) : '';
+      ? 'tenno-image://asset/item?scope=database&key='+encodeURIComponent(key) : '';
   let filtered=$derived(items.filter(x=>(type==='all'||x.category===type) &&
     (progressFilter==='all'||(progressFilter==='mastered'&&x.mastered===true)||
       (progressFilter==='missing'&&progressKnown&&x.mastered===false)||
