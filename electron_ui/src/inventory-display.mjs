@@ -10,7 +10,7 @@ export function isLensItem(item) {
   const identity = [item.display_name, item.name, item.slug, item.game_name, item.game_ref]
     .filter(value => typeof value === 'string').join(' ');
   return /линз/iu.test(identity) ||
-    /(?:^|[^a-z])lenses?(?=$|[^a-z])/i.test(identity) ||
+    /(?:^|[^a-z])lens(?:es)?(?=$|[^a-z])/i.test(identity) ||
     /focuslens/i.test(identity);
 }
 
