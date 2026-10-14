@@ -1,0 +1,7 @@
+/* The shared tab workspace scrolls vertically only; never pan into empty space. */
+.workspace {
+  min-width: 0;
+  overflow-x: hidden !important;
+  overflow-y: auto;
+  overscroll-behavior-x: none;
+}
