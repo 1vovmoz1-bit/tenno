@@ -176,3 +176,129 @@
 @media (prefers-reduced-motion:reduce) {
   .tenno-item-dialog .tenno-mod-card {transition:none}
 }
+
+/* Forged Warframe card detailing. Preserve the 232 x 418 silhouette, font fitting,
+   rarity palette and responsive layout: all ornament lives in existing surfaces. */
+.tenno-item-dialog .tenno-mod-card {
+  --mod-machined:color-mix(in srgb,var(--mod-glint) 80%,#e1c89b);
+  --mod-recess:color-mix(in srgb,var(--mod-edge) 47%,#101a1e);
+  border-color:color-mix(in srgb,var(--mod-edge) 80%,#554c3b);
+  background:
+    radial-gradient(ellipse at 50% -3%,color-mix(in srgb,var(--mod-edge) 27%,transparent),transparent 62%),
+    linear-gradient(90deg,rgba(0,0,0,.3),transparent 14%,transparent 86%,rgba(0,0,0,.35)),
+    linear-gradient(171deg,#2b2a26 0%,#172125 17%,#0d171b 46%,#172021 77%,#2a261f 100%);
+  box-shadow:
+    inset 0 0 0 1px var(--mod-machined),
+    inset 0 0 0 3px #060c0f,
+    inset 0 0 0 5px #343837,
+    inset 0 0 0 6px color-mix(in srgb,var(--mod-edge) 63%,#202529),
+    inset 0 -17px 23px color-mix(in srgb,var(--mod-haze) 65%,transparent),
+    0 10px 24px #000b,0 2px 4px #0009;
+}
+/* The inner inlay follows the unchanged arch instead of painting a second halo. */
+.tenno-item-dialog .tenno-mod-card::before {
+  inset:5px 5px 6px;
+  border:1px solid color-mix(in srgb,var(--mod-glint) 70%,#343a38);
+  box-shadow:inset 0 0 0 2px rgba(6,13,17,.8);
+  background:
+    linear-gradient(145deg,transparent 33%,var(--mod-machined) 47%,transparent 60%) left 19px top 10px/24px 11px no-repeat,
+    linear-gradient(215deg,transparent 33%,var(--mod-machined) 47%,transparent 60%) right 19px top 10px/24px 11px no-repeat,
+    linear-gradient(180deg,color-mix(in srgb,var(--mod-glint) 12%,transparent),transparent 20%);
+  opacity:.83;
+}
+/* Paired engraved side rails and four tiny rivets; never obscure artwork/text. */
+.tenno-item-dialog .tenno-mod-card::after {
+  content:"";position:absolute;z-index:0;pointer-events:none;
+  inset:0;border-radius:inherit;
+  background:
+    radial-gradient(circle at 14px 96px,var(--mod-machined) 0 1.4px,#141a1b 1.6px 3.5px,transparent 3.8px),
+    radial-gradient(circle at calc(100% - 14px) 96px,var(--mod-machined) 0 1.4px,#141a1b 1.6px 3.5px,transparent 3.8px),
+    radial-gradient(circle at 14px calc(100% - 37px),var(--mod-machined) 0 1.3px,#141a1b 1.6px 3.4px,transparent 3.7px),
+    radial-gradient(circle at calc(100% - 14px) calc(100% - 37px),var(--mod-machined) 0 1.3px,#141a1b 1.6px 3.4px,transparent 3.7px),
+    linear-gradient(90deg,transparent,var(--mod-machined),var(--mod-recess)) left 10px top 112px/2px calc(100% - 167px) no-repeat,
+    linear-gradient(270deg,transparent,var(--mod-machined),var(--mod-recess)) right 10px top 112px/2px calc(100% - 167px) no-repeat;
+  opacity:.82;
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="max"] {
+  box-shadow:
+    inset 0 0 0 1px var(--mod-machined),
+    inset 0 0 0 3px #060c0f,
+    inset 0 0 0 5px color-mix(in srgb,var(--mod-glint) 34%,#252d30),
+    inset 0 0 0 6px color-mix(in srgb,var(--mod-glint) 72%,#3d3228),
+    inset 0 -17px 23px color-mix(in srgb,var(--mod-haze) 65%,transparent),
+    0 10px 24px #000b,0 2px 4px #0009;
+}
+/* Header inset: a real stamped rank plate, not a glowing label. */
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank {
+  position:relative;
+  border-bottom:1px solid color-mix(in srgb,var(--mod-glint) 48%,#1f292c);
+  background:linear-gradient(180deg,rgba(4,10,12,.02),rgba(4,10,12,.58));
+  box-shadow:0 1px 0 color-mix(in srgb,var(--mod-edge) 22%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank::before,
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank::after {
+  content:"";position:absolute;bottom:-2px;width:17px;height:3px;
+  background:linear-gradient(90deg,transparent,var(--mod-glint));
+  opacity:.84;pointer-events:none;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank::before {left:2px}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank::after {right:2px;transform:scaleX(-1)}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-rank-value {
+  color:var(--mod-machined);text-shadow:0 1px 1px #000;
+}
+/* Sharper machined bezel and quiet corner braces on the existing art window. */
+.tenno-item-dialog .tenno-mod-card .tenno-mod-image {
+  border-color:color-mix(in srgb,var(--mod-glint) 67%,#272a27);
+  box-shadow:
+    0 0 0 2px #060d11,
+    0 0 0 3px color-mix(in srgb,var(--mod-edge) 84%,#30352f),
+    0 0 0 4px rgba(5,9,10,.86),
+    inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 43%,transparent),
+    0 3px 8px #0008;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-image::before {
+  content:"";position:absolute;inset:0;z-index:2;pointer-events:none;
+  border-radius:inherit;
+  background:
+    linear-gradient(135deg,var(--mod-machined),transparent 67%) left top/15px 2px no-repeat,
+    linear-gradient(225deg,var(--mod-machined),transparent 67%) right top/15px 2px no-repeat,
+    linear-gradient(45deg,var(--mod-machined),transparent 67%) left bottom/13px 2px no-repeat,
+    linear-gradient(315deg,var(--mod-machined),transparent 67%) right bottom/13px 2px no-repeat;
+  opacity:.72;
+}
+/* Engraved name separator and footer, placed inside existing content areas. */
+.tenno-item-dialog .tenno-mod-card .tenno-mod-name {
+  position:relative;
+  color:color-mix(in srgb,var(--mod-glint) 88%,#fff2d9);
+  padding-bottom:5px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--mod-glint) 6%,transparent),transparent);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-name::after {
+  content:"";position:absolute;left:9px;right:9px;bottom:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--mod-edge) 25%,var(--mod-glint) 50%,var(--mod-edge) 75%,transparent);
+  opacity:.8;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type {
+  position:relative;min-height:21px;margin-top:4px;padding:5px 12px 4px;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 51%,#111c20);
+  border-radius:3px;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--mod-edge) 34%,#182024),#12191b 54%,color-mix(in srgb,var(--mod-edge) 24%,#10191b));
+  box-shadow:inset 0 1px color-mix(in srgb,var(--mod-glint) 48%,transparent),0 1px 3px #0006;
+  color:var(--mod-machined);letter-spacing:1.5px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type::before,
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type::after {
+  content:"◆";position:absolute;top:50%;transform:translateY(-50%);
+  color:var(--mod-glint);font-size:7px;opacity:.85;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type::before {left:7px}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type::after {right:7px}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion {
+  border-top-color:color-mix(in srgb,var(--mod-glint) 47%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion span {height:9px;opacity:1;
+  background:linear-gradient(180deg,#3c484b,#171c20 55%,#2b3436)}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion span.filled {
+  background:linear-gradient(180deg,#fff0cb,var(--mod-glint) 42%,var(--mod-edge));
+  filter:drop-shadow(0 0 2px color-mix(in srgb,var(--mod-edge) 42%,transparent));
+}
