@@ -723,7 +723,7 @@ class Engine:
         # Unknown tradeability of a saved mod is a user-reviewed risk, not a
         # verified flag: WFM ID and explicit tradable=False still fail closed.
         manual_check = (args.get('manual_check') is True
-                        or (saved_mod and it.tradable is None))
+                        or (item_category(it) in ('mods', 'requiem') and it.tradable is None))
         draft = make_draft(it, snapshot.fingerprint, platinum=price, quantity=qty,
                            manual_check=manual_check)
         if not self.trade.connected: raise ValueError('Сначала войди в Warframe Market')
