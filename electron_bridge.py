@@ -720,7 +720,7 @@ class Engine:
                      and item_category(it) in ('mods', 'requiem'))
         if not snapshot.verified_for_trading and not saved_mod and args.get('stock_confirmed') is not True:
             raise ValueError('Подтверди вручную наличие выбранного предмета и количество')
-        # Unknown tradeability of a saved mod is a user-reviewed risk, not a
+        # Unknown tradeability of a mod is treated as a user-reviewed risk, not a
         # verified flag: WFM ID and explicit tradable=False still fail closed.
         manual_check = (args.get('manual_check') is True
                         or (item_category(it) in ('mods', 'requiem') and it.tradable is None))
