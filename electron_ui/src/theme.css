@@ -876,3 +876,24 @@
     position:relative;left:-2px;
   }
 }
+
+/* Native Electron window chrome (Windows). Content starts below the 38px drag region. */
+body{background:#08121b}
+.tenno-window-titlebar{
+  box-sizing:border-box;display:flex;align-items:center;gap:8px;
+  height:38px;padding:0 160px 0 12px;overflow:hidden;
+  color:#eac58f;background:linear-gradient(180deg,#08121b,#0c1923);
+  border-bottom:1px solid rgba(197,145,74,.38);
+  border-radius:10px 10px 0 0;user-select:none;
+  app-region:drag;-webkit-app-region:drag;
+}
+.tenno-window-titlebar-emblem{
+  flex:none;width:23px;height:23px;
+  background:url('../public/wukong/navigation/brand.png') center/contain no-repeat;
+}
+.tenno-window-titlebar-name{
+  font:700 12px/1 'Segoe UI Variable','Segoe UI',sans-serif;
+  letter-spacing:1.6px;white-space:nowrap;
+  text-shadow:0 0 6px rgba(229,162,69,.15);
+}
+.tenno-window-titlebar + .shell{height:calc(100vh - 38px);min-height:602px}
