@@ -227,3 +227,6 @@
     background-size:23px 23px;
   }
 }
+
+/* Lift navigation clear of the enlarged mountain foreground. */
+.shell > .sidebar nav{margin-top:-12px}
