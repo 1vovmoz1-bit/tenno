@@ -869,3 +869,10 @@
 @container (max-width:330px){
   .wukong-overview .cycles-preview .cycle-list{grid-template-columns:1fr}
 }
+
+/* Cambion: visual title alignment only; preserve all planet icon sizes and card dimensions. */
+@container (max-width:520px){
+  .wukong-overview .cycles-preview .cycle-card.cycle-cambion .cycle-head strong{
+    position:relative;left:-2px;
+  }
+}

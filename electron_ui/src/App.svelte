@@ -673,7 +673,7 @@
           {:else}
           <section class="command-panel cycles-preview"><div class="command-panel-title"><h2><span class="section-icon">◌</span> Таймеры циклов планет</h2><button class="text-link" onclick={()=>choosePage('Реликвии и события')}>Все события →</button></div><div class="cycle-list">
             {#each overviewCycles as cycle (cycle.key)}
-              <div class="cycle-card" class:cycle-unavailable={!cycle.available}>
+              <div class="cycle-card" class:cycle-unavailable={!cycle.available} class:cycle-cambion={cycle.key==='cambion'}>
                 <img class="cycle-icon" src={cycle.icon} alt="" width="52" height="52" loading="eager" draggable="false"/>
                 <div class="cycle-details" title={cycle.subtitle||''}>
                   <div class="cycle-head"><strong>{cycle.name}</strong>
