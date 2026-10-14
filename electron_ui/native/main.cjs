@@ -11,6 +11,7 @@ const {nativeHostPath,availableNativeHost,runNativeHost}=require('./webview2-log
 const fs=require('node:fs');
 const {clipboard}=require('electron');
 const diag=require('./worldstate-logs.cjs');
+const DEV_WINDOW_ICON=path.join(__dirname,'..','build','tenno_trade.ico');
 protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let mainWindow, overlay, overlayTimer, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
@@ -107,6 +108,9 @@ function alertTrade(payload,isTest=false){
 function openWindow(){
   mainWindow=new BrowserWindow({width:1480,height:890,minWidth:1080,minHeight:680,
     backgroundColor:'#08121b',title:'TENNO TRADE — Desktop',autoHideMenuBar:true,
+    icon:app.isPackaged?undefined:DEV_WINDOW_ICON,
+    titleBarStyle:'hidden',
+    titleBarOverlay:{color:'#08121b',symbolColor:'#dfba7c',height:38},
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   // Hot reload is strictly opt-in for local development. Packaged builds
   // always use bundled dist/index.html; never expose the dev server in release.
