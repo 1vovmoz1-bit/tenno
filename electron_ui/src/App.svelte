@@ -546,9 +546,7 @@
 {/if}
 <audio bind:this={tradeAudio} src="./audio/trade_notification.wav" preload="auto"></audio>
 {#if isDesktop()}
-  <div class="tenno-window-titlebar" aria-label="Заголовок окна Tenno Trade">
-    <span class="tenno-window-titlebar-emblem" aria-hidden="true"></span>
-  </div>
+  <div class="tenno-window-titlebar" aria-label="Перетаскивание окна Tenno Trade"></div>
 {/if}
 <div class="shell" class:wukong-overview={page==='Обзор'} class:ux-workspace={['Инвентарь','Мои ордера','Аналитика'].includes(page)} class:inventory-story={page==='Инвентарь'} data-wukong-scene={page}>
   <aside class="sidebar">
