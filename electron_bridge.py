@@ -712,11 +712,20 @@ class Engine:
             snapshot = self.snapshot
         if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory):
             raise ValueError('Для публикации нужен синхронизированный ранее инвентарь, а не неполный снимок')
-        if not snapshot.verified_for_trading and args.get('stock_confirmed') is not True:
-            raise ValueError('Подтверди вручную наличие выбранного предмета и количество')
         if it is None: raise ValueError('Предмет не найден')
+        # Previously verified saved inventories permit mod listings without a
+        # second stock toggle. Known non-tradable items and item/rank/quantity
+        # validation in make_draft/eligible remain mandatory.
+        saved_mod = (self._restored_inventory and not snapshot.verified_for_trading
+                     and item_category(it) in ('mods', 'requiem'))
+        if not snapshot.verified_for_trading and not saved_mod and args.get('stock_confirmed') is not True:
+            raise ValueError('Подтверди вручную наличие выбранного предмета и количество')
+        # Unknown tradeability of a mod is treated as a user-reviewed risk, not a
+        # verified flag: WFM ID and explicit tradable=False still fail closed.
+        manual_check = (args.get('manual_check') is True
+                        or (item_category(it) in ('mods', 'requiem') and it.tradable is None))
         draft = make_draft(it, snapshot.fingerprint, platinum=price, quantity=qty,
-                           manual_check=args.get('manual_check') is True)
+                           manual_check=manual_check)
         if not self.trade.connected: raise ValueError('Сначала войди в Warframe Market')
         # No automatic POST retry; this is one deliberate user action.
         with self.lock: mapping = {x.key:x for x in self.items}

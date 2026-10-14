@@ -1237,3 +1237,14 @@ body{background:#08121b}
 .ux-inventory-pagination .ux-gold-button{flex:1 1 0;width:auto;min-height:38px;margin:0}
 .ux-inventory-pagination small{white-space:nowrap;color:#a4b7c1;font-size:11px}
 .ux-inventory-pagination .ux-gold-button:disabled{opacity:.45;cursor:default}
+
+/* Inventory-only transient Wukong warning. */
+.tenno-stock-toast{position:fixed;top:68px;right:18px;z-index:1300;width:min(360px,calc(100vw - 36px));display:flex;align-items:flex-start;gap:11px;padding:13px;border:1px solid #977341;border-left:3px solid #deb471;border-radius:7px;background:linear-gradient(140deg,#192c34,#0c1b26);color:#dce7e7;box-shadow:0 10px 27px #000a;animation:tenno-stock-enter .22s ease-out}
+.tenno-stock-toast-symbol{flex:0 0 28px;height:28px;display:grid;place-items:center;color:#f1c887;border:1px solid #8b6b3f;border-radius:5px;background:#332b22}
+.tenno-stock-toast-copy{display:grid;gap:5px;flex:1;min-width:0}
+.tenno-stock-toast-copy strong{font-size:11px;letter-spacing:.9px;color:#efc17e}
+.tenno-stock-toast-copy span{font-size:12px;line-height:1.45;color:#c6d4da}
+.tenno-stock-toast .tenno-stock-toast-close{border:0;padding:0 4px;background:transparent;color:#9cb1b8;font-size:20px}
+.tenno-stock-toast .tenno-stock-toast-close:hover{background:transparent;color:#eac181}
+@keyframes tenno-stock-enter{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.tenno-stock-toast{animation:none}}
