@@ -887,44 +887,49 @@ body{background:#08121b}
 }
 .tenno-window-titlebar + .shell{height:calc(100vh - 38px);min-height:602px}
 
-/* Inventory cards: emphasize item art/name, quiet price and quantity. */
-.ux-workspace .ux-inventory-only-cards{grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:12px}
-.ux-workspace .ux-inventory-only-cards .ux-item-tile.ux-inventory-card{
-  min-height:274px;gap:7px;padding:11px;
-  border-color:#806238;background:linear-gradient(145deg,#182d36,#101e28);
+/* Product details: right-side inventory card only; the center grid is unchanged. */
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card{
+  display:grid;grid-template-columns:86px minmax(0,1fr);
+  gap:12px;align-items:center;min-width:0;
+  padding:12px;margin:12px 0 7px;
+  border:1px solid rgba(183,133,68,.62);border-radius:8px;
+  background:linear-gradient(135deg,rgba(39,55,59,.72),rgba(15,32,41,.96));
+  box-shadow:inset 0 1px 0 rgba(255,225,159,.09);
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-thumb{
-  height:125px;width:100%;border-radius:7px;flex:none;
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art{
+  box-sizing:border-box;width:86px;height:86px;flex:none;min-width:0;
+  overflow:hidden;border:1px solid #b58c51;border-radius:8px;
+  background:radial-gradient(ellipse,#25353c,#101e28);
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-mod-thumb{height:128px}
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card > .ux-inventory-name{
-  min-width:0;min-height:0;color:#f8dfb4;font-size:14px;line-height:1.27;
-  overflow-wrap:anywhere;
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art img{
+  display:block;width:100%;height:100%;object-fit:contain;
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card > .ux-inventory-description{
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-  overflow:hidden;min-height:26px;color:#a5bac3;font-size:11px;line-height:1.3;
-  overflow-wrap:anywhere;
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-info{
+  display:flex;flex-direction:column;justify-content:center;
+  gap:6px;min-width:0;
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-inventory-metrics{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
-  align-self:stretch;margin-top:auto;
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-info>strong{
+  min-width:0;font-size:16px;line-height:1.24;color:#f8ddb0;
+  font-weight:750;overflow-wrap:anywhere;
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-inventory-metric{
-  display:flex;flex-direction:column;gap:4px;min-width:0;padding:7px;
-  background:rgba(27,46,55,.82);border:1px solid #425764;border-radius:5px;
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-description{
+  margin:0;font-size:11px;line-height:1.36;color:#aabec6;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden;
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-inventory-metric small{
-  font-size:9px;line-height:1.2;letter-spacing:.5px;color:#aab9be;
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-stock{
+  display:inline-flex;align-items:center;gap:4px;align-self:flex-start;
+  font-size:11px;line-height:1.2;color:#b6c9d0;
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-inventory-metric b{
-  min-height:0;font-size:14px;line-height:1.15;font-weight:750;color:#f6c982;
-  font-variant-numeric:tabular-nums;white-space:nowrap;
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-stock b{
+  font-size:12px;font-variant-numeric:tabular-nums;color:#eac17f;
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-inventory-metric .plat-inline{
-  display:inline-flex;align-items:center;gap:4px;color:inherit;font-size:inherit;
+.ux-workspace .ux-inventory-context-compact .ux-price-pair strong{
+  font-size:16px;line-height:1.2;letter-spacing:0;
 }
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-inventory-metric .plat-inline>span{color:inherit;font-size:inherit}
-.ux-workspace .ux-inventory-only-cards .ux-inventory-card .ux-inventory-price-hint{
-  width:100%;min-height:13px;color:#9caeba;font-size:10px;line-height:1.25;
+.ux-workspace .ux-inventory-context-compact .ux-price-pair .plat-inline{
+  display:inline-flex;align-items:center;gap:4px;font-size:inherit;
+}
+.ux-workspace .ux-inventory-context-compact .ux-price-pair .plat-inline>span{
+  font-size:inherit;letter-spacing:0;color:inherit;
 }
