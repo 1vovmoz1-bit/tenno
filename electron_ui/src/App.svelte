@@ -3,6 +3,8 @@
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
+  import {modCardTheme} from './mod-card-theme.mjs';
+  import './mod-card-themes.css';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
 
   const nav=[
@@ -532,7 +534,7 @@
           <div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>
         </div>
       {:else if isMod(selected)}
-        <div class="tenno-mod-card" class:tenno-mod-gold={/legendary|primed|rare/i.test(selected.rarity||'')}>
+        <div class="tenno-mod-card" data-mod-theme={modCardTheme(selected)}>
           <div class="tenno-mod-rank"><span>✦</span> {selected.rank!=null?`РАНГ ${selected.rank}`:'МОД'} <span>✦</span></div>
           <div class="tenno-mod-image">{#if picture(selected.image)}<img src={picture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}</div>
           <div class="tenno-mod-name">{readable(selected)}</div>
