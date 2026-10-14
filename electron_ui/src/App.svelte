@@ -2,7 +2,7 @@
   import {onMount} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
-  import {inventoryTypeLabel, inventoryImageSource, inventoryImageError} from './inventory-display.mjs';
+  import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
   import {modCardTheme, sanitizeModCardLines} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
@@ -547,7 +547,7 @@
           <div class="tenno-mod-fusion" aria-label="Уровень модификации">{#each Array.from({length:Math.min(10,Math.max(3,Number(selected.rank||0)+1))},(_,i)=>i) as pip}<span class:filled={pip<=Number(selected.rank||0)}>◆</span>{/each}</div>
         </div>
       {:else}
-        <div class="tenno-item-large-art">{#if inventoryImageSource(selected,picture)}<img src={inventoryImageSource(selected,picture)} alt={readable(selected)} onerror={e=>inventoryImageError(e,selected)}/>{:else}<span>◇</span>{/if}<h3>{readable(selected)}</h3></div>
+        <div class="tenno-item-large-art">{#if inventoryImageSource(selected,picture)}<img src={inventoryImageSource(selected,picture)} alt={readable(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,picture)}/>{:else}<span>◇</span>{/if}<h3>{readable(selected)}</h3></div>
       {/if}
       {#if selected.category!=='relics'}
       <div class="tenno-item-dialog-data">
@@ -795,7 +795,7 @@
             <div class="ux-card-grid ux-inventory-only-cards">
               {#each inventoryRows as row (row.key)}
                 <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)} title="Один щелчок — цена; двойной — карточка или награды реликвии">
-                  <span class="ux-thumb" class:ux-mod-thumb={isMod(row)}>{#if inventoryImageSource(row, picture)}<img src={inventoryImageSource(row, picture)} alt="" loading="lazy" onerror={e=>inventoryImageError(e,row)}/>{:else}◇{/if}</span>
+                  <span class="ux-thumb" class:ux-mod-thumb={isMod(row)}>{#if inventoryImageSource(row, picture)}<img src={inventoryImageSource(row, picture)} alt="" loading="lazy" onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,row,picture)}/>{:else}◇{/if}</span>
                   <strong title={readable(row)}>{readable(row)}</strong>
                   <span class="ux-tile-meta">В наличии: {row.quantity}</span>
                   <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет SELL-предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
@@ -810,7 +810,7 @@
             <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2 class="ux-inventory-selected-title" title={selected?itemName(selected):'Выбери предмет'}>{selected?itemName(selected):'Выбери предмет'}</h2></div></div>
             {#if selected}
               <div class="ux-context-title ux-inventory-product-card">
-                <div class="ux-context-art">{#if inventoryImageSource(selected, picture)}<img src={inventoryImageSource(selected, picture)} alt={itemName(selected)} onerror={e=>inventoryImageError(e,selected)}/>{:else}◈{/if}</div>
+                <div class="ux-context-art">{#if inventoryImageSource(selected, picture)}<img src={inventoryImageSource(selected, picture)} alt={itemName(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,picture)}/>{:else}◈{/if}</div>
                 <div class="ux-inventory-product-info">
                   {#if isMod(selected)}
                     <div class="ux-inventory-mod-meta">
