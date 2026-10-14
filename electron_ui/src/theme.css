@@ -885,8 +885,4 @@ body{background:#08121b}
   background:#08121b;border:0;border-radius:0;user-select:none;
   app-region:drag;-webkit-app-region:drag;
 }
-.tenno-window-titlebar-emblem{
-  flex:none;width:23px;height:23px;
-  background:url('../public/wukong/navigation/brand.png') center/contain no-repeat;
-}
 .tenno-window-titlebar + .shell{height:calc(100vh - 38px);min-height:602px}
