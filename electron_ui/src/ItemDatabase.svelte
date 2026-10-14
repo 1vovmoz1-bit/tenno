@@ -51,8 +51,8 @@
   </header>
   <div class="db-summary">
     <div><span>ПРЕДМЕТОВ</span><strong>{items.length||'—'}</strong></div>
-    <div><span>СНАРЯЖЕНИЕ В ИНВЕНТАРЕ</span><strong>{ownedCount}</strong></div>
-    <div><span>МАСТЕРСТВО СНАРЯЖЕНИЯ</span><strong>{progressKnown?masteredCount:'—'}</strong></div>
+    <div><span>СНАРЯЖЕНИЕ</span><strong>{ownedCount}</strong></div>
+    <div><span>С МАСТЕРСТВОМ</span><strong>{progressKnown?masteredCount:'—'}</strong></div>
     <div class="db-summary-note">{#if progressKnown}◆ Мастерство снаряжения проверено по XPInfo. Рыба и минералы не требуют мастерства.{:else}◇ Мастерство неизвестно. Для значков нужна новая синхронизация с XPInfo.{/if}</div>
   </div>
   <div class="db-toolbar">
