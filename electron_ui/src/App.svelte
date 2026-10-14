@@ -3,7 +3,7 @@
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
-  import {modCardTheme, sanitizeModCardLines} from './mod-card-theme.mjs';
+  import {modCardTheme, sanitizeModCardLines, modFusionPips} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
 
@@ -106,6 +106,7 @@
   let modCardLines=$derived(descriptionLines(selected, modDescriptionStatus[selected?.key]||'', modRussianReady));
   let modCardDisplayLines=$derived(sanitizeModCardLines(modCardLines));
   let modCardVersion=$derived(`${selected?.key||''}:${modCardDisplayLines.join('\n')}`);
+  let modCardFusion=$derived(modFusionPips(selected));
   const wikiLink=x=>'https://wiki.warframe.com/w/Special:Search?search='+encodeURIComponent(x?.wiki_query||x?.name||'');
   let inventoryCandidates=$derived(inventory.filter(x=>(category==='all'||x.category===category) &&
     (!keyword||[x.name,x.slug,x.game_ref].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))));
@@ -543,7 +544,11 @@
             {#each modCardDisplayLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
           </div>
           <div class="tenno-mod-type">МОДИФИКАЦИЯ</div>
-          <div class="tenno-mod-fusion" aria-label="Уровень модификации">{#each Array.from({length:Math.min(10,Math.max(3,Number(selected.rank||0)+1))},(_,i)=>i) as pip}<span class:filled={pip<=Number(selected.rank||0)}>◆</span>{/each}</div>
+          {#if modCardFusion.length}
+            <div class="tenno-mod-fusion" aria-label={`Ранг модификации ${selected.rank} из ${selected.fusion_limit}`}>
+              {#each modCardFusion as filled,i (i)}<span class:filled aria-hidden="true">◆</span>{/each}
+            </div>
+          {/if}
         </div>
       {:else}
         <div class="tenno-item-large-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}<h3>{readable(selected)}</h3></div>
