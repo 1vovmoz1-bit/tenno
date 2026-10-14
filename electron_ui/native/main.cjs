@@ -6,7 +6,7 @@ const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
 const {loadMarketLoginPage}=require('./login-entry.cjs');
-const {cachedImage}=require('./image-cache.cjs');
+const {cachedImage,transientImage}=require('./image-cache.cjs');
 const {nativeHostPath,availableNativeHost,runNativeHost}=require('./webview2-login.cjs');
 const fs=require('node:fs');
 const {clipboard}=require('electron');
@@ -291,8 +291,12 @@ app.whenReady().then(()=>{
     try{
       const parsed=new URL(request.url);
       if(parsed.hostname!=='asset' || parsed.pathname!=='/item')return new Response('Not found',{status:404});
-      const image=await cachedImage(imageRoot,parsed.searchParams.get('key'),{fetcher:(url,options)=>net.fetch(url,options)});
-      return image?new Response(image.bytes,{headers:{'Content-Type':image.type,'Cache-Control':'public, max-age=86400'}}):new Response('Not found',{status:404});
+      const transient=parsed.searchParams.get('transient')==='1';
+      const key=parsed.searchParams.get('key');
+      const fetcher=(url,options)=>net.fetch(url,options);
+      const image=transient ? await transientImage(key,{fetcher}) : await cachedImage(imageRoot,key,{fetcher});
+      return image?new Response(image.bytes,{headers:{'Content-Type':image.type,
+        'Cache-Control':transient?'no-store, max-age=0':'public, max-age=86400'}}):new Response('Not found',{status:404});
     }catch{return new Response('Image unavailable',{status:503});}
   });
   initMarketAuth();
