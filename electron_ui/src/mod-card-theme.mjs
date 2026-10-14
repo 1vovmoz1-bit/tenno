@@ -34,6 +34,17 @@ export function modFusionPips(item) {
   return Array.from({length:limit}, (_, index) => index < rank);
 }
 
+
+/** If legacy WFCD metadata lacks the fusion limit, visualize only confirmed
+ * achieved ranks. Never invent an upper limit or call the card maxed.
+ */
+export function modUnverifiedRankTicks(item) {
+  if (modFusionPips(item).length) return [];
+  const rank=item?.rank;
+  if (!Number.isInteger(rank) || rank<1 || rank>15) return [];
+  return Array.from({length:rank},()=>true);
+}
+
 /** Polarity names are provided by WFCD. Glyphs approximate Warframe's UI icons. */
 const MOD_POLARITIES = Object.freeze({
   madurai:{name:'Madurai',glyph:'V'},

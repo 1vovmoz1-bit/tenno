@@ -1,169 +1,178 @@
-/* Mod viewer only. Structural dimensions and adaptive Russian text fit stay in theme.css.
-   All ornaments use CSS: no extra artwork requests, fonts or runtime dependencies. */
+/* Mod viewer only: dark layered metal, subdued rarity accents and readable rank.
+ * Fixed card geometry, adaptive text fitting and animations stay in theme.css.
+ * No external image, font, JavaScript layout loop or new runtime dependency. */
 .tenno-item-dialog .tenno-mod-card {
-  --mod-edge:#ad8252;--mod-glint:#edc18b;--mod-haze:rgba(177,102,47,.25);
-  --mod-shadow:rgba(129,78,31,.24);
+  --mod-edge:#96784f;
+  --mod-glint:#e6c99a;
+  --mod-haze:rgba(139,100,58,.15);
+  --mod-shadow:rgba(143,100,52,.12);
+  --mod-rim:rgba(197,151,91,.36);
   isolation:isolate;
-  border-color:var(--mod-edge);
+  border-color:color-mix(in srgb,var(--mod-edge) 76%,#252b2d);
   background:
-    radial-gradient(ellipse at 50% 6%,var(--mod-haze),transparent 53%),
-    linear-gradient(166deg,#302b23 0%,#121c21 23%,#111a1e 73%,#272118 94%,#725332 100%);
+    radial-gradient(ellipse at 50% 0%,var(--mod-haze),transparent 53%),
+    linear-gradient(172deg,#292929 0%,#161e22 17%,#10191d 43%,#141b1c 80%,#211f1c 96%,#33291e 100%);
   box-shadow:
-    inset 0 0 0 1px var(--mod-glint),
-    inset 0 0 0 5px #070e12,
-    inset 0 0 0 7px var(--mod-edge),
-    inset 0 -34px 25px var(--mod-haze),
-    0 10px 23px #000b,
-    0 0 13px var(--mod-shadow);
+    inset 0 0 0 1px color-mix(in srgb,var(--mod-glint) 65%,#3c3935),
+    inset 0 0 0 3px #080f13,
+    inset 0 0 0 5px #292f2d,
+    inset 0 0 0 6px var(--mod-rim),
+    inset 0 -19px 23px var(--mod-haze),
+    0 9px 22px #000c,0 2px 3px #0008;
 }
 .tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] {
-  --mod-edge:#819bab;--mod-glint:#d3e6f4;--mod-haze:rgba(98,146,173,.27);--mod-shadow:rgba(83,144,190,.23);
+  --mod-edge:#8298a5;--mod-glint:#d6e0e4;--mod-haze:rgba(103,145,168,.14);
+  --mod-shadow:rgba(109,169,187,.12);--mod-rim:rgba(146,176,193,.33);
 }
 .tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] {
-  --mod-edge:#cb9e4a;--mod-glint:#ffdd8e;--mod-haze:rgba(200,139,46,.27);--mod-shadow:rgba(223,153,42,.25);
+  --mod-edge:#a8894d;--mod-glint:#f0d59a;--mod-haze:rgba(178,128,60,.16);
+  --mod-shadow:rgba(189,137,61,.12);--mod-rim:rgba(195,159,82,.39);
 }
 .tenno-item-dialog .tenno-mod-card[data-mod-theme="primed"] {
-  --mod-edge:#a3c8d4;--mod-glint:#edfaff;--mod-haze:rgba(110,181,205,.30);--mod-shadow:rgba(112,196,224,.24);
+  --mod-edge:#8daeba;--mod-glint:#e0eff0;--mod-haze:rgba(114,173,185,.14);
+  --mod-shadow:rgba(126,190,207,.12);--mod-rim:rgba(153,201,213,.35);
 }
 .tenno-item-dialog .tenno-mod-card[data-mod-theme="riven"] {
-  --mod-edge:#9671cc;--mod-glint:#ddbaff;--mod-haze:rgba(117,63,174,.34);--mod-shadow:rgba(157,100,227,.26);
+  --mod-edge:#8368a5;--mod-glint:#d7c0ef;--mod-haze:rgba(114,78,153,.16);
+  --mod-shadow:rgba(141,108,180,.13);--mod-rim:rgba(164,125,203,.35);
 }
 .tenno-item-dialog .tenno-mod-card[data-mod-theme="requiem"] {
-  --mod-edge:#69565a;--mod-glint:#e3a29d;--mod-haze:rgba(146,40,45,.32);--mod-shadow:rgba(203,65,73,.23);
+  --mod-edge:#745b59;--mod-glint:#e6bcb3;--mod-haze:rgba(131,70,70,.14);
+  --mod-shadow:rgba(151,81,81,.13);--mod-rim:rgba(155,100,92,.31);
 }
-/* Engraved, faceted inner border and central crest; stays behind content. */
+
+/* Realistic metal inlay: no bright unbroken neon ring, no faux glowing crest. */
 .tenno-item-dialog .tenno-mod-card::before {
   content:"";
-  position:absolute;pointer-events:none;z-index:0;
-  inset:5px 5px 6px;
-  border:1px solid color-mix(in srgb,var(--mod-glint) 58%,transparent);
+  position:absolute;z-index:0;pointer-events:none;
+  inset:4px 4px 5px;
+  border:1px solid color-mix(in srgb,var(--mod-glint) 41%,transparent);
   border-radius:inherit;
   background:
-    linear-gradient(125deg,transparent 0 31%,var(--mod-glint) 34%,transparent 37%) left 13px top 6px/31px 12px no-repeat,
-    linear-gradient(235deg,transparent 0 31%,var(--mod-glint) 34%,transparent 37%) right 13px top 6px/31px 12px no-repeat,
-    radial-gradient(circle at 50% 100%,var(--mod-haze),transparent 42%);
-  opacity:.65;
+    linear-gradient(135deg,transparent 32%,var(--mod-glint) 49%,transparent 60%) left 10px top 8px/21px 9px no-repeat,
+    linear-gradient(225deg,transparent 32%,var(--mod-glint) 49%,transparent 60%) right 10px top 8px/21px 9px no-repeat,
+    linear-gradient(180deg,transparent 85%,var(--mod-haze) 100%);
+  opacity:.44;
 }
-.tenno-item-dialog .tenno-mod-card::after {
-  content:"◆";position:absolute;pointer-events:none;z-index:0;
-  left:50%;bottom:40px;transform:translateX(-50%);
-  font:13px/1 Georgia,serif;color:var(--mod-glint);
-  text-shadow:0 0 11px var(--mod-shadow);
-  opacity:.16;
-}
+.tenno-item-dialog .tenno-mod-card::after {content:none}
 .tenno-item-dialog .tenno-mod-card > * {position:relative;z-index:1}
+
+/* High-rank finish catches more light, but frame thickness never changes. */
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="base"] {
+  --mod-rim:color-mix(in srgb,var(--mod-edge) 23%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="ranked"] {
+  --mod-rim:color-mix(in srgb,var(--mod-glint) 49%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="max"] {
+  --mod-rim:color-mix(in srgb,var(--mod-glint) 64%,transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb,var(--mod-glint) 86%,#4c4540),
+    inset 0 0 0 3px #080f13,
+    inset 0 0 0 5px #292f2d,
+    inset 0 0 0 6px var(--mod-rim),
+    inset 0 -19px 23px var(--mod-haze),
+    0 9px 22px #000c,0 2px 3px #0008;
+}
 .tenno-item-dialog .tenno-mod-card .tenno-mod-rank {
+  display:grid;grid-template-columns:30px minmax(0,1fr) 34px;
+  align-items:center;justify-items:center;gap:3px;
   color:var(--mod-glint);
-  text-shadow:0 0 10px var(--mod-shadow);
-  border-bottom:1px solid color-mix(in srgb,var(--mod-edge) 48%,transparent);
-  padding-bottom:5px;
-  margin-bottom:7px;
+  text-shadow:0 1px 2px #000c;
+  border-bottom:1px solid color-mix(in srgb,var(--mod-edge) 33%,transparent);
+  padding-bottom:4px;margin-bottom:7px;
 }
 .tenno-item-dialog .tenno-mod-card .tenno-mod-rank span {
-  color:var(--mod-glint);text-shadow:0 0 8px var(--mod-shadow);
+  color:var(--mod-glint);text-shadow:0 1px 2px #000e;
 }
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-rank-value {
+  font-size:11px;letter-spacing:1.4px;font-weight:800;white-space:nowrap;
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="base"] .tenno-mod-rank-value {
+  opacity:.8;
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="ranked"] .tenno-mod-rank-value,
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="max"] .tenno-mod-rank-value {
+  color:#f7e4bf;letter-spacing:1.6px;
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-rank-stage="max"] .tenno-mod-rank-value {
+  text-shadow:0 1px 1px #000,0 0 8px color-mix(in srgb,var(--mod-glint) 31%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-polarity {
+  display:grid;place-items:center;
+  min-width:22px;height:22px;padding:0 2px;
+  border-bottom:1px solid color-mix(in srgb,var(--mod-edge) 62%,transparent);
+  border-radius:3px;
+  background:linear-gradient(180deg,transparent,rgba(5,13,17,.46));
+  font:700 15px/1 Georgia,'Segoe UI Symbol',serif;
+  color:var(--mod-glint);text-shadow:0 1px 2px #000b;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-drain {
+  display:grid;place-items:center;
+  min-width:28px;height:23px;padding:0 3px;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 58%,#29343a);
+  border-radius:3px;
+  background:linear-gradient(170deg,#263031,#111b20 52%,#20292a);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 25%,transparent),0 1px 2px #0007;
+  font:800 13px/1 'Segoe UI',system-ui,sans-serif;
+  color:var(--mod-glint);letter-spacing:0;text-shadow:0 1px 1px #000;
+}
+
 .tenno-item-dialog .tenno-mod-card .tenno-mod-image {
-  border:1px solid color-mix(in srgb,var(--mod-edge) 75%,#0c1115);
-  background:radial-gradient(circle at 50% 30%,var(--mod-haze),#0d1820 78%);
-  box-shadow:0 0 0 2px rgba(6,14,20,.85),0 0 0 3px color-mix(in srgb,var(--mod-glint) 48%,transparent),0 3px 9px #0009;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 64%,#0d1417);
+  background:#121d23;
+  box-shadow:0 0 0 2px #080f13,0 0 0 3px color-mix(in srgb,var(--mod-edge) 48%,#18232a),
+             inset 0 0 0 1px #0006,0 3px 8px #0007;
 }
 .tenno-item-dialog .tenno-mod-card .tenno-mod-image::after {
   content:"";position:absolute;pointer-events:none;inset:0;
-  background:linear-gradient(to bottom,transparent 67%,rgba(10,15,17,.53) 100%);
+  background:linear-gradient(180deg,transparent 72%,rgba(8,13,16,.36));
 }
 .tenno-item-dialog .tenno-mod-card .tenno-mod-name {
-  color:var(--mod-glint);
-  font-weight:800;
-  text-shadow:0 1px 3px #000,0 0 7px var(--mod-shadow);
-}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-stats {
-  border-top:1px solid color-mix(in srgb,var(--mod-edge) 33%,transparent);
-  padding-top:7px;
-  color:#f4ece0;
-}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-type {
-  border-top:1px solid var(--mod-edge);
-  color:var(--mod-glint);
-  background:linear-gradient(to bottom,var(--mod-haze),transparent 95%);
-  padding-top:7px;
-}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion {color:color-mix(in srgb,var(--mod-edge) 30%,#43515b)}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion .filled {
-  color:var(--mod-glint);
-  text-shadow:0 0 7px var(--mod-shadow);
-}
-@media (prefers-reduced-motion:reduce) {
-  .tenno-item-dialog .tenno-mod-card {transition:none}
-}
-
-/* Stage 3: honest fusion progression and a lighter, quieter footer. */
-.tenno-item-dialog .tenno-mod-card .tenno-mod-name {
-  padding-top:9px;
-  line-height:1.19;
-  text-wrap:balance;
+  color:var(--mod-glint);font-weight:800;
+  text-shadow:0 1px 2px #000d;
+  padding-top:9px;line-height:1.19;text-wrap:balance;
 }
 .tenno-item-dialog .tenno-mod-card .tenno-mod-stats {
   margin-top:7px;
-  border-top-color:color-mix(in srgb,var(--mod-edge) 24%,transparent);
+  border-top:1px solid color-mix(in srgb,var(--mod-edge) 25%,transparent);
   padding-top:6px;
+  color:#f4ece0;
 }
 .tenno-item-dialog .tenno-mod-card .tenno-mod-type {
-  margin-top:5px;
-  padding-top:6px;
-  background:linear-gradient(to bottom,color-mix(in srgb,var(--mod-haze) 42%,transparent),transparent);
-  font-size:9px;
-  letter-spacing:1.7px;
-}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion {
-  margin-top:4px;
-  min-height:11px;
-  line-height:1;
-  gap:4px;
-  font-size:9px;
-}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion span:not(.filled) {
-  opacity:.65;
+  border-top:1px solid color-mix(in srgb,var(--mod-edge) 54%,transparent);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--mod-haze) 40%,transparent),transparent);
+  margin-top:5px;padding-top:6px;
+  color:var(--mod-glint);font-size:9px;letter-spacing:1.7px;
 }
 
-/* Stage 4: WFCD polarity and neutral capacity badges in the top arch. */
-.tenno-item-dialog .tenno-mod-card .tenno-mod-rank {
-  display:grid;
-  grid-template-columns:30px minmax(0,1fr) 34px;
-  align-items:center;
-  justify-items:center;
-  gap:3px;
+/* Meaningful fusion track. Verified limits show unfilled slots at rank 0,
+   while older cache records show ONLY achieved ranks, never an invented cap. */
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion {
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);
+  justify-content:center;align-items:center;
+  gap:4px;width:calc(100% - 18px);max-width:190px;
+  min-height:14px;margin:5px auto 0;padding:3px 0 1px;
+  border-top:1px solid color-mix(in srgb,var(--mod-edge) 25%,transparent);
+  font-size:0;line-height:1;
 }
-.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-rank-value {
-  font-size:11px;
-  letter-spacing:1.5px;
-  font-weight:800;
-  white-space:nowrap;
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion span {
+  display:block;min-width:0;height:8px;
+  background:linear-gradient(180deg,#293238,#141e23);
+  clip-path:polygon(14% 0,86% 0,100% 50%,86% 100%,14% 100%,0 50%);
+  box-shadow:none;opacity:.88;font-size:0;
 }
-.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-polarity {
-  display:grid;
-  place-items:center;
-  min-width:22px;
-  height:23px;
-  padding:0 2px;
-  border:1px solid color-mix(in srgb,var(--mod-edge) 58%,transparent);
-  border-radius:50%;
-  background:radial-gradient(circle,var(--mod-haze),transparent 75%);
-  font:700 15px/1 Georgia,'Segoe UI Symbol',serif;
-  color:var(--mod-glint);
-  text-shadow:0 0 7px var(--mod-shadow);
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion span.filled {
+  background:linear-gradient(180deg,#f1dcae 0%,var(--mod-glint) 47%,var(--mod-edge) 100%);
+  opacity:1;
+  filter:drop-shadow(0 0 2px color-mix(in srgb,var(--mod-glint) 35%,transparent));
 }
-.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-drain {
-  display:grid;
-  place-items:center;
-  min-width:29px;
-  height:24px;
-  padding:0 3px;
-  border:1px solid var(--mod-edge);
-  border-radius:5px;
-  background:linear-gradient(160deg,rgba(12,20,24,.98),color-mix(in srgb,var(--mod-haze) 70%,#132028));
-  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 25%,transparent);
-  font:800 14px/1 'Segoe UI',system-ui,sans-serif;
-  color:var(--mod-glint);
-  letter-spacing:0;
-  text-shadow:0 0 7px var(--mod-shadow);
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion[data-verified="false"] {
+  display:flex;gap:4px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion[data-verified="false"] span {
+  flex:0 0 18px;
+}
+@media (prefers-reduced-motion:reduce) {
+  .tenno-item-dialog .tenno-mod-card {transition:none}
 }

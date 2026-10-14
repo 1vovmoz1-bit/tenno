@@ -71,3 +71,27 @@ test('card reads WFCD fields through the existing inventory bridge',()=>{
   assert.match(app,/modCardDrain=\$derived\(modCapacityDrain\(selected\)\)/);
   assert.match(app,/modCardDrain !== null/);
 });
+
+test('legacy metadata shows achieved ranks without inventing a fusion cap',async()=>{
+  const {modFusionPips,modUnverifiedRankTicks}=await import(url);
+  const withoutLimit={rank:5,fusion_limit:null};
+  assert.deepEqual(modFusionPips(withoutLimit),[]);
+  assert.deepEqual(modUnverifiedRankTicks(withoutLimit),[true,true,true,true,true]);
+  assert.deepEqual(modUnverifiedRankTicks({rank:0,fusion_limit:null}),[]);
+  assert.deepEqual(modUnverifiedRankTicks({rank:5,fusion_limit:5}),[]);
+  assert.deepEqual(modUnverifiedRankTicks({rank:16,fusion_limit:null}),[]);
+  assert.deepEqual(modUnverifiedRankTicks({rank:5,fusion_limit:'5'}),[true,true,true,true,true]);
+});
+
+test('mod card rank styling never changes its fixed geometry or other pages',()=>{
+  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
+  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
+  assert.match(app,/data-mod-rank-stage=\{modCardRankStage\}/);
+  assert.match(app,/\{#if modCardFusion\.length\}/);
+  assert.match(app,/\{:else if modCardRankFallback\.length\}/);
+  assert.match(app,/data-verified="false"/);
+  assert.match(css,/\.tenno-item-dialog \.tenno-mod-card\[data-mod-rank-stage="max"\]/);
+  assert.match(css,/\.tenno-item-dialog \.tenno-mod-card \.tenno-mod-fusion\[data-verified="false"\]/);
+  assert.match(css,/\.tenno-item-dialog \.tenno-mod-card::after \{content:none\}/);
+  assert.doesNotMatch(css,/height:418px|height:390px|width:232px/);
+});

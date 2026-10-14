@@ -4,7 +4,7 @@
   import ItemDatabase from './ItemDatabase.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
-  import {modCardTheme, sanitizeModCardLines, modFusionPips, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
+  import {modCardTheme, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
 
@@ -111,6 +111,10 @@
   let modCardDisplayLines=$derived(sanitizeModCardLines(modCardLines));
   let modCardVersion=$derived(`${selected?.key||''}:${modCardDisplayLines.join('\n')}`);
   let modCardFusion=$derived(modFusionPips(selected));
+  let modCardRankFallback=$derived(modUnverifiedRankTicks(selected));
+  // A missing WFCD fusion limit must never be treated as an invented max rank.
+  let modCardRankStage=$derived(modCardFusion.length && modCardFusion.every(Boolean)
+    ? 'max' : Number.isInteger(selected?.rank) && selected.rank>0 ? 'ranked' : 'base');
   let modCardPolarity=$derived(modPolarity(selected));
   let modCardDrain=$derived(modCapacityDrain(selected));
   const wikiLink=x=>'https://wiki.warframe.com/w/Special:Search?search='+encodeURIComponent(x?.wiki_query||x?.name||'');
@@ -549,7 +553,7 @@
           <div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>
         </div>
       {:else if isMod(selected)}
-        <div class="tenno-mod-card" data-mod-theme={modCardTheme(selected)}>
+        <div class="tenno-mod-card" data-mod-theme={modCardTheme(selected)} data-mod-rank-stage={modCardRankStage}>
           <div class="tenno-mod-rank">
             {#if modCardPolarity}
               <span class="tenno-mod-polarity" role="img" title={`Полярность: ${modCardPolarity.name}`} aria-label={`Полярность: ${modCardPolarity.name}`}>{modCardPolarity.glyph}</span>
@@ -570,8 +574,12 @@
           </div>
           <div class="tenno-mod-type">МОДИФИКАЦИЯ</div>
           {#if modCardFusion.length}
-            <div class="tenno-mod-fusion" aria-label={`Ранг модификации ${selected.rank} из ${selected.fusion_limit}`}>
+            <div class="tenno-mod-fusion" data-verified="true" aria-label={`Ранг модификации ${selected.rank} из ${selected.fusion_limit}`}>
               {#each modCardFusion as filled,i (i)}<span class:filled aria-hidden="true">◆</span>{/each}
+            </div>
+          {:else if modCardRankFallback.length}
+            <div class="tenno-mod-fusion" data-verified="false" aria-label={`Ранг модификации ${selected.rank}, предел прокачки неизвестен`}>
+              {#each modCardRankFallback as filled,i (i)}<span class:filled aria-hidden="true">◆</span>{/each}
             </div>
           {/if}
         </div>
