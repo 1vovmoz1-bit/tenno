@@ -808,7 +808,19 @@
               <div class="ux-context-title ux-inventory-product-card">
                 <div class="ux-context-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt={itemName(selected)} onerror={e=>e.currentTarget.style.display='none'}/>{:else}◈{/if}</div>
                 <div class="ux-inventory-product-info">
-                  <p class="ux-inventory-product-description" title={itemDescription(selected)}>{itemDescription(selected)}</p>
+                  {#if isMod(selected)}
+                    <div class="ux-inventory-mod-meta">
+                      <span>МОД</span>
+                      {#if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
+                    </div>
+                    {#if (Array.isArray(selected.stats) && selected.stats.length>0) || String(selected.description||'').trim()}
+                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardLines.join(' • ')}>{modCardLines.join(' • ')}</p>
+                    {:else}
+                      <p class="ux-inventory-product-description ux-inventory-mod-empty">Двойной щелчок — описание эффекта</p>
+                    {/if}
+                  {:else}
+                    <p class="ux-inventory-product-description" title={itemDescription(selected)}>{itemDescription(selected)}</p>
+                  {/if}
                   <small class="ux-inventory-product-stock">В наличии: <b>{selected.quantity}</b> шт.</small>
                 </div>
               </div>
