@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
-const {imageUrl,cachedImage}=require('./image-cache.cjs');
+const {imageUrl,imageCachePath,cachedImage,pruneImageCache,MAX_DATABASE_CACHE_BYTES,MAX_MAIN_CACHE_BYTES}=require('./image-cache.cjs');
 
 test('only public WFCD and WFM image key paths accepted',()=>{
   assert.equal(imageUrl('Mods/galvanized_reflex.png'),'https://cdn.warframestat.us/img/Mods/galvanized_reflex.png');
@@ -38,3 +38,58 @@ test('HTML and oversized remote images are not cached',async()=>{
     assert.deepEqual(await fs.readdir(root),[]);
   }finally{await fs.rm(root,{force:true,recursive:true});}
 });
+
+const smallPng=async()=>new Response(Uint8Array.from([137,80,78,71,1,2,3]),{status:200,headers:{'content-type':'image/png'}});
+const inTemp=async action=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'tenno-img-limit-'));
+  try{await action(root);}finally{await fs.rm(root,{force:true,recursive:true});}
+};
+
+test('independent image-cache limits match the configured disk budget',()=>{
+  assert.equal(MAX_DATABASE_CACHE_BYTES,50*1024*1024);
+  assert.equal(MAX_MAIN_CACHE_BYTES,300*1024*1024);
+});
+
+test('prunes legacy cached images by last use without deleting unrelated files',()=>inTemp(async root=>{
+  await fs.writeFile(path.join(root,'other.txt'),'keep');
+  for(let i=0;i<3;i++){
+    const filename=imageCachePath(root,`item${i}.png`);
+    await fs.writeFile(filename,Buffer.alloc(7));
+    const age=new Date(Date.now()-(3-i)*3600_000);
+    await fs.utimes(filename,age,age);
+  }
+  const result=await pruneImageCache(root,14);
+  assert.equal(result.bytes,14);
+  assert.equal(result.files,2);
+  await assert.rejects(fs.stat(imageCachePath(root,'item0.png')),{code:'ENOENT'});
+  assert.equal(await fs.readFile(path.join(root,'other.txt'),'utf8'),'keep');
+}));
+
+test('reading an image keeps it newer than an unused image during eviction',()=>inTemp(async root=>{
+  await cachedImage(root,'a.png',{fetcher:smallPng,maxBytes:14});
+  await new Promise(resolve=>setTimeout(resolve,15));
+  await cachedImage(root,'b.png',{fetcher:smallPng,maxBytes:14});
+  await new Promise(resolve=>setTimeout(resolve,15));
+  await cachedImage(root,'a.png',{fetcher:()=>{throw Error('offline');},maxBytes:14});
+  await new Promise(resolve=>setTimeout(resolve,15));
+  await cachedImage(root,'c.png',{fetcher:smallPng,maxBytes:14});
+  assert.equal((await pruneImageCache(root,14)).bytes,14);
+  assert.equal((await cachedImage(root,'a.png',{fetcher:()=>{throw Error('offline');},maxBytes:14})).cached,true);
+  await assert.rejects(fs.stat(imageCachePath(root,'b.png')),{code:'ENOENT'});
+}));
+
+test('parallel downloads respect the per-directory cache limit',()=>inTemp(async root=>{
+  await Promise.all(Array.from({length:24},(_,i)=>cachedImage(root,`pic${i}.png`,{fetcher:smallPng,maxBytes:28})));
+  const result=await pruneImageCache(root,28);
+  assert.ok(result.bytes<=28);
+  assert.ok(result.files<=4);
+}));
+
+test('reference cache eviction never deletes a main-cache file',()=>inTemp(async base=>{
+  const main=path.join(base,'item-images'),database=path.join(base,'database-images');
+  await cachedImage(main,'same.png',{fetcher:smallPng,maxBytes:7});
+  await cachedImage(database,'same.png',{fetcher:smallPng,maxBytes:7});
+  await cachedImage(database,'second.png',{fetcher:smallPng,maxBytes:7});
+  assert.equal((await cachedImage(main,'same.png',{fetcher:()=>{throw Error('offline');}})).cached,true);
+  assert.equal((await pruneImageCache(database,7)).bytes,7);
+}));
