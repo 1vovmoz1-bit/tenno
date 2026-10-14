@@ -59,10 +59,11 @@
 .shell > .sidebar nav button:nth-child(1) .nav-icon{background-image:url('../public/wukong/navigation/overview.png')}
 .shell > .sidebar nav button:nth-child(2) .nav-icon{background-image:url('../public/wukong/navigation/inventory.png')}
 .shell > .sidebar nav button:nth-child(3) .nav-icon{background-image:url('../public/wukong/navigation/orders.png')}
-.shell > .sidebar nav button:nth-child(4) .nav-icon{background-image:url('../public/wukong/navigation/inquiries.png')}
-.shell > .sidebar nav button:nth-child(5) .nav-icon{background-image:url('../public/wukong/navigation/analytics.png')}
-.shell > .sidebar nav button:nth-child(6) .nav-icon{background-image:url('../public/wukong/navigation/relics.png')}
-.shell > .sidebar nav button:nth-child(7) .nav-icon{background-image:url('../public/wukong/navigation/settings.png')}
+.shell > .sidebar nav button:nth-child(4) .nav-icon{background-image:url('../public/wukong/navigation/orders.png')}
+.shell > .sidebar nav button:nth-child(5) .nav-icon{background-image:url('../public/wukong/navigation/inquiries.png')}
+.shell > .sidebar nav button:nth-child(6) .nav-icon{background-image:url('../public/wukong/navigation/analytics.png')}
+.shell > .sidebar nav button:nth-child(7) .nav-icon{background-image:url('../public/wukong/navigation/relics.png')}
+.shell > .sidebar nav button:nth-child(8) .nav-icon{background-image:url('../public/wukong/navigation/settings.png')}
 .shell > .sidebar nav button:hover:not(.active){
   background:linear-gradient(95deg,rgba(206,147,76,.13),rgba(35,50,56,.30) 67%,transparent);
   color:#ffe2b1;border-left-color:rgba(222,164,82,.60);
