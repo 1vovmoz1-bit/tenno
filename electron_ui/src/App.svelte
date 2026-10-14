@@ -909,7 +909,7 @@
           </div>
         {/if}
                 {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
-                {#if state.cached_inventory && !['mods','requiem'].includes(selected.category) && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
+                {#if state.cached_inventory && !['mods','requiem'].includes(selected.category) && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для этого предмета подтверди наличие в карточке и проверь количество в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
                 <div class="ux-inventory-sale-actions">
                   <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
