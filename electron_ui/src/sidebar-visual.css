@@ -17,7 +17,7 @@
   width:58px;height:58px;
   font-size:0;line-height:0;color:transparent;
   background:url('../public/wukong/navigation/brand.png') center/contain no-repeat;
-  filter:brightness(1.08) drop-shadow(0 0 4px rgba(231,161,72,.12));
+  filter:none;
 }
 .shell > .sidebar .brand strong {
   display:block;
@@ -28,7 +28,7 @@
   background:linear-gradient(180deg,#fff8e9 3%,#ffdfaa 46%,#d5a36c 100%);
   -webkit-background-clip:text;background-clip:text;
   -webkit-text-fill-color:transparent;
-  filter:drop-shadow(0 1px 4px rgba(222,157,73,.17));
+  filter:none;
 }
 .shell > .sidebar .brand::after {
   content:"";position:absolute;pointer-events:none;
@@ -135,40 +135,22 @@
   position:relative;
   margin-top:11px;
 }
-/* Persistent etched line: only the soft reflection moves back and forth. */
-.shell > .sidebar .brand strong::before,
-.shell > .sidebar .brand strong::after {
+/* Keep the signature divider etched and static, without a blurred sweep. */
+.shell > .sidebar .brand strong::before {
   content:"";
   position:absolute;
+  top:-8px;
   left:0;
   width:min(130px,100%);
-  pointer-events:none;
-}
-.shell > .sidebar .brand strong::before {
-  top:-8px;
   height:1px;
+  pointer-events:none;
   opacity:.8;
   background:linear-gradient(90deg,transparent,#b79762 14%,#e3c18a 50%,#b79762 86%,transparent);
-}
-.shell > .sidebar .brand strong::after {
-  top:-13px;
-  height:11px;
-  opacity:.8;
-  background:radial-gradient(ellipse,rgba(255,236,197,.51) 0%,rgba(245,212,156,.21) 35%,rgba(224,174,102,.05) 65%,transparent 82%) left center / 39px 11px no-repeat;
-  filter:blur(2.6px);
-  animation:tenno-creator-glide 5.6s ease-in-out infinite alternate;
-}
-@keyframes tenno-creator-glide {
-  from { background-position:0% center; }
-  to { background-position:100% center; }
 }
 @media(max-width:1220px) {
   .shell > .sidebar .brand > div { padding-top:21px; }
   .shell > .sidebar .brand > div::after { font-size:13px;left:13px; }
   .shell > .sidebar .brand strong { margin-top:9px; }
-}
-@media(prefers-reduced-motion:reduce) {
-  .shell > .sidebar .brand strong::after { animation:none;background-position:center; }
 }
 
 /* Catalog book icon only; all other existing sidebar art is preserved. */
