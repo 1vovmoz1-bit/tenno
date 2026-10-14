@@ -11,6 +11,11 @@ export function installWorkspaceWheel(workspace) {
   let count = 0;
   let captured = 0;
   let last = 'Ожидание прокрутки';
+  let nativeCount = 0;
+  const unsubscribeNative = view?.tenno?.onNativeWheel?.(value => {
+    nativeCount = Number(value?.count) || 0;
+    render();
+  });
   const getTarget = event => {
     const target = event.target;
     return target?.nodeType === 1 ? target : target?.parentElement;
@@ -18,7 +23,8 @@ export function installWorkspaceWheel(workspace) {
   function render() {
     if (!panel) return;
     panel.textContent = 'КОЛЁСИКО · диагностика (Ctrl+Shift+D)\n' +
-      'Событий: ' + count + ' / внутри страницы: ' + captured + '\n' +
+      'DOM: ' + count + ' / внутри страницы: ' + captured +
+      ' / Electron: ' + nativeCount + '\n' +
       'workspace scrollTop: ' + Math.round(workspace.scrollTop) + ' / ' +
       Math.round(Math.max(0, workspace.scrollHeight - workspace.clientHeight)) + '\n' + last;
   }
@@ -70,5 +76,6 @@ export function installWorkspaceWheel(workspace) {
     receiver.removeEventListener('wheel', onWheel, true);
     doc.removeEventListener('keydown', onKey, true);
     panel?.remove();
+    unsubscribeNative?.();
   }};
 }

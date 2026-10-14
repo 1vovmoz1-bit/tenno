@@ -20,4 +20,5 @@ contextBridge.exposeInMainWorld('tenno',Object.freeze({
   onHealth:callback=>listen('health',callback),
   onBackend:callback=>listen('backend',callback),
   onNotice:callback=>listen('notice',callback),
+  onNativeWheel:callback=>listen('tenno-native-wheel',callback),
 }));
