@@ -11,9 +11,10 @@ import time
 from urllib.request import Request, urlopen
 
 from item_metadata import ROOT_URL, _normalized_ref
+from resource_guide import guide_for
 
 CATEGORIES = ('Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
-              'Arch-Melee', 'Archwing', 'SentinelWeapons')
+              'Arch-Melee', 'Archwing', 'SentinelWeapons', 'Fish', 'Resources')
 CACHE_DIR = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'encyclopedia'
 TTL = 7 * 86400
 MAX_SOURCE = 18_000_000
@@ -54,30 +55,44 @@ def compact(category, items):
     result = []
     seen = set()
     for item in items:
-        if not isinstance(item, dict) or item.get('masterable') is False:
+        if not isinstance(item, dict):
             continue
         ref, name = item.get('uniqueName'), _str(item.get('name'))
         if not isinstance(ref, str) or not ref.startswith('/Lotus/') or not name:
             continue
-        key = _normalized_ref(ref)
+        guide = guide_for(category, name) if category in ('Fish', 'Resources') else None
+        if category in ('Fish', 'Resources') and guide is None:
+            # Fish.json also contains size variants, boots and seasonal clutter;
+            # Resources.json contains hundreds of unrelated crafting materials.
+            continue
+        if guide is None and item.get('masterable') is False:
+            continue
+        key = name.casefold() if guide else _normalized_ref(ref)
         if key in seen:
             continue
         seen.add(key)
+        description = _str(item.get('description'), 420)
+        if guide:
+            # The WFCD mineral description may repeat an unstructured location.
+            description = description.split('\n\nLocation:')[0].strip()
         info = {
-            'ref': ref, 'name': name, 'category': category,
+            'ref': ref, 'name': name,
+            'category': guide['guide_category'] if guide else category,
             'image': _str(item.get('imageName'), 220),
             'prime': item.get('isPrime') is True or bool(re.search(r'\bPrime\b', name)),
-            'description': _str(item.get('description'), 420),
-            'acquisition': _acquisition(item),
+            'description': description,
+            'acquisition': (guide['zone'] + ' · ' + guide['habitat']) if guide else _acquisition(item),
             'wiki': 'https://wiki.warframe.com/w/Special:Search?search=' + quote(name, safe=''),
-            'masteryReq': item.get('masteryReq') if type(item.get('masteryReq')) is int else None,
-            'maxLevel': (item.get('maxLevel') if type(item.get('maxLevel')) is int and
-                         30 <= item['maxLevel'] <= 40 else 30),
-            'criticalChance': item.get('criticalChance') if type(item.get('criticalChance')) in (int, float) else None,
-            'criticalMultiplier': item.get('criticalMultiplier') if type(item.get('criticalMultiplier')) in (int, float) else None,
-            'statusChance': item.get('procChance') if type(item.get('procChance')) in (int, float) else None,
+            'masteryReq': item.get('masteryReq') if not guide and type(item.get('masteryReq')) is int else None,
+            'maxLevel': ((item.get('maxLevel') if type(item.get('maxLevel')) is int and
+                          30 <= item['maxLevel'] <= 40 else 30) if not guide else None),
+            'criticalChance': item.get('criticalChance') if not guide and type(item.get('criticalChance')) in (int, float) else None,
+            'criticalMultiplier': item.get('criticalMultiplier') if not guide and type(item.get('criticalMultiplier')) in (int, float) else None,
+            'statusChance': item.get('procChance') if not guide and type(item.get('procChance')) in (int, float) else None,
             'tradable': item.get('tradable') is True,
         }
+        if guide:
+            info.update(guide)
         result.append(info)
     return result
 
@@ -163,6 +178,10 @@ def with_progress(rows, snapshot):
     owned = snapshot.owned_equipment if snapshot else set()
     result=[]
     for row in rows:
+        if row['category'] in ('Fish', 'Ores', 'Gems'):
+            # Personal XPInfo and owned_equipment contain gear, not resource stock.
+            result.append({**row, 'owned': None, 'mastered': None, 'xp': None})
+            continue
         key=_normalized_ref(row['ref'])
         value=xp.get(key)
         rank=row.get('maxLevel') if type(row.get('maxLevel')) is int else 30

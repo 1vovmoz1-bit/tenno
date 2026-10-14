@@ -13,15 +13,16 @@
   let selected=$state(null);
   const types=[['all','Все'],['Warframes','Варфреймы'],['Primary','Основное'],
     ['Secondary','Вторичное'],['Melee','Ближний бой'],['Arch-Gun','Арч-пушки'],
-    ['Arch-Melee','Арч-ближнее'],['Archwing','Арчвинги'],['SentinelWeapons','Оружие стражей']];
+    ['Arch-Melee','Арч-ближнее'],['Archwing','Арчвинги'],['SentinelWeapons','Оружие стражей'],
+    ['Fish','Рыба'],['Ores','Руда'],['Gems','Самоцветы']];
   const safeImage=key=>typeof key==='string' && /^[a-zA-Z0-9_/.-]{1,220}$/.test(key) &&
     !key.includes('..') && /\.(png|jpe?g|webp)$/i.test(key)
-      ? 'tenno-image://asset/item?key='+encodeURIComponent(key) : '';
+      ? 'tenno-image://asset/item?scope=database&key='+encodeURIComponent(key) : '';
   let filtered=$derived(items.filter(x=>(type==='all'||x.category===type) &&
     (progressFilter==='all'||(progressFilter==='mastered'&&x.mastered===true)||
       (progressFilter==='missing'&&progressKnown&&x.mastered===false)||
       (progressFilter==='owned'&&x.owned===true)) &&
-    (!keyword||x.name.toLocaleLowerCase().includes(keyword.trim().toLocaleLowerCase()))));
+    (!keyword||[x.name,x.search_alias,x.zone,x.habitat].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.trim().toLocaleLowerCase())))));
   let cards=$derived(filtered.slice(0,visible));
   let masteredCount=$derived(items.filter(x=>x.mastered===true).length);
   let ownedCount=$derived(items.filter(x=>x.owned===true).length);
@@ -45,18 +46,18 @@
 </script>
 <div class="db-page">
   <header class="db-heading">
-    <div><span class="db-eyebrow">АРХИВ ТЕННО · СПРАВОЧНИК</span><h2>Варфреймы и оружие</h2><p>Все варфреймы и оружие Warframe, независимо от твоего инвентаря</p></div>
+    <div><span class="db-eyebrow">АРХИВ ТЕННО · СПРАВОЧНИК</span><h2>Предметы Warframe</h2><p>Варфреймы, оружие, рыба, руда и самоцветы · способы получения</p></div>
     <button class="db-refresh" onclick={()=>load(true)} disabled={loading}>{loading?'Загружаю…':'⟳ Обновить справочник'}</button>
   </header>
   <div class="db-summary">
     <div><span>ПРЕДМЕТОВ</span><strong>{items.length||'—'}</strong></div>
-    <div><span>В НАЛИЧИИ</span><strong>{ownedCount}</strong></div>
-    <div><span>ПОЛУЧЕНО МАСТЕРСТВО</span><strong>{progressKnown?masteredCount:'—'}</strong></div>
-    <div class="db-summary-note">{#if progressKnown}◆ Мастерство проверено по XPInfo. Отметки обновляются после синхронизации инвентаря.{:else}◇ Мастерство неизвестно. Для значков нужна новая синхронизация с XPInfo.{/if}</div>
+    <div><span>СНАРЯЖЕНИЕ</span><strong>{ownedCount}</strong></div>
+    <div><span>С МАСТЕРСТВОМ</span><strong>{progressKnown?masteredCount:'—'}</strong></div>
+    <div class="db-summary-note">{#if progressKnown}◆ Мастерство снаряжения проверено по XPInfo. Рыба и минералы не требуют мастерства.{:else}◇ Мастерство неизвестно. Для значков нужна новая синхронизация с XPInfo.{/if}</div>
   </div>
   <div class="db-toolbar">
-    <input class="db-search" placeholder="Название варфрейма или оружия…" aria-label="Поиск предметов" bind:value={keyword} oninput={()=>visible=72}/>
-    <select bind:value={type} onchange={()=>visible=72} aria-label="Категория">{#each types as entry}<option value={entry[0]}>{entry[1]}</option>{/each}</select>
+    <input class="db-search" placeholder="Рыба, руда, оружие, локация…" aria-label="Поиск предметов" bind:value={keyword} oninput={()=>visible=72}/>
+    <select bind:value={type} onchange={()=>{visible=72;progressFilter='all';}} aria-label="Категория">{#each types as entry}<option value={entry[0]}>{entry[1]}</option>{/each}</select>
     <select bind:value={progressFilter} onchange={()=>visible=72} aria-label="Мастерство и наличие">
       <option value="all">Все предметы</option><option value="owned">В наличии</option>
       <option value="mastered" disabled={!progressKnown}>С мастерством</option>
@@ -73,7 +74,7 @@
         <button class="db-tile" class:db-active={selected?.ref===row.ref} onclick={()=>selected=row}>
           <span class="db-art">{#if safeImage(row.image)}<img src={safeImage(row.image)} alt="" loading="lazy"/>{:else}<span>◇</span>{/if}</span>
           <span class="db-tile-body"><strong>{row.name}</strong><small>{types.find(x=>x[0]===row.category)?.[1]||row.category}{row.prime?' · PRIME':''}</small>
-            <span class="db-badges">{#if row.mastered===true}<span class="db-mastered" title="Мастерство подтверждено опытом XPInfo">✦ Мастерство</span>{:else if !progressKnown}<span class="db-unknown" title="Нет истории XPInfo">◇ Неизвестно</span>{/if}{#if row.owned===true}<span class="db-owned">✓ В наличии</span>{/if}</span>
+            <span class="db-badges">{#if row.mastered===true}<span class="db-mastered" title="Мастерство подтверждено опытом XPInfo">✦ Мастерство</span>{:else if !progressKnown && !row.guide_source}<span class="db-unknown" title="Нет истории XPInfo">◇ Неизвестно</span>{/if}{#if row.owned===true}<span class="db-owned">✓ В наличии</span>{/if}</span>
           </span>
         </button>
       {:else}
@@ -83,10 +84,21 @@
     <aside class="db-details">
       {#if selected}
         <div class="db-detail-top"><span class="db-detail-icon">{#if safeImage(selected.image)}<img src={safeImage(selected.image)} alt=""/>{:else}◇{/if}</span><span><small>АРХИВ ПРЕДМЕТОВ</small><h2>{selected.name}</h2><p>{types.find(x=>x[0]===selected.category)?.[1]||selected.category}</p></span></div>
-        <div class="db-detail-progress"><span>{selected.mastered===true?'✦ Мастерство подтверждено':progressKnown?'○ Ещё не получено мастерство':'◇ Мастерство неизвестно'}</span><span>{selected.owned===true?'✓ В наличии':selected.owned===false?'Нет в текущем инвентаре':'Наличие неизвестно'}</span></div>
+        {#if !selected.guide_source}<div class="db-detail-progress"><span>{selected.mastered===true?'✦ Мастерство подтверждено':progressKnown?'○ Ещё не получено мастерство':'◇ Мастерство неизвестно'}</span><span>{selected.owned===true?'✓ В наличии':selected.owned===false?'Нет в текущем инвентаре':'Наличие неизвестно'}</span></div>{/if}
         {#if selected.masteryReq!==null}<div class="db-section"><small>ТРЕБОВАНИЕ МАСТЕРСТВА</small><strong>Ранг {selected.masteryReq}</strong></div>{/if}
         {#if selected.description}<div class="db-section"><small>ОПИСАНИЕ</small><p>{selected.description}</p></div>{/if}
-        <div class="db-section"><small>ГДЕ ПОЛУЧИТЬ</small><p>{selected.acquisition}</p><span class="db-hint">Подробные условия выпадения проверяй на Wiki.</span></div>
+        {#if selected.guide_source}
+          <div class="db-section">
+            <small>ГДЕ И КАК ДОБЫТЬ</small><strong>{selected.zone}</strong>
+            <p>{selected.category==='Fish'?'Место ловли':'Месторождение'}: {selected.habitat}</p>
+            <p>{selected.category==='Fish'?'Фаза / погода':'Время'}: {selected.phase}</p>
+            {#if selected.category==='Fish'}<p>Приманка: {selected.bait}</p>{/if}
+            <p>Инструмент: {selected.equipment}</p>
+            {#if selected.rarity}<p>Редкость: {selected.rarity}</p>{/if}
+          </div>
+        {:else}
+          <div class="db-section"><small>ГДЕ ПОЛУЧИТЬ</small><p>{selected.acquisition}</p><span class="db-hint">Подробные условия выпадения проверяй на Wiki.</span></div>
+        {/if}
         {#if selected.criticalChance!==null || selected.criticalMultiplier!==null || selected.statusChance!==null}
           <div class="db-section db-weapon-stats"><small>ХАРАКТЕРИСТИКИ</small>
             {#if selected.criticalChance!==null}<span>Крит. шанс <strong>{(selected.criticalChance*100).toFixed(1)}%</strong></span>{/if}
@@ -94,7 +106,7 @@
             {#if selected.statusChance!==null}<span>Шанс статуса <strong>{(selected.statusChance*100).toFixed(1)}%</strong></span>{/if}
           </div>
         {/if}
-        <div class="db-links"><a href={selected.wiki} target="_blank" rel="noreferrer">WIKI ↗</a>{#if selected.market}<a href={selected.market} target="_blank" rel="noreferrer">WFM ↗</a>{:else}<span title="Для этого предмета нет подтверждённой карточки торговли на WFM">WFM недоступен</span>{/if}</div>
+        <div class="db-links"><a href={selected.wiki} target="_blank" rel="noreferrer">WIKI ↗</a>{#if selected.guide_source}<a href={selected.guide_source} target="_blank" rel="noreferrer">СПОСОБ ДОБЫЧИ ↗</a>{/if}{#if selected.market}<a href={selected.market} target="_blank" rel="noreferrer">WFM ↗</a>{:else}<span title="Для этого предмета нет подтверждённой карточки торговли на WFM">WFM недоступен</span>{/if}</div>
       {:else}<div class="db-empty"><span>◇</span><strong>Выбери предмет</strong><p>Описание, получение и ссылки появятся здесь.</p></div>{/if}
     </aside>
   </div>
