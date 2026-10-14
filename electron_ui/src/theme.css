@@ -856,22 +856,16 @@
   .wukong-overview .cycles-preview .cycle-state-icon{font-size:11px;width:11px;min-width:11px}
 }
 
-/* Compact Cambion heading without changing other cycle cards. */
+/* Use the same image size, spacing and type settings for every planet. */
 @container (max-width:520px){
-  .wukong-overview .cycles-preview .cycle-card.cycle-cambion{
-    gap:4px;padding-left:5px;padding-right:5px;
-  }
-  .wukong-overview .cycles-preview .cycle-card.cycle-cambion .cycle-icon{
-    width:40px;height:40px;
-  }
-  .wukong-overview .cycles-preview .cycle-card.cycle-cambion .cycle-head{
-    column-gap:2px;
-  }
-  .wukong-overview .cycles-preview .cycle-card.cycle-cambion .cycle-head strong{
+  .wukong-overview .cycles-preview .cycle-head{column-gap:2px}
+  .wukong-overview .cycles-preview .cycle-head strong{
     font-size:11.5px;line-height:1.18;letter-spacing:-.2px;
     overflow-wrap:normal;word-break:normal;hyphens:none;
   }
-  .wukong-overview .cycles-preview .cycle-card.cycle-cambion .cycle-state{
-    padding-left:4px;padding-right:4px;gap:2px;
-  }
+  .wukong-overview .cycles-preview .cycle-state{padding-inline:4px;gap:2px}
+}
+/* At very narrow widths, keep full planet names rather than breaking words. */
+@container (max-width:330px){
+  .wukong-overview .cycles-preview .cycle-list{grid-template-columns:1fr}
 }
