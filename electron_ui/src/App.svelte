@@ -717,7 +717,7 @@
                     {/if}
                   </div>
                   <div class="cycle-timer" aria-label={`До смены цикла ${cycle.name}: ${cycle.available?cycleRemaining(cycle.expiry):'нет данных'}`}>{cycle.available?cycleRemaining(cycle.expiry):'—'}</div>
-                  <div class="cycle-caption">{cycle.available?'До смены':'Нет свежих данных'}</div>
+                  {#if !cycle.available}<div class="cycle-caption">Нет свежих данных</div>{/if}
                 </div>
               </div>
             {/each}
