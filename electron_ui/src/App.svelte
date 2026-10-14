@@ -53,7 +53,8 @@
     (Number(platinum)!==Number(selectedOrder.platinum) || Number(quantity)!==Number(selectedOrder.quantity))
   );
   // Page-local presentation state. No new WFM API commands are introduced.
-  let inventorySort=$state('name'), inventoryVisibleLimit=$state(100), itemCardOpen=$state(false);
+  const INVENTORY_PAGE_SIZE=100;
+  let inventorySort=$state('name'), inventoryPage=$state(0), inventoryGridElement, itemCardOpen=$state(false);
   let relicContents=$state(null), relicContentsError=$state(''), relicContentsLoading=$state(false);
   let orderMode=$state('table'), orderDetailMode=$state('sell'), orderSort=$state('name');
   let orderMarket=$state(null),orderMarketLoading=$state(false),orderMarketError=$state('');
@@ -82,6 +83,8 @@
     if(typeof key!=='string'||!key||key.includes('..')||key.includes(':')||key.includes('\\'))return '';
     return 'tenno-image://asset/item?key='+encodeURIComponent(key);
   };
+  // Only the inventory bypasses persistent artwork caches; other pages retain theirs.
+  const inventoryPicture=key=>{const image=picture(key);return image?image+'&transient=1':'';};
   const readable=x=>x?.display_name||x?.name||x?.slug||'Предмет';
   const archonColors={azure:'лазурный',crimson:'багровый',amber:'янтарный',violet:'фиолетовый',topaz:'топазовый',emerald:'изумрудный'};
   const itemName=x=>{
@@ -110,15 +113,22 @@
   const wikiLink=x=>'https://wiki.warframe.com/w/Special:Search?search='+encodeURIComponent(x?.wiki_query||x?.name||'');
   let inventoryCandidates=$derived(inventory.filter(x=>(category==='all'||x.category===category) &&
     (!keyword||[x.name,x.slug,x.game_ref].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))));
+  let inventoryTotalPages=$derived(Math.max(1,Math.ceil(inventoryCandidates.length/INVENTORY_PAGE_SIZE)));
+  let inventoryCurrentPage=$derived(Math.min(inventoryPage,inventoryTotalPages-1));
   let inventoryRows=$derived.by(()=>{
     const rows=[...inventoryCandidates];
     rows.sort((a,b)=>inventorySort==='quantity'?Number(b.quantity||0)-Number(a.quantity||0):
       inventorySort==='sell'?Number(b.sell??-1)-Number(a.sell??-1):
       inventorySort==='buy'?Number(b.buy??-1)-Number(a.buy??-1):
       readable(a).localeCompare(readable(b),'ru'));
-    return rows.slice(0,inventoryVisibleLimit);
+    const start=inventoryCurrentPage*INVENTORY_PAGE_SIZE;
+    return rows.slice(start,start+INVENTORY_PAGE_SIZE);
   });
   let inventoryMatchingCount=$derived(inventoryCandidates.length);
+  function inventoryNavigate(direction){
+    inventoryPage=Math.max(0,Math.min(inventoryTotalPages-1,inventoryCurrentPage+direction));
+    if(inventoryGridElement)inventoryGridElement.scrollTop=0;
+  }
   let recentConfirmedTrades=$derived(history.filter(e=>{
     if(e?.event!=='game_trade')return false;
     if(period==='all')return true;
@@ -503,7 +513,7 @@
       {#if selected.category==='relics'}
         <div class="tenno-relic-dialog-body">
           <div class="tenno-relic-dialog-top">
-            <span class="tenno-relic-dialog-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt=""/>{/if}</span>
+            <span class="tenno-relic-dialog-art">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt=""/>{/if}</span>
             <div><span class="tenno-relic-kicker">СОДЕРЖИМОЕ РЕЛИКВИИ</span><h2>{readable(selected)}</h2>
               <p>{relicContents?.state_ru||'Награды зависят от степени улучшения'}</p></div>
           </div>
@@ -538,7 +548,7 @@
       {:else if isMod(selected)}
         <div class="tenno-mod-card" data-mod-theme={modCardTheme(selected)}>
           <div class="tenno-mod-rank"><span>✦</span> {selected.rank!=null?`РАНГ ${selected.rank}`:'МОД'} <span>✦</span></div>
-          <div class="tenno-mod-image">{#if picture(selected.image)}<img src={picture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}</div>
+          <div class="tenno-mod-image">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}</div>
           <div class="tenno-mod-name">{readable(selected)}</div>
           <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} title={modCardDisplayLines.join('\n')} aria-label="Описание мода">
             {#each modCardDisplayLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
@@ -547,7 +557,7 @@
           <div class="tenno-mod-fusion" aria-label="Уровень модификации">{#each Array.from({length:Math.min(10,Math.max(3,Number(selected.rank||0)+1))},(_,i)=>i) as pip}<span class:filled={pip<=Number(selected.rank||0)}>◆</span>{/each}</div>
         </div>
       {:else}
-        <div class="tenno-item-large-art">{#if inventoryImageSource(selected,picture)}<img src={inventoryImageSource(selected,picture)} alt={readable(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,picture)}/>{:else}<span>◇</span>{/if}<h3>{readable(selected)}</h3></div>
+        <div class="tenno-item-large-art">{#if inventoryImageSource(selected,inventoryPicture)}<img src={inventoryImageSource(selected,inventoryPicture)} alt={readable(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>{:else}<span>◇</span>{/if}<h3>{readable(selected)}</h3></div>
       {/if}
       {#if selected.category!=='relics'}
       <div class="tenno-item-dialog-data">
@@ -735,7 +745,7 @@
     {:else if page==='Инвентарь'}
       <div class="ux-page" aria-label="Мой инвентарь">
         <div class="ux-actionbar">
-          <div class="ux-search"><span aria-hidden="true">⌕</span><input placeholder="Название предмета, мода или реликвии…" aria-label="Поиск по инвентарю" bind:value={keyword}/></div>
+          <div class="ux-search"><span aria-hidden="true">⌕</span><input placeholder="Название предмета, мода или реликвии…" aria-label="Поиск по инвентарю" bind:value={keyword} oninput={()=>inventoryPage=0}/></div>
           <button onclick={helperSync} disabled={!!busy} title="Получить свежий инвентарь из Warframe">↻ Синхронизировать</button>
           <button onclick={prices} disabled={!!busy}>↻ Обновить цены</button>
           <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
@@ -769,7 +779,7 @@
               aria-label={c[1]}
               aria-pressed={category===c[0]}
               title={c[1]}
-              onclick={()=>{category=c[0];selected=null;inventoryVisibleLimit=100;itemCardOpen=false;}}
+              onclick={()=>{category=c[0];selected=null;inventoryPage=0;itemCardOpen=false;}}
             >
               <svg class="ux-category-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={c[2]}/></svg>
               <span class="ux-category-label"><span>{c[1]}</span></span>
@@ -791,26 +801,30 @@
         <div class="ux-dual-layout">
           <section class="ux-feature-panel ux-list-panel">
             <div class="ux-section-head"><div><span class="ux-heading-symbol">▦</span><h2>Мой инвентарь</h2><span class="ux-counter">{inventoryMatchingCount}</span></div><span class="ux-head-hint">{state.verified?'Инвентарь проверен':state.cached_inventory?'Сохранённый инвентарь':'Режим просмотра'}</span></div>
-            <div class="ux-list-tools"><span>Показано {inventoryRows.length} из {inventoryMatchingCount} · Двойной щелчок — карточка / награды реликвии</span><label>Сортировка <select bind:value={inventorySort}><option value="name">Название А–Я</option><option value="quantity">Количество ↓</option><option value="sell">Цена продажи ↓</option><option value="buy">Цена покупки ↓</option></select></label></div>
-            <div class="ux-card-grid ux-inventory-only-cards">
+            <div class="ux-list-tools"><span>Показано {inventoryRows.length} из {inventoryMatchingCount} · Двойной щелчок — карточка / награды реликвии</span><label>Сортировка <select bind:value={inventorySort} onchange={()=>inventoryPage=0}><option value="name">Название А–Я</option><option value="quantity">Количество ↓</option><option value="sell">Цена продажи ↓</option><option value="buy">Цена покупки ↓</option></select></label></div>
+            <div class="ux-card-grid ux-inventory-only-cards" bind:this={inventoryGridElement}>
               {#each inventoryRows as row (row.key)}
                 <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)} title="Один щелчок — цена; двойной — карточка или награды реликвии">
-                  <span class="ux-thumb" class:ux-mod-thumb={isMod(row)}>{#if inventoryImageSource(row, picture)}<img src={inventoryImageSource(row, picture)} alt="" loading="lazy" onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,row,picture)}/>{:else}◇{/if}</span>
+                  <span class="ux-thumb" class:ux-mod-thumb={isMod(row)}>{#if inventoryImageSource(row, inventoryPicture)}<img src={inventoryImageSource(row, inventoryPicture)} alt="" loading="lazy" onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,row,inventoryPicture)}/>{:else}◇{/if}</span>
                   <strong title={readable(row)}>{readable(row)}</strong>
                   <span class="ux-tile-meta">В наличии: {row.quantity}</span>
                   <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет SELL-предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
                 </button>
               {:else}<div class="ux-empty-state">По этому фильтру предметы не найдены. Измени категорию или поиск.</div>{/each}
             </div>
-            {#if inventoryRows.length<inventoryMatchingCount}
-              <button class="ux-gold-button ux-more-items" onclick={()=>inventoryVisibleLimit+=100}>Показать ещё 100 предметов ↓</button>
+            {#if inventoryTotalPages>1}
+              <div class="ux-inventory-pagination">
+                <button class="ux-gold-button" disabled={inventoryCurrentPage===0} onclick={()=>inventoryNavigate(-1)}>← Назад</button>
+                <small>Страница {inventoryCurrentPage+1} из {inventoryTotalPages}</small>
+                <button class="ux-gold-button" disabled={inventoryCurrentPage===inventoryTotalPages-1} onclick={()=>inventoryNavigate(1)}>Далее →</button>
+              </div>
             {/if}
           </section>
           <aside class="ux-feature-panel ux-context-panel ux-inventory-context-compact">
             <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2 class="ux-inventory-selected-title" title={selected?itemName(selected):'Выбери предмет'}>{selected?itemName(selected):'Выбери предмет'}</h2></div></div>
             {#if selected}
               <div class="ux-context-title ux-inventory-product-card">
-                <div class="ux-context-art">{#if inventoryImageSource(selected, picture)}<img src={inventoryImageSource(selected, picture)} alt={itemName(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,picture)}/>{:else}◈{/if}</div>
+                <div class="ux-context-art">{#if inventoryImageSource(selected, inventoryPicture)}<img src={inventoryImageSource(selected, inventoryPicture)} alt={itemName(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>{:else}◈{/if}</div>
                 <div class="ux-inventory-product-info">
                   {#if isMod(selected)}
                     <div class="ux-inventory-mod-meta">
