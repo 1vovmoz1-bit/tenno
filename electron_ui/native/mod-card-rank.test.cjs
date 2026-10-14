@@ -34,3 +34,40 @@ test('mod rank markers only render from metadata, other inventory widgets stay i
   assert.doesNotMatch(app,/Math\.max\(3,Number\(selected\.rank/);
   assert.match(bridge,/'fusion_limit': meta\.get\('fusionLimit'\)/);
 });
+
+test('polarity uses known WFCD identifiers only',async()=>{
+  const {modPolarity}=await import(url);
+  assert.deepEqual(modPolarity({polarity:'madurai'}),{name:'Madurai',glyph:'V'});
+  assert.deepEqual(modPolarity({polarity:'Vazarin'}),{name:'Vazarin',glyph:'D'});
+  assert.equal(modPolarity({polarity:'none'}),null);
+  assert.equal(modPolarity({}),null);
+});
+test('neutral capacity is baseDrain plus actual mod rank',async()=>{
+  const {modCapacityDrain}=await import(url);
+  assert.equal(modCapacityDrain({base_drain:6,rank:0,fusion_limit:5}),6);
+  assert.equal(modCapacityDrain({base_drain:6,rank:3,fusion_limit:5}),9);
+  assert.equal(modCapacityDrain({base_drain:6,rank:5,fusion_limit:5}),11);
+});
+test('unknown, incompatible or aura/stance capacity is never fabricated',async()=>{
+  const {modCapacityDrain}=await import(url);
+  for(const item of [
+    {base_drain:null,rank:0,fusion_limit:5},
+    {base_drain:6,rank:null,fusion_limit:5},
+    {base_drain:6,rank:0},
+    {base_drain:6,rank:6,fusion_limit:5},
+    {base_drain:0,rank:0,fusion_limit:5},
+    {base_drain:-4,rank:0,fusion_limit:5},
+    {base_drain:6,rank:0,fusion_limit:5,type:'Aura'},
+    {base_drain:6,rank:0,fusion_limit:5,type:'Stance'},
+    {base_drain:6,rank:0,fusion_limit:5,category:'requiem'}
+  ]) assert.equal(modCapacityDrain(item),null);
+});
+test('card reads WFCD fields through the existing inventory bridge',()=>{
+  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
+  const bridge=fs.readFileSync(path.join(root,'..','electron_bridge.py'),'utf8');
+  assert.match(bridge,/'polarity': meta\.get\('polarity'\)/);
+  assert.match(bridge,/'base_drain': meta\.get\('baseDrain'\)/);
+  assert.match(app,/modCardPolarity=\$derived\(modPolarity\(selected\)\)/);
+  assert.match(app,/modCardDrain=\$derived\(modCapacityDrain\(selected\)\)/);
+  assert.match(app,/modCardDrain !== null/);
+});
