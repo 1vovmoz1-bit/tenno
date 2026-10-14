@@ -24,6 +24,16 @@
   let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state(''),allowUnverified=$state(false);
   let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
+  // Same WFM guards as Python: a restored snapshot and uncertain tradeability need user confirmation.
+  let inventoryPublishReady=$derived(
+    !!selected && state.connected &&
+    (state.verified || (state.cached_inventory && confirmCachedStock)) &&
+    !!selected.market_id && selected.tradable!==false &&
+    (selected.tradable!=null || allowUnverified) &&
+    Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
+    Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
+    Number(quantity)<=Number(selected.quantity) && !busy
+  );
   let report=$state(null), market=$state([]),scope=$state(''),period=$state('30d');
   let basisName=$state(''),basisValue=$state(''),world=$state({cycles:[],fissures:[]});
   let worldError=$state(''),worldRefreshing=$state(false);
@@ -319,6 +329,7 @@
   }
   async function publish(){
     if(!selected)return;
+    if(!inventoryPublishReady){confirmed='';notice('Проверь цену, количество и разрешения публикации над инвентарём.',true);return;}
     if(confirmed!=='publish'){confirmed='publish';notice('Повтори нажатие «Выставить» для реальной публикации');return;}
     confirmed='';
     const x=await request('publish',{key:selected.key,platinum:Number(platinum),quantity:Number(quantity),manual_check:allowUnverified,stock_confirmed:confirmCachedStock},'Публикация WFM');
@@ -538,7 +549,7 @@
       <div class="tenno-item-dialog-data">
         {#if !isMod(selected)}<h2>{readable(selected)}</h2>{/if}
         <p>В наличии: {selected.quantity} · Ранг: {selected.rank??'—'}</p>
-        <div class="ux-price-pair"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
+        <div class="ux-price-pair tenno-item-market-strip"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
         <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цена проверена {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
         <div class="ux-market-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
         {#if isMod(selected)}
@@ -726,6 +737,25 @@
           <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
         </div>
+        {#if state.cached_inventory || (selected && selected.tradable==null)}
+          <div class="ux-inventory-permissions" aria-label="Разрешения на публикацию">
+            {#if state.cached_inventory}
+              <button type="button" class:enabled={confirmCachedStock} aria-pressed={confirmCachedStock} disabled={!selected || !!busy || Number(selected.quantity)<1}
+                onclick={()=>{confirmCachedStock=!confirmCachedStock;confirmed='';}}
+                title="Подтверди наличие товара в игре. Разрешение действует только для выбранного предмета и указанного количества.">
+                Старый снимок: {confirmCachedStock?'РАЗРЕШЁН':'ЗАПРЕЩЁН'}
+              </button>
+              <span>{selected?'Подтверди наличие '+quantity+' шт. в игре.':'Выбери предмет для подтверждения наличия.'}</span>
+            {/if}
+            {#if selected && selected.tradable==null}
+              <button type="button" class:enabled={allowUnverified} aria-pressed={allowUnverified} disabled={!!busy}
+                onclick={()=>{allowUnverified=!allowUnverified;confirmed='';}}
+                title="Включай только после самостоятельной проверки, что предмет обмениваемый в игре.">
+                Обмениваемость: {allowUnverified?'ПОДТВЕРЖДЕНА':'НЕ ПРОВЕРЕНА'}
+              </button>
+            {/if}
+          </div>
+        {/if}
         <div class="ux-filter-strip" aria-label="Категории предметов">
           {#each categories as c (c[0])}
             <button
@@ -773,7 +803,7 @@
             {/if}
           </section>
           <aside class="ux-feature-panel ux-context-panel ux-inventory-context-compact">
-            <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>{selected?'Рынок и продажа':'Выбери предмет'}</h2></div></div>
+            <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2 class="ux-inventory-selected-title" title={selected?itemName(selected):'Выбери предмет'}>{selected?itemName(selected):'Выбери предмет'}</h2></div></div>
             {#if selected}
               <div class="ux-context-title ux-inventory-product-card">
                 <div class="ux-context-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt="" onerror={e=>e.currentTarget.style.display='none'}/>{:else}◈{/if}</div>
@@ -783,21 +813,43 @@
                   <small class="ux-inventory-product-stock">В наличии: <b>{selected.quantity}</b> шт.</small>
                 </div>
               </div>
-              <div class="ux-detail-body">
-                <div class="ux-price-pair"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
+              <div class="ux-detail-body ux-inventory-sale-detail">
+                <div class="ux-inventory-market-strip" aria-label="Цены покупки и продажи на WFM">
+                  <div class="ux-inventory-market-cell">
+                    <small>SELL · пл.</small>
+                    <strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong>
+                  </div>
+                  <div class="ux-inventory-market-cell">
+                    <small>BUY · пл.</small>
+                    <strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong>
+                  </div>
+                </div>
                 <div class="ux-inventory-price-note" title="Цена проверяется автоматически при выборе предмета. Свежий результат сохраняется локально.">
                   {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
                   {#if selected.price_reference_only} · справочная{/if}
                 </div>
-                <div class="ux-market-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
-                <div class="ux-inventory-sale-title">Продажа</div>
-                <div class="ux-form-grid"><label>Цена, пл.<input type="number" min="1" bind:value={platinum} oninput={()=>confirmed=''}/></label><label>Кол-во<input type="number" min="1" max={Math.max(1,selected.quantity)} bind:value={quantity} oninput={()=>{confirmCachedStock=false;confirmed='';}}/></label></div>
-                {#if selected.tradable==null}<label class="ux-verify-line"><input type="checkbox" bind:checked={allowUnverified}/> Обмениваемость проверена вручную</label>{/if}
-                {#if state.cached_inventory}<label class="ux-verify-line"><input type="checkbox" bind:checked={confirmCachedStock}/> Подтверждаю наличие {quantity} шт. в игре (без новой синхронизации)</label>{/if}
-                <button class="ux-gold-button ux-full" onclick={publish} disabled={!state.connected||!(state.verified||(state.cached_inventory&&confirmCachedStock))||!selected.market_id||selected.tradable===false||(selected.tradable==null&&!allowUnverified)||Number(selected.quantity)<1||!!busy}>{confirmed==='publish'?'Подтвердить публикацию':'Выставить на продажу'}</button>
-                {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">WFM помечает предмет как необмениваемый — публикация запрещена.</p>{/if}
-                {#if state.cached_inventory}<p class="ux-warning ux-inventory-sale-warning">Сохранённый остаток может быть устаревшим. Сверь количество в игре перед публикацией.</p>{:else if !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется хотя бы одна полная синхронизация инвентаря.</p>{/if}
-                {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Цена только справочная; для продажи требуется точный ID WFM.</p>{/if}
+                <div class="ux-inventory-sale-caption">Выставить ордер</div>
+                <div class="ux-inventory-sale-metrics" aria-label="Редактируемые цена и количество">
+                  <div>
+                    <label for="inventory-sale-platinum">Цена, пл.</label>
+                    <div class="ux-inventory-editable-value">
+                      <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
+                      <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>confirmed=''} disabled={!!busy}/>
+                    </div>
+                  </div>
+                  <div>
+                    <label for="inventory-sale-quantity">Количество</label>
+                    <div class="ux-inventory-editable-value">
+                      <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{confirmCachedStock=false;confirmed='';}} disabled={!!busy}/>
+                      <span class="ux-inventory-quantity-unit">шт.</span>
+                    </div>
+                  </div>
+                </div>
+                {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
+                {#if state.cached_inventory && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
+                {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
+                <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
+                <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady}>{confirmed==='publish'?'Подтвердить публикацию':'Выставить на продажу'}</button>
               </div>
             {:else}
               <div class="ux-context-empty"><div class="ux-empty-emblem">◇</div><h3>Выбери карточку</h3><p>Один щелчок покажет цену. Двойной — мод или награды реликвии.</p></div>

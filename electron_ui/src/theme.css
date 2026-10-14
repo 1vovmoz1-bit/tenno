@@ -933,3 +933,132 @@ body{background:#08121b}
 .ux-workspace .ux-inventory-context-compact .ux-price-pair .plat-inline>span{
   font-size:inherit;letter-spacing:0;color:inherit;
 }
+
+/* Inventory sale: one card, in-place metrics, approvals outside the card. */
+.ux-workspace .ux-inventory-selected-title{
+  min-width:0;font-size:17px;line-height:1.24;overflow-wrap:anywhere;
+}
+.ux-workspace .ux-inventory-permissions{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+  margin:-3px 0 12px;padding:9px 11px;
+  border:1px solid rgba(169,126,69,.5);border-radius:6px;
+  background:linear-gradient(110deg,rgba(36,49,53,.93),rgba(15,29,39,.94));
+}
+.ux-workspace .ux-inventory-permissions button{
+  min-height:32px;padding:6px 10px;border-radius:5px;border:1px solid #8a6550;
+  background:#2c2522;color:#f3bb91;font-size:11px;font-weight:750;
+  cursor:pointer;
+}
+.ux-workspace .ux-inventory-permissions button.enabled{
+  border-color:#668d72;background:#193328;color:#92dfb1;
+}
+.ux-workspace .ux-inventory-permissions button:focus-visible{
+  outline:2px solid #e2b471;outline-offset:2px;
+}
+.ux-workspace .ux-inventory-permissions button:disabled{opacity:.5;cursor:default}
+.ux-workspace .ux-inventory-permissions>span{font-size:11px;color:#aebfc6;line-height:1.3}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card{
+  grid-template-columns:106px minmax(0,1fr);gap:11px;padding:10px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art{
+  width:106px;height:106px;border-radius:8px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art img{
+  object-fit:contain;object-position:center;width:100%;height:100%;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-info>strong{
+  font-size:16px;line-height:1.23;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-detail{padding-top:8px}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-strip{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;
+  overflow:hidden;border:1px solid #725a3a;border-radius:6px;
+  background:linear-gradient(110deg,#203337,#142830);
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell{
+  display:flex;flex-direction:column;justify-content:center;min-width:0;
+  padding:10px 12px;gap:5px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell+div{
+  border-left:1px solid rgba(174,141,88,.38);
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell small{
+  font-size:10px;line-height:1.2;color:#c5a475;letter-spacing:.6px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell strong{
+  font-size:20px;line-height:1.2;color:#f6d39b;font-weight:750;
+  font-variant-numeric:tabular-nums;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell .plat-inline{
+  display:inline-flex;align-items:center;gap:6px;color:inherit;font-size:inherit;white-space:nowrap;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell .plat-inline>span{
+  color:inherit;font-size:inherit;letter-spacing:normal;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell .tenno-currency-icon-platinum{
+  width:18px;height:18px;flex:none;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-caption{
+  margin:15px 0 9px;color:#e5bd80;font-size:13px;font-weight:750;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-metrics{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-metrics>div{
+  box-sizing:border-box;min-width:0;padding:9px 10px;
+  border:1px solid #52636b;border-radius:6px;
+  background:linear-gradient(125deg,#1a303b,#11232e);
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-metrics>div:focus-within{
+  border-color:#e2b371;box-shadow:inset 0 0 0 1px rgba(226,179,113,.2);
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-metrics label{
+  display:block;margin-bottom:6px;font-size:11px;color:#a8c0c8;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-editable-value{
+  display:flex;align-items:center;gap:6px;min-height:37px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-editable-value input{
+  appearance:textfield;display:block;flex:1;min-width:0;width:100%;height:37px;
+  border:0;background:transparent;box-shadow:none;outline:0;padding:0;
+  color:#ffcf83;font:750 29px/1.1 'Segoe UI Variable','Segoe UI',system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-editable-value input::-webkit-inner-spin-button,
+.ux-workspace .ux-inventory-context-compact .ux-inventory-editable-value input::-webkit-outer-spin-button{
+  -webkit-appearance:none;margin:0;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-editable-value img{
+  width:23px;height:23px;flex:none;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-quantity-unit{
+  flex:none;color:#dab67d;font-size:12px;font-weight:700;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-links{
+  display:flex;align-items:center;justify-content:flex-start;margin:13px 0 8px;
+  padding-top:9px;border-top:1px solid rgba(185,143,77,.3);
+}
+.tenno-item-dialog-data .tenno-item-market-strip{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;
+  overflow:hidden;border:1px solid #866a40;border-radius:6px;
+  background:linear-gradient(105deg,#23383c,#142933);
+}
+.tenno-item-dialog-data .tenno-item-market-strip>div{
+  min-width:0;padding:10px 12px;border:0;border-radius:0;background:transparent;
+}
+.tenno-item-dialog-data .tenno-item-market-strip>div+div{
+  border-left:1px solid rgba(196,152,89,.43);
+}
+.tenno-item-dialog-data .tenno-item-market-strip strong{
+  font-size:24px;line-height:1.2;color:#f6d39b;font-weight:760;
+  font-variant-numeric:tabular-nums;
+}
+.tenno-item-dialog-data .tenno-item-market-strip .plat-inline{
+  display:inline-flex;align-items:center;gap:6px;font-size:inherit;color:inherit;
+}
+.tenno-item-dialog-data .tenno-item-market-strip .plat-inline>span{
+  font-size:inherit;color:inherit;letter-spacing:normal;
+}
+.tenno-item-dialog-data .tenno-item-market-strip .tenno-currency-icon-platinum{
+  width:20px;height:20px;flex:none;
+}
