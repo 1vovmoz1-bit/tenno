@@ -548,7 +548,6 @@
 {#if isDesktop()}
   <div class="tenno-window-titlebar" aria-label="Заголовок окна Tenno Trade">
     <span class="tenno-window-titlebar-emblem" aria-hidden="true"></span>
-    <span class="tenno-window-titlebar-name">TENNO TRADE</span>
   </div>
 {/if}
 <div class="shell" class:wukong-overview={page==='Обзор'} class:ux-workspace={['Инвентарь','Мои ордера','Аналитика'].includes(page)} class:inventory-story={page==='Инвентарь'} data-wukong-scene={page}>
