@@ -313,32 +313,14 @@
   .inventory-story .ux-filter-strip .ux-category-label {transition:none}
 }
 
-/* The sidebar's etched corner motif, only on the active inventory filter.
-   Pure decoration: no extra layout space or hit target. */
-.inventory-story .ux-filter-strip .ux-category-tab.active {
-  position:relative;
+/* Idle inventory filters: muted etched edges, not additional gold ornaments. */
+.inventory-story .ux-filter-strip .ux-category-tab:not(.active) {
+  border:1px solid rgba(116,148,157,.30);
+  background:linear-gradient(155deg,rgba(33,52,61,.42),rgba(11,27,35,.30));
+  box-shadow:inset 0 1px 0 rgba(232,210,171,.055);
 }
-.inventory-story .ux-filter-strip .ux-category-tab.active::after {
-  content:"";
-  position:absolute;
-  top:6px;
-  right:6px;
-  width:7px;
-  height:7px;
-  border-top:1px solid rgba(246,203,127,.72);
-  border-right:1px solid rgba(246,203,127,.72);
-  pointer-events:none;
-  opacity:.65;
-}
-.inventory-story .ux-filter-strip .ux-category-tab.active::before {
-  content:"";
-  position:absolute;
-  bottom:6px;
-  left:6px;
-  width:5px;
-  height:5px;
-  border-bottom:1px solid rgba(246,203,127,.42);
-  border-left:1px solid rgba(246,203,127,.42);
-  pointer-events:none;
-  opacity:.55;
+.inventory-story .ux-filter-strip .ux-category-tab:not(.active):is(:hover,:focus-visible) {
+  border-color:rgba(191,166,119,.56);
+  background:linear-gradient(155deg,rgba(57,62,57,.58),rgba(21,38,46,.65));
+  box-shadow:inset 0 1px 0 rgba(240,205,150,.12);
 }
