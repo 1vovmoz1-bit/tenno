@@ -5,12 +5,17 @@
 export function installWorkspaceWheel(workspace) {
   if (!workspace) return {destroy() {}};
 
+  const view = workspace.ownerDocument?.defaultView;
   function onWheel(event) {
-    if (event.defaultPrevented || !event.cancelable || event.ctrlKey || event.metaKey ||
+    if (!event.cancelable || event.ctrlKey || event.metaKey ||
         event.shiftKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
 
     const target = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
-    if (!target || (target !== workspace && !workspace.contains(target))) return;
+    if (!target) return;
+    // Ignore the fixed navigation and modal dialogs, but accept all page overlays.
+    if (target.closest?.('.sidebar, .tenno-item-dialog-backdrop')) return;
+    const page = workspace.closest?.('.shell');
+    if (page && !page.contains(target)) return;
     if (target.closest?.('select, textarea, [contenteditable="true"]')) return;
 
     const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? workspace.clientHeight : 1;
@@ -23,6 +28,7 @@ export function installWorkspaceWheel(workspace) {
     workspace.scrollTop = next;
   }
 
-  workspace.addEventListener('wheel', onWheel, {capture: true, passive: false});
-  return {destroy() {workspace.removeEventListener('wheel', onWheel, true);}};
+  const listenerTarget = view || workspace;
+  listenerTarget.addEventListener('wheel', onWheel, {capture: true, passive: false});
+  return {destroy() {listenerTarget.removeEventListener('wheel', onWheel, true);}};
 }
