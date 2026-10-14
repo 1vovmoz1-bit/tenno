@@ -29,15 +29,29 @@ export function inventoryTypeLabel(item) {
   return ({mods:'Мод',requiem:'Реквием-мод',arcanes:'Аркан',relics:'Реликвия',misc:'Предмет'})[item?.category] || 'Предмет Warframe';
 }
 
-export function inventoryImageSource(item, resolveImage) {
-  return resolveImage(item?.image) || (isLensItem(item) ? LENS_PLACEHOLDER : '');
+export function inventoryImageSources(item, resolveImage) {
+  const keys = Array.isArray(item?.images) && item.images.length ? item.images : [item?.image];
+  const sources = keys.map(key => resolveImage(key)).filter(Boolean);
+  if (isLensItem(item)) sources.push(LENS_PLACEHOLDER);
+  return [...new Set(sources)];
 }
 
-export function inventoryImageError(event, item) {
+export function inventoryImageSource(item, resolveImage) {
+  return inventoryImageSources(item, resolveImage)[0] || '';
+}
+
+export function inventoryImageLoaded(event) {
+  event.currentTarget.style.display = '';
+}
+
+export function inventoryImageError(event, item, resolveImage) {
   const image = event.currentTarget;
-  if (isLensItem(item) && !image.src.endsWith('/lens-placeholder.webp')) {
-    image.src = LENS_PLACEHOLDER;
-    return;
+  const sources = inventoryImageSources(item, resolveImage);
+  const current = image.getAttribute('src');
+  const next = sources.indexOf(current) + 1;
+  if (next > 0 && next < sources.length) {
+    image.src = sources[next];
+  } else {
+    image.style.display = 'none';
   }
-  image.style.display = 'none';
 }
