@@ -135,7 +135,7 @@
   position:relative;
   margin-top:11px;
 }
-/* Keep the signature divider etched and static, without a blurred sweep. */
+/* The original etched divider stays crisp while a narrow highlight travels across it. */
 .shell > .sidebar .brand strong::before {
   content:"";
   position:absolute;
@@ -146,6 +146,27 @@
   pointer-events:none;
   opacity:.8;
   background:linear-gradient(90deg,transparent,#b79762 14%,#e3c18a 50%,#b79762 86%,transparent);
+}
+.shell > .sidebar .brand strong::after {
+  content:"";
+  position:absolute;
+  top:-8px;
+  left:0;
+  width:min(130px,100%);
+  height:1px;
+  pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(255,239,198,.98) 50%,transparent) left center / 34px 1px no-repeat;
+  animation:tenno-creator-glide 5.6s ease-in-out infinite alternate;
+}
+@keyframes tenno-creator-glide {
+  from {background-position:0% center}
+  to {background-position:100% center}
+}
+@media(prefers-reduced-motion:reduce) {
+  .shell > .sidebar .brand strong::after {
+    animation:none;
+    background-position:center;
+  }
 }
 @media(max-width:1220px) {
   .shell > .sidebar .brand > div { padding-top:21px; }
