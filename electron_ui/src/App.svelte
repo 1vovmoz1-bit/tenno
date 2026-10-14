@@ -3,7 +3,7 @@
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
-  import {modCardTheme} from './mod-card-theme.mjs';
+  import {modCardTheme, sanitizeModCardLines} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
 
@@ -104,7 +104,8 @@
   const canList=x=>Boolean(x?.market_id) && Number(x?.quantity)>0 && x?.tradable!==false;
   const isMod=x=>['mods','requiem'].includes(x?.category) || String(x?.type||'').toLowerCase().includes('mod');
   let modCardLines=$derived(descriptionLines(selected, modDescriptionStatus[selected?.key]||'', modRussianReady));
-  let modCardVersion=$derived(`${selected?.key||''}:${modCardLines.join('\n')}`);
+  let modCardDisplayLines=$derived(sanitizeModCardLines(modCardLines));
+  let modCardVersion=$derived(`${selected?.key||''}:${modCardDisplayLines.join('\n')}`);
   const wikiLink=x=>'https://wiki.warframe.com/w/Special:Search?search='+encodeURIComponent(x?.wiki_query||x?.name||'');
   let inventoryCandidates=$derived(inventory.filter(x=>(category==='all'||x.category===category) &&
     (!keyword||[x.name,x.slug,x.game_ref].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))));
@@ -538,8 +539,8 @@
           <div class="tenno-mod-rank"><span>✦</span> {selected.rank!=null?`РАНГ ${selected.rank}`:'МОД'} <span>✦</span></div>
           <div class="tenno-mod-image">{#if picture(selected.image)}<img src={picture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}</div>
           <div class="tenno-mod-name">{readable(selected)}</div>
-          <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} title={modCardLines.join('\n')} aria-label="Описание мода">
-            {#each modCardLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
+          <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} title={modCardDisplayLines.join('\n')} aria-label="Описание мода">
+            {#each modCardDisplayLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
           </div>
           <div class="tenno-mod-type">МОДИФИКАЦИЯ</div>
           <div class="tenno-mod-fusion" aria-label="Уровень модификации">{#each Array.from({length:Math.min(10,Math.max(3,Number(selected.rank||0)+1))},(_,i)=>i) as pip}<span class:filled={pip<=Number(selected.rank||0)}>◆</span>{/each}</div>
