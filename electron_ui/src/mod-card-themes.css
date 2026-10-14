@@ -1,19 +1,97 @@
-/* Local inventory mod card themes: keep original Wukong proportions and text-fit. */
+/* Mod viewer only. Structural dimensions and adaptive Russian text fit stay in theme.css.
+   All ornaments use CSS: no extra artwork requests, fonts or runtime dependencies. */
 .tenno-item-dialog .tenno-mod-card {
-  --mod-edge:#af8455;--mod-glint:#f3c08b;--mod-haze:rgba(177,102,47,.24);
+  --mod-edge:#ad8252;--mod-glint:#edc18b;--mod-haze:rgba(177,102,47,.25);
+  --mod-shadow:rgba(129,78,31,.24);
+  isolation:isolate;
   border-color:var(--mod-edge);
-  background:radial-gradient(ellipse at 50% 7%,var(--mod-haze),transparent 58%),linear-gradient(165deg,#292825,#10191d 42%,#201c16 78%,var(--mod-edge));
-  box-shadow:inset 0 0 0 2px var(--mod-glint),inset 0 0 0 7px #131b1cbb,inset 0 -27px 22px var(--mod-haze),0 12px 33px #000b;
+  background:
+    radial-gradient(ellipse at 50% 6%,var(--mod-haze),transparent 53%),
+    linear-gradient(166deg,#302b23 0%,#121c21 23%,#111a1e 73%,#272118 94%,#725332 100%);
+  box-shadow:
+    inset 0 0 0 1px var(--mod-glint),
+    inset 0 0 0 5px #070e12,
+    inset 0 0 0 7px var(--mod-edge),
+    inset 0 -34px 25px var(--mod-haze),
+    0 10px 23px #000b,
+    0 0 13px var(--mod-shadow);
 }
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] {--mod-edge:#879eaf;--mod-glint:#d8e9f4;--mod-haze:rgba(101,157,193,.25)}
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] {--mod-edge:#c59b49;--mod-glint:#ffe4a3;--mod-haze:rgba(213,157,51,.29)}
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="primed"] {--mod-edge:#a2c9d1;--mod-glint:#e3f9ff;--mod-haze:rgba(109,198,221,.28)}
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="riven"] {--mod-edge:#8c68c4;--mod-glint:#d8b7ff;--mod-haze:rgba(117,63,174,.34)}
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="requiem"] {--mod-edge:#58535a;--mod-glint:#d39b9b;--mod-haze:rgba(146,40,45,.26)}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-rank,
-.tenno-item-dialog .tenno-mod-card .tenno-mod-rank span,
-.tenno-item-dialog .tenno-mod-card .tenno-mod-type,
-.tenno-item-dialog .tenno-mod-card .tenno-mod-name {color:var(--mod-glint)}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-image {box-shadow:inset 0 0 0 1px var(--mod-edge),0 1px 6px #0009}
-.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion .filled {color:var(--mod-glint);text-shadow:0 0 6px var(--mod-haze)}
-.tenno-item-dialog .tenno-mod-card::after {content:'';position:absolute;inset:4px;pointer-events:none;border:1px solid var(--mod-glint);border-radius:inherit;opacity:.26}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] {
+  --mod-edge:#819bab;--mod-glint:#d3e6f4;--mod-haze:rgba(98,146,173,.27);--mod-shadow:rgba(83,144,190,.23);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] {
+  --mod-edge:#cb9e4a;--mod-glint:#ffdd8e;--mod-haze:rgba(200,139,46,.27);--mod-shadow:rgba(223,153,42,.25);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="primed"] {
+  --mod-edge:#a3c8d4;--mod-glint:#edfaff;--mod-haze:rgba(110,181,205,.30);--mod-shadow:rgba(112,196,224,.24);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="riven"] {
+  --mod-edge:#9671cc;--mod-glint:#ddbaff;--mod-haze:rgba(117,63,174,.34);--mod-shadow:rgba(157,100,227,.26);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="requiem"] {
+  --mod-edge:#69565a;--mod-glint:#e3a29d;--mod-haze:rgba(146,40,45,.32);--mod-shadow:rgba(203,65,73,.23);
+}
+/* Engraved, faceted inner border and central crest; stays behind content. */
+.tenno-item-dialog .tenno-mod-card::before {
+  content:"";
+  position:absolute;pointer-events:none;z-index:0;
+  inset:5px 5px 6px;
+  border:1px solid color-mix(in srgb,var(--mod-glint) 58%,transparent);
+  border-radius:inherit;
+  background:
+    linear-gradient(125deg,transparent 0 31%,var(--mod-glint) 34%,transparent 37%) left 13px top 6px/31px 12px no-repeat,
+    linear-gradient(235deg,transparent 0 31%,var(--mod-glint) 34%,transparent 37%) right 13px top 6px/31px 12px no-repeat,
+    radial-gradient(circle at 50% 100%,var(--mod-haze),transparent 42%);
+  opacity:.65;
+}
+.tenno-item-dialog .tenno-mod-card::after {
+  content:"◆";position:absolute;pointer-events:none;z-index:0;
+  left:50%;bottom:40px;transform:translateX(-50%);
+  font:13px/1 Georgia,serif;color:var(--mod-glint);
+  text-shadow:0 0 11px var(--mod-shadow);
+  opacity:.16;
+}
+.tenno-item-dialog .tenno-mod-card > * {position:relative;z-index:1}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank {
+  color:var(--mod-glint);
+  text-shadow:0 0 10px var(--mod-shadow);
+  border-bottom:1px solid color-mix(in srgb,var(--mod-edge) 48%,transparent);
+  padding-bottom:5px;
+  margin-bottom:7px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank span {
+  color:var(--mod-glint);text-shadow:0 0 8px var(--mod-shadow);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-image {
+  border:1px solid color-mix(in srgb,var(--mod-edge) 75%,#0c1115);
+  background:radial-gradient(circle at 50% 30%,var(--mod-haze),#0d1820 78%);
+  box-shadow:0 0 0 2px rgba(6,14,20,.85),0 0 0 3px color-mix(in srgb,var(--mod-glint) 48%,transparent),0 3px 9px #0009;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-image::after {
+  content:"";position:absolute;pointer-events:none;inset:0;
+  background:linear-gradient(to bottom,transparent 67%,rgba(10,15,17,.53) 100%);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-name {
+  color:var(--mod-glint);
+  font-weight:800;
+  text-shadow:0 1px 3px #000,0 0 7px var(--mod-shadow);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-stats {
+  border-top:1px solid color-mix(in srgb,var(--mod-edge) 33%,transparent);
+  padding-top:7px;
+  color:#f4ece0;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type {
+  border-top:1px solid var(--mod-edge);
+  color:var(--mod-glint);
+  background:linear-gradient(to bottom,var(--mod-haze),transparent 95%);
+  padding-top:7px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion {color:color-mix(in srgb,var(--mod-edge) 30%,#43515b)}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion .filled {
+  color:var(--mod-glint);
+  text-shadow:0 0 7px var(--mod-shadow);
+}
+@media (prefers-reduced-motion:reduce) {
+  .tenno-item-dialog .tenno-mod-card {transition:none}
+}
