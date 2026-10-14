@@ -251,6 +251,10 @@ def apply_item_metadata(items, metadata: dict[str,dict]) -> int:
         record=metadata.get(_normalized_ref(it.game_ref))
         if not record:
             continue
+        # The added artwork-only datasets must not change market identity,
+        # tradeability, or item naming during inventory synchronization.
+        if record.get('category') in ('Gear', 'Fish', 'Skins'):
+            continue
         found += 1
         it.game_name = record['name']
         if type(record.get('tradable')) is bool:
