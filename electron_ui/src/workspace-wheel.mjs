@@ -1,5 +1,5 @@
 /**
- * Temporary opt-in wheel diagnostics. Ctrl+Shift+F9 toggles the trace panel.
+ * Temporary opt-in wheel diagnostics. Ctrl+Shift+D toggles the trace panel.
  * Existing scrolling logic is untouched. Remove after identifying the cause.
  */
 export function installWorkspaceWheel(workspace) {
@@ -17,7 +17,7 @@ export function installWorkspaceWheel(workspace) {
   };
   function render() {
     if (!panel) return;
-    panel.textContent = 'КОЛЁСИКО · диагностика (Ctrl+Shift+F9)\n' +
+    panel.textContent = 'КОЛЁСИКО · диагностика (Ctrl+Shift+D)\n' +
       'Событий: ' + count + ' / внутри страницы: ' + captured + '\n' +
       'workspace scrollTop: ' + Math.round(workspace.scrollTop) + ' / ' +
       Math.round(Math.max(0, workspace.scrollHeight - workspace.clientHeight)) + '\n' + last;
@@ -53,7 +53,7 @@ export function installWorkspaceWheel(workspace) {
     render();
   }
   function onKey(event) {
-    if (!(event.ctrlKey && event.shiftKey && event.code === 'F9')) return;
+    if (!(event.ctrlKey && event.shiftKey && event.code === 'KeyD')) return;
     event.preventDefault();
     if (panel) {panel.remove(); panel = null; return;}
     panel = doc.createElement('pre');
