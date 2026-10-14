@@ -1083,3 +1083,113 @@ body{background:#08121b}
 .ux-workspace .ux-inventory-context-compact .ux-inventory-sale-links{
   margin-top:10px;padding-top:8px;
 }
+
+/* Primary windowed workspace: denser inventory chrome, visible sale actions. */
+@media (min-width:1081px) and (max-width:1500px) and (max-height:900px) {
+  .shell.inventory-story .workspace {
+    padding-top:12px;
+    padding-left:17px;
+    padding-right:17px;
+  }
+  .shell.inventory-story .ux-actionbar {
+    gap:7px;
+    margin-bottom:8px;
+    flex-wrap:nowrap;
+  }
+  .shell.inventory-story .ux-actionbar>button {
+    padding:7px 9px;
+    min-height:36px;
+    font-size:12px;
+  }
+  .shell.inventory-story .ux-inventory-permissions {
+    margin:0 0 7px;
+    padding:6px 9px;
+    gap:6px;
+  }
+  .shell.inventory-story .ux-inventory-permissions button {
+    min-height:30px;
+    padding:5px 9px;
+  }
+  .shell.inventory-story .ux-filter-strip {
+    padding-top:3px;
+    padding-bottom:6px;
+  }
+  .shell.inventory-story .ux-filter-strip .ux-category-tab {
+    height:36px;
+    min-height:36px;
+  }
+  .shell.inventory-story .ux-mini-stats {
+    gap:8px;
+    margin-bottom:9px;
+  }
+  .shell.inventory-story .ux-mini-stats>div {
+    box-sizing:border-box;
+    min-height:62px;
+    padding:9px 12px;
+    gap:4px;
+  }
+  .shell.inventory-story .ux-mini-stats>div>strong {
+    font-size:20px;
+    line-height:1.16;
+  }
+  .shell.inventory-story .ux-mini-stats>div.ux-stat-note>strong {
+    font-size:15px;
+    line-height:1.2;
+  }
+  .shell.inventory-story .ux-feature-panel {padding:12px}
+  .shell.inventory-story .ux-section-head {padding-bottom:9px}
+  .shell.inventory-story .ux-inventory-context-compact {
+    max-height:clamp(270px,calc(100dvh - 405px),480px);
+    overflow-y:auto;
+    overflow-x:hidden;
+    scrollbar-width:thin;
+    scroll-padding-bottom:98px;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-card {
+    grid-template-columns:96px minmax(0,1fr);
+    gap:9px;
+    margin:7px 0 5px;
+    padding:7px;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art {
+    width:96px;height:96px;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-detail {padding-top:5px}
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-unified-metrics>div {
+    padding:6px 9px;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-unified-metrics .ux-inventory-editable-value input {
+    font-size:26px;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-warning {
+    font-size:10px;
+    line-height:1.35;
+    margin:6px 0 0;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions {
+    position:sticky;
+    bottom:-12px;
+    z-index:5;
+    padding:8px 1px 12px;
+    margin-top:7px;
+    border-top:1px solid rgba(185,143,77,.42);
+    background:linear-gradient(180deg,#102530 0%,#0b1b26 26%,#0b1b26 100%);
+    box-shadow:0 -7px 14px rgba(6,15,21,.75);
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-inventory-sale-links {
+    margin:0 0 7px;
+    padding:0;
+    border:0;
+    gap:6px;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-inventory-sale-links a {
+    padding:5px 9px;
+    font-size:11px;
+  }
+  .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-full {
+    min-height:36px;
+    margin-top:0;
+    padding:8px 10px;
+    font-size:12px;
+  }
+}
