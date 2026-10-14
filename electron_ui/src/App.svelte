@@ -27,12 +27,23 @@
   let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state(''),allowUnverified=$state(false);
   let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
-  // Same WFM guards as Python: a restored snapshot and uncertain tradeability need user confirmation.
+  let stockToast=$state(false);
+  let stockToastTimer=null;
+  function dismissStockToast(){
+    stockToast=false;
+    if(stockToastTimer!==null){clearTimeout(stockToastTimer);stockToastTimer=null;}
+  }
+  function remindStockFromSnapshot(){
+    dismissStockToast();
+    stockToast=true;
+    stockToastTimer=setTimeout(()=>{stockToast=false;stockToastTimer=null;},8000);
+  }
+  // Saved mods may be listed after explicit publish confirmation; non-mods retain stock/tradability gates.
   let inventoryPublishReady=$derived(
     !!selected && state.connected &&
-    (state.verified || (state.cached_inventory && confirmCachedStock)) &&
+    (state.verified || (state.cached_inventory && (['mods','requiem'].includes(selected?.category) || confirmCachedStock))) &&
     !!selected.market_id && selected.tradable!==false &&
-    (selected.tradable!=null || allowUnverified) &&
+    (selected.tradable!=null || ['mods','requiem'].includes(selected?.category) || allowUnverified) &&
     Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
     Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
     Number(quantity)<=Number(selected.quantity) && !busy
@@ -351,7 +362,12 @@
   async function publish(){
     if(!selected)return;
     if(!inventoryPublishReady){confirmed='';notice('Проверь цену, количество и разрешения публикации над инвентарём.',true);return;}
-    if(confirmed!=='publish'){confirmed='publish';notice('Повтори нажатие «Выставить» для реальной публикации');return;}
+    if(confirmed!=='publish'){
+      confirmed='publish';
+      if(state.cached_inventory && ['mods','requiem'].includes(selected.category))remindStockFromSnapshot();
+      else notice('Повтори нажатие «Выставить» для реальной публикации');
+      return;
+    }
     confirmed='';
     const x=await request('publish',{key:selected.key,platinum:Number(platinum),quantity:Number(quantity),manual_check:allowUnverified,stock_confirmed:confirmCachedStock},'Публикация WFM');
     if(x){notice((x.results||[]).map(r=>`${r.name}: ${r.status} · ${r.note}`).join(' | '));await fetchOrders();}
@@ -509,7 +525,7 @@
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
     request('status',{},'Подключение').then(async x=>{if(x)state={...state,...x};await loadInventory();if(state.connected)await fetchOrders();});
-    return ()=>{wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
+    return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
@@ -778,25 +794,6 @@
           <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
         </div>
-        {#if state.cached_inventory || (selected && selected.tradable==null)}
-          <div class="ux-inventory-permissions" aria-label="Разрешения на публикацию">
-            {#if state.cached_inventory}
-              <button type="button" class:enabled={confirmCachedStock} aria-pressed={confirmCachedStock} disabled={!selected || !!busy || Number(selected.quantity)<1}
-                onclick={()=>{confirmCachedStock=!confirmCachedStock;confirmed='';}}
-                title="Подтверди наличие товара в игре. Разрешение действует только для выбранного предмета и указанного количества.">
-                Старый снимок: {confirmCachedStock?'РАЗРЕШЁН':'ЗАПРЕЩЁН'}
-              </button>
-              <span>{selected?'Подтверди наличие '+quantity+' шт. в игре.':'Выбери предмет для подтверждения наличия.'}</span>
-            {/if}
-            {#if selected && selected.tradable==null}
-              <button type="button" class:enabled={allowUnverified} aria-pressed={allowUnverified} disabled={!!busy}
-                onclick={()=>{allowUnverified=!allowUnverified;confirmed='';}}
-                title="Включай только после самостоятельной проверки, что предмет обмениваемый в игре.">
-                Обмениваемость: {allowUnverified?'ПОДТВЕРЖДЕНА':'НЕ ПРОВЕРЕНА'}
-              </button>
-            {/if}
-          </div>
-        {/if}
         <div class="ux-filter-strip" aria-label="Категории предметов">
           {#each categories as c (c[0])}
             <button
@@ -817,7 +814,7 @@
           <div><span>ВСЕГО ПРЕДМЕТОВ</span><strong>{state.inventory_count||inventory.length}</strong></div>
           <div><span>В ТЕКУЩЕЙ ВЫБОРКЕ</span><strong>{inventoryCandidates.length}</strong></div>
           <div><span>С ДАННЫМИ ЦЕНЫ</span><strong>{inventoryCandidates.filter(hasPrice).length}</strong></div>
-          <div class="ux-stat-note"><span>ДОСТУП К ПУБЛИКАЦИИ</span><strong class:ux-positive={state.connected&&(state.verified||state.cached_inventory)}>{!state.connected?'Нужен вход WFM':state.verified?'Готов':state.cached_inventory?'Ручное подтверждение':'Нужна проверка'}</strong></div>
+          <div class="ux-stat-note"><span>ДОСТУП К ПУБЛИКАЦИИ</span><strong class:ux-positive={state.connected&&(state.verified||state.cached_inventory)}>{!state.connected?'Нужен вход WFM':state.verified?'Готов':state.cached_inventory?'Моды доступны':'Нужна проверка'}</strong></div>
         </div>
         {#if prepared.length}
           <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||(state.cached_inventory&&!confirmPreparedStock)}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
@@ -892,8 +889,27 @@
                   {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
                   {#if selected.price_reference_only} · справочная{/if}
                 </div>
+                {#if !['mods','requiem'].includes(selected?.category) && (state.cached_inventory || selected?.tradable==null)}
+          <div class="ux-inventory-permissions" aria-label="Подтверждение для других предметов">
+            {#if state.cached_inventory}
+              <button type="button" class:enabled={confirmCachedStock} aria-pressed={confirmCachedStock} disabled={!selected || !!busy || Number(selected.quantity)<1}
+                onclick={()=>{confirmCachedStock=!confirmCachedStock;confirmed='';}}
+                title="Подтверди наличие товара в игре. Разрешение действует только для выбранного предмета и указанного количества.">
+                Старый снимок: {confirmCachedStock?'РАЗРЕШЁН':'ЗАПРЕЩЁН'}
+              </button>
+              <span>{selected?'Подтверди наличие '+quantity+' шт. в игре.':'Выбери предмет для подтверждения наличия.'}</span>
+            {/if}
+            {#if selected && selected.tradable==null}
+              <button type="button" class:enabled={allowUnverified} aria-pressed={allowUnverified} disabled={!!busy}
+                onclick={()=>{allowUnverified=!allowUnverified;confirmed='';}}
+                title="Включай только после самостоятельной проверки, что предмет обмениваемый в игре.">
+                Обмениваемость: {allowUnverified?'ПОДТВЕРЖДЕНА':'НЕ ПРОВЕРЕНА'}
+              </button>
+            {/if}
+          </div>
+        {/if}
                 {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
-                {#if state.cached_inventory && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
+                {#if state.cached_inventory && !['mods','requiem'].includes(selected.category) && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
                 <div class="ux-inventory-sale-actions">
                   <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
@@ -1089,4 +1105,14 @@
     <footer>Интеграция с WFM: действия с ордерами проверяются сервером · Объём закрытых ордеров ≠ подтверждённые сделки · История сохраняется локально</footer>
   </main>
 </div>
+{#if stockToast}
+  <div class="tenno-stock-toast" role="status" aria-live="polite">
+    <span class="tenno-stock-toast-symbol" aria-hidden="true">◇</span>
+    <div class="tenno-stock-toast-copy">
+      <strong>ПРОВЕРЬ НАЛИЧИЕ МОДА</strong>
+      <span>Инвентарь из старого снимка. Убедись, что мод есть в игре, и нажми «Выставить» ещё раз.</span>
+    </div>
+    <button class="tenno-stock-toast-close" type="button" onclick={dismissStockToast} aria-label="Закрыть предупреждение">×</button>
+  </div>
+{/if}
 {#if error || busy || info}<div class:error={!!error} class="status-footer"><span>{error||busy||info}</span>{#if error}<button onclick={()=>error=''}>×</button>{/if}</div>{/if}
