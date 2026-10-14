@@ -15,7 +15,8 @@ export function installWorkspaceWheel(workspace) {
         event.clientY < bounds.top || event.clientY > bounds.bottom) return;
     const max = workspace.scrollHeight - workspace.clientHeight;
     if (max <= 0) return;
-    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? workspace.clientHeight : 1);
+    // Accelerate wheel rotation; preserve proportional input for touchpads.
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 48 : event.deltaMode === 2 ? workspace.clientHeight : 2.5);
     const next = Math.max(0, Math.min(max, workspace.scrollTop + pixels));
     if (event.cancelable) event.preventDefault();
     workspace.scrollTop = next;
