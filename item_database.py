@@ -74,12 +74,12 @@ def compact(category, items):
         description = _str(item.get('description'), 420)
         if guide:
             # The WFCD mineral description may repeat an unstructured location.
-            description = description.split('\\n\\nLocation:')[0].strip()
+            description = description.split('\n\nLocation:')[0].strip()
         info = {
             'ref': ref, 'name': name,
             'category': guide['guide_category'] if guide else category,
             'image': _str(item.get('imageName'), 220),
-            'prime': item.get('isPrime') is True or bool(re.search(r'\\bPrime\\b', name)),
+            'prime': item.get('isPrime') is True or bool(re.search(r'\bPrime\b', name)),
             'description': description,
             'acquisition': (guide['zone'] + ' · ' + guide['habitat']) if guide else _acquisition(item),
             'wiki': 'https://wiki.warframe.com/w/Special:Search?search=' + quote(name, safe=''),
