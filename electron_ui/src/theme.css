@@ -9,7 +9,7 @@
 /* WUKONG COMMAND CENTER: overview only. Other pages preserve current styles. */
 .wukong-overview{background:#080f17}
 .wukong-overview .sidebar{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,#08121b 0%,#0d1923 53%,#090d10 100%);border-right:1px solid #9f743e}
-.wukong-overview .sidebar:before{content:"";position:absolute;inset:auto -12px 0 -12px;height:57%;background:url('../public/wukong/hero/sidebar-landscape.webp') center bottom/cover no-repeat;opacity:.64;z-index:-1;mask-image:linear-gradient(transparent,#000 37%)}
+.wukong-overview .sidebar:before{content:"";position:absolute;inset:auto -12px 0 -12px;height:68%;background:url('../public/wukong/hero/sidebar-landscape.webp') center bottom/155% auto no-repeat;opacity:.75;z-index:-1;mask-image:linear-gradient(transparent,#000 34%)}
 .wukong-overview .sidebar:after{content:"";pointer-events:none;position:absolute;inset:0;border-right:1px solid #edb864;background:linear-gradient(180deg,transparent 0%,rgba(7,13,17,.1) 52%,rgba(7,13,17,.08) 100%);z-index:-1}
 .wukong-overview .sidebar nav button.active{background:linear-gradient(100deg,rgba(177,119,44,.36),rgba(40,32,23,.76));border:1px solid #cd9b53;border-left:3px solid #ffcf75;box-shadow:0 0 17px rgba(238,173,70,.14),inset 0 0 12px rgba(230,160,54,.1)}
 .wukong-overview .workspace{padding:18px 26px 42px;background:radial-gradient(ellipse at 60% 0,rgba(110,70,24,.13),transparent 48%),#080f17}
