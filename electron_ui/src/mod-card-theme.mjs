@@ -24,3 +24,43 @@ export function sanitizeModCardText(value) {
 }
 export const sanitizeModCardLines = lines => (Array.isArray(lines)?lines:[lines])
   .map(sanitizeModCardText).filter(Boolean);
+
+/** Only draw ranks the metadata actually supports (WFCD fusionLimit). */
+export function modFusionPips(item) {
+  const limit = item?.fusion_limit;
+  const rank = item?.rank;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 15 ||
+      !Number.isInteger(rank) || rank < 0 || rank > limit) return [];
+  return Array.from({length:limit}, (_, index) => index < rank);
+}
+
+/** Polarity names are provided by WFCD. Glyphs approximate Warframe's UI icons. */
+const MOD_POLARITIES = Object.freeze({
+  madurai:{name:'Madurai',glyph:'V'},
+  vazarin:{name:'Vazarin',glyph:'D'},
+  naramon:{name:'Naramon',glyph:'—'},
+  zenurik:{name:'Zenurik',glyph:'='},
+  unairu:{name:'Unairu',glyph:'◇'},
+  penjaga:{name:'Penjaga',glyph:'Y'},
+  umbra:{name:'Umbra',glyph:'✥'},
+  universal:{name:'Universal',glyph:'✦'}
+});
+export function modPolarity(item) {
+  if (typeof item?.polarity !== 'string') return null;
+  return MOD_POLARITIES[item.polarity.trim().toLowerCase()] ?? null;
+}
+
+/** Neutral slot cost, never the adjusted drain of an equipped slot.
+ * Aura/stance capacity bonuses cannot be inferred from this inventory data.
+ */
+export function modCapacityDrain(item) {
+  const base = item?.base_drain;
+  const rank = item?.rank;
+  const limit = item?.fusion_limit;
+  if (!Number.isInteger(base) || base < 1 || base > 100 ||
+      !Number.isInteger(rank) || rank < 0 || rank > 15 ||
+      !Number.isInteger(limit) || limit < 0 || limit > 15 || rank > limit) return null;
+  const kind = String([item?.type,item?.category].join(' ')).toLowerCase();
+  if (/aura|stance|requiem|аура|стойка|реквием/.test(kind)) return null;
+  return base + rank;
+}

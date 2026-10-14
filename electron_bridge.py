@@ -378,6 +378,8 @@ class Engine:
                 'sell': item.sell_unit, 'buy': item.buy_unit, 'price_checked': item.price_checked,
                 'tradable': item.tradable, 'image': meta.get('imageName') or meta.get('parentImageName') or (market_media(catalog_row).get('imageName') if catalog_row else None),
                 'rarity': meta.get('rarity'), 'type': meta.get('type'),
+                'fusion_limit': meta.get('fusionLimit'),
+                'polarity': meta.get('polarity'), 'base_drain': meta.get('baseDrain'),
                 'description': meta.get('description_ru') or '',
                 'stats': meta.get('stats_ru') or [],
                 'ru_description_ready': bool(meta.get('description_ru') or any(meta.get('stats_ru') or []))}
