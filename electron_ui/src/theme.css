@@ -1139,7 +1139,7 @@ body{background:#08121b}
   .shell.inventory-story .ux-feature-panel {padding:12px}
   .shell.inventory-story .ux-section-head {padding-bottom:9px}
   .shell.inventory-story .ux-inventory-context-compact {
-    max-height:clamp(270px,calc(100dvh - 405px),480px);
+    max-height:clamp(260px,calc(100dvh - 425px),460px);
     overflow-y:auto;
     overflow-x:hidden;
     scrollbar-width:thin;
@@ -1168,9 +1168,9 @@ body{background:#08121b}
   }
   .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions {
     position:sticky;
-    bottom:-12px;
+    bottom:0;
     z-index:5;
-    padding:8px 1px 12px;
+    padding:8px 1px;
     margin-top:7px;
     border-top:1px solid rgba(185,143,77,.42);
     background:linear-gradient(180deg,#102530 0%,#0b1b26 26%,#0b1b26 100%);
