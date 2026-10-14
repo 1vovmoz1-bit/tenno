@@ -14,7 +14,7 @@ _IMAGE_ENDINGS = ('.png', '.jpg', '.jpeg', '.webp')
 _PARENT_CATEGORIES = frozenset({
     'Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
     'Arch-Melee', 'Archwing', 'Pets', 'Sentinels', 'SentinelWeapons',
-    'Resources', 'Gear', 'Misc',
+    'Resources', 'Gear', 'Fish', 'Skins', 'Misc',
 })
 _PART_SUFFIX = re.compile(
     r'(?:\s+|\s*[:·()]\s*)(?:blueprint|chassis|systems|neuroptics|helmet|'
