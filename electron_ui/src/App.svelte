@@ -24,6 +24,16 @@
   let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state(''),allowUnverified=$state(false);
   let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
+  // Same WFM guards as Python: a restored snapshot and uncertain tradeability need user confirmation.
+  let inventoryPublishReady=$derived(
+    !!selected && state.connected &&
+    (state.verified || (state.cached_inventory && confirmCachedStock)) &&
+    !!selected.market_id && selected.tradable!==false &&
+    (selected.tradable!=null || allowUnverified) &&
+    Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
+    Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
+    Number(quantity)<=Number(selected.quantity) && !busy
+  );
   let report=$state(null), market=$state([]),scope=$state(''),period=$state('30d');
   let basisName=$state(''),basisValue=$state(''),world=$state({cycles:[],fissures:[]});
   let worldError=$state(''),worldRefreshing=$state(false);
@@ -319,6 +329,7 @@
   }
   async function publish(){
     if(!selected)return;
+    if(!inventoryPublishReady){confirmed='';notice('Проверь цену, количество и разрешения публикации над инвентарём.',true);return;}
     if(confirmed!=='publish'){confirmed='publish';notice('Повтори нажатие «Выставить» для реальной публикации');return;}
     confirmed='';
     const x=await request('publish',{key:selected.key,platinum:Number(platinum),quantity:Number(quantity),manual_check:allowUnverified,stock_confirmed:confirmCachedStock},'Публикация WFM');
@@ -538,7 +549,7 @@
       <div class="tenno-item-dialog-data">
         {#if !isMod(selected)}<h2>{readable(selected)}</h2>{/if}
         <p>В наличии: {selected.quantity} · Ранг: {selected.rank??'—'}</p>
-        <div class="ux-price-pair"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
+        <div class="ux-price-pair tenno-item-market-strip"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
         <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цена проверена {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
         <div class="ux-market-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
         {#if isMod(selected)}
@@ -726,6 +737,25 @@
           <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
         </div>
+        {#if state.cached_inventory || (selected && selected.tradable==null)}
+          <div class="ux-inventory-permissions" aria-label="Разрешения на публикацию">
+            {#if state.cached_inventory}
+              <button type="button" class:enabled={confirmCachedStock} aria-pressed={confirmCachedStock} disabled={!selected || !!busy || Number(selected.quantity)<1}
+                onclick={()=>{confirmCachedStock=!confirmCachedStock;confirmed='';}}
+                title="Подтверди наличие товара в игре. Разрешение действует только для выбранного предмета и указанного количества.">
+                Старый снимок: {confirmCachedStock?'РАЗРЕШЁН':'ЗАПРЕЩЁН'}
+              </button>
+              <span>{selected?'Подтверди наличие '+quantity+' шт. в игре.':'Выбери предмет для подтверждения наличия.'}</span>
+            {/if}
+            {#if selected && selected.tradable==null}
+              <button type="button" class:enabled={allowUnverified} aria-pressed={allowUnverified} disabled={!!busy}
+                onclick={()=>{allowUnverified=!allowUnverified;confirmed='';}}
+                title="Включай только после самостоятельной проверки, что предмет обмениваемый в игре.">
+                Обмениваемость: {allowUnverified?'ПОДТВЕРЖДЕНА':'НЕ ПРОВЕРЕНА'}
+              </button>
+            {/if}
+          </div>
+        {/if}
         <div class="ux-filter-strip" aria-label="Категории предметов">
           {#each categories as c (c[0])}
             <button
@@ -773,7 +803,7 @@
             {/if}
           </section>
           <aside class="ux-feature-panel ux-context-panel ux-inventory-context-compact">
-            <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>{selected?'Рынок и продажа':'Выбери предмет'}</h2></div></div>
+            <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2 class="ux-inventory-selected-title" title={selected?itemName(selected):'Выбери предмет'}>{selected?itemName(selected):'Выбери предмет'}</h2></div></div>
             {#if selected}
               <div class="ux-context-title ux-inventory-product-card">
                 <div class="ux-context-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt="" onerror={e=>e.currentTarget.style.display='none'}/>{:else}◈{/if}</div>
