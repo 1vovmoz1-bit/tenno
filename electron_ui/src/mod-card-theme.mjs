@@ -1,12 +1,26 @@
-// Visual-only classification. Unknown metadata deliberately falls back to neutral bronze.
+// Visual themes never influence trading or item eligibility.
+const normalized = value => String(value ?? '').toLocaleLowerCase('ru-RU');
 export function modCardTheme(item) {
   if (!item) return 'common';
-  const text = [item.rarity, item.type, item.category, item.name, item.slug, item.game_ref]
-    .filter(value => typeof value === 'string').join(' ').toLowerCase();
-  if (/\b(requiem|реквием)\b/.test(text)) return 'requiem';
-  if (/\b(riven|разлома|разлом)\b/.test(text)) return 'riven';
-  if (/\b(primed|legendary|прайм|легендарн)/.test(text)) return 'primed';
-  if (/\b(rare|редк)/.test(text)) return 'rare';
-  if (/\b(uncommon|необычн)/.test(text)) return 'uncommon';
+  const kind = normalized([item.category,item.type,item.subtype].join(' '));
+  const name = normalized([item.name,item.display_name,item.slug,item.game_ref].join(' '));
+  const rarity = normalized(item.rarity);
+  if (/requiem|реквием/.test(kind+' '+name)) return 'requiem';
+  if (/riven|разлом/.test(kind+' '+name)) return 'riven';
+  if (/primed|legendary|прайм|легендарн/.test(rarity+' '+name)) return 'primed';
+  if (/uncommon|необычн/.test(rarity)) return 'uncommon';
+  if (/rare|редк/.test(rarity)) return 'rare';
+  // These families identify visual treatment, not the authoritative rarity of an item.
+  if (/archon|архонт|galvanized|гальваниз/.test(name)) return 'rare';
   return 'common';
 }
+export function sanitizeModCardText(value) {
+  return String(value ?? '')
+    .replace(/<br\s*\/?>/gi,'\n')
+    .replace(/<\/?[a-z][a-z0-9_:-]*(?:\s[^>]*)?>/gi,'')
+    .replace(/\s+([,.;:!?])/g,'$1')
+    .replace(/[ \t]{2,}/g,' ')
+    .trim();
+}
+export const sanitizeModCardLines = lines => (Array.isArray(lines)?lines:[lines])
+  .map(sanitizeModCardText).filter(Boolean);
