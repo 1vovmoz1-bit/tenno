@@ -24,3 +24,12 @@ export function sanitizeModCardText(value) {
 }
 export const sanitizeModCardLines = lines => (Array.isArray(lines)?lines:[lines])
   .map(sanitizeModCardText).filter(Boolean);
+
+/** Only draw ranks the metadata actually supports (WFCD fusionLimit). */
+export function modFusionPips(item) {
+  const limit = item?.fusion_limit;
+  const rank = item?.rank;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 15 ||
+      !Number.isInteger(rank) || rank < 0 || rank > limit) return [];
+  return Array.from({length:limit}, (_, index) => index < rank);
+}
