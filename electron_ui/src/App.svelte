@@ -1,11 +1,12 @@
 <script>
   import {onMount} from 'svelte';
+  import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
 
   const nav=[
-    {name:'Обзор',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
+    {name:'Обзор',label:'Главная',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
     {name:'Мои ордера',icon:'⇄'}, {name:'Торговые обращения',icon:'◉'},
     {name:'Аналитика',icon:'▥'}, {name:'Реликвии и события',icon:'◇'}, {name:'Настройки',icon:'⚙'}
   ];
@@ -402,10 +403,11 @@
   async function sound(){if(isDesktop())await window.tenno.test();}
   async function play(){try{tradeAudio.pause();tradeAudio.currentTime=0;await tradeAudio.play();}catch{notice('Звук заблокирован Windows: проверь устройство вывода',true);}}
   onMount(()=>{
+    const wheelListener=installWorkspaceWheel(workspaceElement);
     const secondTicker=setInterval(()=>{clockNow=Math.floor(Date.now()/1000);},1000);
     const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
-    if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
+    if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
     unsubs.push(window.tenno.onTrade(async x=>{
       if(!x.test)inquiries=[x,...inquiries].slice(0,80);
@@ -462,7 +464,7 @@
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
     request('status',{},'Подключение').then(async x=>{if(x)state={...state,...x};await loadInventory();if(state.connected)await fetchOrders();});
-    return ()=>{clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
+    return ()=>{wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
@@ -546,7 +548,7 @@
 <div class="shell" class:wukong-overview={page==='Обзор'} class:ux-workspace={['Инвентарь','Мои ордера','Аналитика'].includes(page)} class:inventory-story={page==='Инвентарь'} data-wukong-scene={page}>
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark">◈</span><div><strong>TENNO TRADE</strong></div></div>
-    <nav>{#each nav as item}<button class:active={page===item.name} onclick={()=>choosePage(item.name)}><span class="nav-icon">{item.icon}</span>{item.name}</button>{/each}</nav>
+    <nav>{#each nav as item}<button class:active={page===item.name} onclick={()=>choosePage(item.name)}><span class="nav-icon">{item.icon}</span>{item.label||item.name}</button>{/each}</nav>
   </aside>
   <main class="workspace" bind:this={workspaceElement}>
     {#key page}<div class="wukong-wind-transition" aria-hidden="true"></div>{/key}
@@ -956,7 +958,7 @@
           <button disabled={diagnosticsBusy} onclick={()=>diagnosticsAction('open')}>Открыть папку с логом</button>
         </div>
         <div class="code">%LOCALAPPDATA%\TennoTrade\logs\worldstate.txt</div>
-        <p class="muted">Для диагностики перейди в «Обзор», нажми «Обновить», подожди ответ и скопируй лог сюда. При размере больше 2 МБ создаются архивы worldstate.txt.1 и .2 — «Сохранить TXT» включает их тоже.</p>
+        <p class="muted">Для диагностики перейди на вкладку «Главная», нажми «Обновить», подожди ответ и скопируй лог сюда. При размере больше 2 МБ создаются архивы worldstate.txt.1 и .2 — «Сохранить TXT» включает их тоже.</p>
       </section>
       <section class="panel"><div class="panelhead"><h2>Диагностика</h2></div><div class="events">{#each feed.slice(0,20) as ev}<div class:error={ev.error}><span>{ev.when}</span>{ev.message}</div>{:else}<p>Нет событий</p>{/each}</div></section>
     {/if}
