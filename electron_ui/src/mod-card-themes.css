@@ -95,3 +95,32 @@
 @media (prefers-reduced-motion:reduce) {
   .tenno-item-dialog .tenno-mod-card {transition:none}
 }
+
+/* Stage 3: honest fusion progression and a lighter, quieter footer. */
+.tenno-item-dialog .tenno-mod-card .tenno-mod-name {
+  padding-top:9px;
+  line-height:1.19;
+  text-wrap:balance;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-stats {
+  margin-top:7px;
+  border-top-color:color-mix(in srgb,var(--mod-edge) 24%,transparent);
+  padding-top:6px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type {
+  margin-top:5px;
+  padding-top:6px;
+  background:linear-gradient(to bottom,color-mix(in srgb,var(--mod-haze) 42%,transparent),transparent);
+  font-size:9px;
+  letter-spacing:1.7px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion {
+  margin-top:4px;
+  min-height:11px;
+  line-height:1;
+  gap:4px;
+  font-size:9px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-fusion span:not(.filled) {
+  opacity:.65;
+}
