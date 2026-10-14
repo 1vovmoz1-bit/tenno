@@ -17,10 +17,10 @@ export function installWorkspaceWheel(workspace) {
   };
   function render() {
     if (!panel) return;
-    panel.textContent = 'КОЛЁСИКО · диагностика (Ctrl+Shift+F9)\\n' +
-      'Событий: ' + count + ' / внутри страницы: ' + captured + '\\n' +
+    panel.textContent = 'КОЛЁСИКО · диагностика (Ctrl+Shift+F9)\n' +
+      'Событий: ' + count + ' / внутри страницы: ' + captured + '\n' +
       'workspace scrollTop: ' + Math.round(workspace.scrollTop) + ' / ' +
-      Math.round(Math.max(0, workspace.scrollHeight - workspace.clientHeight)) + '\\n' + last;
+      Math.round(Math.max(0, workspace.scrollHeight - workspace.clientHeight)) + '\n' + last;
   }
   function onWheel(event) {
     if (panel) {
@@ -34,8 +34,8 @@ export function installWorkspaceWheel(workspace) {
       last = 'deltaY: ' + Math.round(event.deltaY) +
         ' · cancelable: ' + event.cancelable +
         ' · defaultPrevented: ' + event.defaultPrevented +
-        '\\nпод курсором: ' + (target?.className?.baseVal || target?.className || target?.tagName || 'неизвестно').toString().slice(0,58) +
-        '\\nскролл-контейнер: ' + (nativeScroller?.className || 'не обнаружен');
+        '\nпод курсором: ' + (target?.className?.baseVal || target?.className || target?.tagName || 'неизвестно').toString().slice(0,58) +
+        '\nскролл-контейнер: ' + (nativeScroller?.className || 'не обнаружен');
       render();
     }
     if (!event.deltaY || event.ctrlKey || event.metaKey || event.shiftKey) return;
