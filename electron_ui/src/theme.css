@@ -966,41 +966,7 @@ body{background:#08121b}
 .ux-workspace .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art img{
   object-fit:contain;object-position:center;width:100%;height:100%;
 }
-.ux-workspace .ux-inventory-context-compact .ux-inventory-product-info>strong{
-  font-size:16px;line-height:1.23;
-}
 .ux-workspace .ux-inventory-context-compact .ux-inventory-sale-detail{padding-top:8px}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-strip{
-  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;
-  overflow:hidden;border:1px solid #725a3a;border-radius:6px;
-  background:linear-gradient(110deg,#203337,#142830);
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell{
-  display:flex;flex-direction:column;justify-content:center;min-width:0;
-  padding:10px 12px;gap:5px;
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell+div{
-  border-left:1px solid rgba(174,141,88,.38);
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell small{
-  font-size:10px;line-height:1.2;color:#c5a475;letter-spacing:.6px;
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell strong{
-  font-size:20px;line-height:1.2;color:#f6d39b;font-weight:750;
-  font-variant-numeric:tabular-nums;
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell .plat-inline{
-  display:inline-flex;align-items:center;gap:6px;color:inherit;font-size:inherit;white-space:nowrap;
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell .plat-inline>span{
-  color:inherit;font-size:inherit;letter-spacing:normal;
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-market-cell .tenno-currency-icon-platinum{
-  width:18px;height:18px;flex:none;
-}
-.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-caption{
-  margin:15px 0 9px;color:#e5bd80;font-size:13px;font-weight:750;
-}
 .ux-workspace .ux-inventory-context-compact .ux-inventory-sale-metrics{
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
 }
@@ -1061,4 +1027,59 @@ body{background:#08121b}
 }
 .tenno-item-dialog-data .tenno-item-market-strip .tenno-currency-icon-platinum{
   width:20px;height:20px;flex:none;
+}
+
+/* Inventory: the two editable values share ONE compact panel.
+   SELL and BUY are inline reference values, never a second table. */
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card{
+  grid-template-columns:112px minmax(0,1fr);
+  gap:12px;margin:9px 0 7px;padding:10px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art{
+  width:112px;height:112px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-info{
+  gap:8px;min-width:0;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-product-description{
+  font-size:12px;line-height:1.4;-webkit-line-clamp:4;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics{
+  grid-template-columns:repeat(2,minmax(0,1fr));gap:0;
+  overflow:hidden;border:1px solid #987144;border-radius:6px;
+  background:linear-gradient(110deg,#1b333d,#122632);
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics>div{
+  min-width:0;padding:9px 10px;border:0;border-radius:0;
+  background:transparent;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics>div+div{
+  border-left:1px solid rgba(201,153,89,.39);
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics>div:focus-within{
+  border:0;box-shadow:inset 0 0 0 1px rgba(226,179,113,.42);
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics label{
+  margin-bottom:4px;font-size:10px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics .ux-inventory-editable-value{
+  min-height:32px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics .ux-inventory-editable-value input{
+  height:32px;font-size:27px;line-height:1.1;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-unified-metrics .ux-inventory-editable-value img{
+  width:21px;height:21px;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-market-hint,
+.ux-workspace .ux-inventory-context-compact .ux-inventory-stock-hint{
+  display:block;margin-top:7px;min-height:13px;
+  font:500 9.5px/1.3 'Segoe UI',sans-serif;
+  color:#aebfc8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-price-note{
+  margin-top:5px;font-size:10px;min-height:0;
+}
+.ux-workspace .ux-inventory-context-compact .ux-inventory-sale-links{
+  margin-top:10px;padding-top:8px;
 }

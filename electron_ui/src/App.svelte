@@ -806,36 +806,21 @@
             <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2 class="ux-inventory-selected-title" title={selected?itemName(selected):'Выбери предмет'}>{selected?itemName(selected):'Выбери предмет'}</h2></div></div>
             {#if selected}
               <div class="ux-context-title ux-inventory-product-card">
-                <div class="ux-context-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt="" onerror={e=>e.currentTarget.style.display='none'}/>{:else}◈{/if}</div>
+                <div class="ux-context-art">{#if picture(selected.image)}<img src={picture(selected.image)} alt={itemName(selected)} onerror={e=>e.currentTarget.style.display='none'}/>{:else}◈{/if}</div>
                 <div class="ux-inventory-product-info">
-                  <strong title={itemName(selected)}>{itemName(selected)}</strong>
                   <p class="ux-inventory-product-description" title={itemDescription(selected)}>{itemDescription(selected)}</p>
                   <small class="ux-inventory-product-stock">В наличии: <b>{selected.quantity}</b> шт.</small>
                 </div>
               </div>
               <div class="ux-detail-body ux-inventory-sale-detail">
-                <div class="ux-inventory-market-strip" aria-label="Цены покупки и продажи на WFM">
-                  <div class="ux-inventory-market-cell">
-                    <small>SELL · пл.</small>
-                    <strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong>
-                  </div>
-                  <div class="ux-inventory-market-cell">
-                    <small>BUY · пл.</small>
-                    <strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong>
-                  </div>
-                </div>
-                <div class="ux-inventory-price-note" title="Цена проверяется автоматически при выборе предмета. Свежий результат сохраняется локально.">
-                  {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
-                  {#if selected.price_reference_only} · справочная{/if}
-                </div>
-                <div class="ux-inventory-sale-caption">Выставить ордер</div>
-                <div class="ux-inventory-sale-metrics" aria-label="Редактируемые цена и количество">
+                <div class="ux-inventory-sale-metrics ux-inventory-unified-metrics" aria-label="Цена, количество и рыночные ориентиры">
                   <div>
-                    <label for="inventory-sale-platinum">Цена, пл.</label>
+                    <label for="inventory-sale-platinum">Цена продажи, пл.</label>
                     <div class="ux-inventory-editable-value">
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
                       <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>confirmed=''} disabled={!!busy}/>
                     </div>
+                    <small class="ux-inventory-market-hint" title="Рыночные цены SELL и BUY, а не выбранная цена ордера">Рынок: SELL {fmt(selected.sell)} · BUY {fmt(selected.buy)}</small>
                   </div>
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
@@ -843,7 +828,12 @@
                       <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{confirmCachedStock=false;confirmed='';}} disabled={!!busy}/>
                       <span class="ux-inventory-quantity-unit">шт.</span>
                     </div>
+                    <small class="ux-inventory-stock-hint">По снимку: {selected.quantity} шт.</small>
                   </div>
+                </div>
+                <div class="ux-inventory-price-note" title="Цена проверяется автоматически при выборе предмета. Свежий результат сохраняется локально.">
+                  {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
+                  {#if selected.price_reference_only} · справочная{/if}
                 </div>
                 {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
                 {#if state.cached_inventory && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
