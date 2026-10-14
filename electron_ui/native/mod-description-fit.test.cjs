@@ -28,7 +28,7 @@ test('fit selects largest actually fitting size and keeps a minimum for scrollin
 test('Svelte attaches fit to the real mod card, not a separate preview',()=>{
   assert.match(ui,/import \{descriptionLines, fitModDescription\}/);
   assert.match(ui,/use:fitModDescription=\{modCardVersion\}/);
-  assert.match(ui,/title=\{modCardLines\.join/);
+  assert.match(ui,/title=\{modCardDisplayLines\.join/);
   assert.match(css,/\.tenno-item-dialog \.tenno-mod-stats\{/);
   assert.match(css,/overflow-y:auto/);
 });
