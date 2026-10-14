@@ -87,6 +87,12 @@ def inventory_art_candidates(item, metadata_record, catalog_row, parent_index):
         add(parent)
         add(related_key)
         add(direct_key)
+    elif item.source in ('MiscItems', 'SpecialItems', 'Consumables',
+                         'FusionTreasures', 'EmailItems', 'CrewShipRawSalvage'):
+        # WFM often has a specific product icon where WFCD offers shared art.
+        add(market_key)
+        add(direct_key)
+        add(related_key)
     else:
         add(direct_key)
         add(market_key)
