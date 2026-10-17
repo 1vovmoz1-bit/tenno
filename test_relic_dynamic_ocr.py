@@ -77,6 +77,15 @@ class LayoutTests(unittest.TestCase):
             self.assertIs(got, sentinel)
             self.assertEqual(legacy.call_args.args[2], manual)
 
+    def test_background_polling_skips_expensive_legacy_ocr(self):
+        # Most frames are gameplay, not reward screens: no repeat OCR storm.
+        with patch('relic_scanner.recognize_rewards_quick',
+                   side_effect=AssertionError('Should not start second OCR')):
+            rows = recognize_rewards_adaptive(
+                FakeScreenshot((1533, 879)), CATALOG, DEFAULT_ROI,
+                word_reader=lambda _: [], allow_fallback=False)
+            self.assertEqual(sum(bool(r.slug) for r in rows), 0)
+
     def test_word_recognition_does_not_need_an_ocr_engine(self):
         image = FakeScreenshot((1533, 879))
         words = captions((370, 611, 852, 1093), 306)
