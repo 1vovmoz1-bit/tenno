@@ -296,3 +296,115 @@ def recognize_rewards_quick(image, catalog: list[dict], roi=DEFAULT_ROI, *,
                     except Exception:
                         pass
     return found
+
+def read_reward_caption_words(image) -> list[tuple[float, float, float, str]]:
+    """Read reward captions in one OCR pass, preserving on-screen word positions.
+
+    The reward selection is anchored close to the bottom of the game viewport.
+    Unlike a percentage-based ROI, this stays aligned when window height changes.
+    Screenshots and OCR text are never saved or sent to the network.
+    """
+    from PIL import ImageOps, ImageEnhance
+    import pytesseract
+    w, h = image.size
+    # Include both lines of each reward name, but exclude player labels below.
+    left, right = round(w * .09), round(w * .91)
+    top, bottom = max(0, h - 605), min(h, max(0, h - 515))
+    if right - left < 200 or bottom - top < 25:
+        return []
+    region = image.crop((left, top, right, bottom))
+    gray = ImageOps.autocontrast(ImageOps.grayscale(region))
+    prepared = ImageEnhance.Contrast(ImageOps.invert(gray)).enhance(1.5)
+    prepared = prepared.resize((prepared.width * 2, prepared.height * 2))
+    pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
+    try:
+        data = pytesseract.image_to_data(
+            prepared, lang='rus+eng', config='--psm 11',
+            output_type=pytesseract.Output.DICT, timeout=2.5)
+    except (pytesseract.TesseractError, RuntimeError) as exc:
+        raise RuntimeError('OCR подписей наград недоступен: ' + str(exc)[:140]) from exc
+    words = []
+    for i, text in enumerate(data.get('text', [])):
+        word = str(text).strip()
+        try:
+            conf = float(data['conf'][i])
+            x = left + (float(data['left'][i]) + float(data['width'][i]) / 2) / 2
+            y = top + (float(data['top'][i]) + float(data['height'][i]) / 2) / 2
+            height = float(data['height'][i]) / 2
+        except (ValueError, TypeError, IndexError, KeyError):
+            continue
+        if conf >= 10 and len(word) > 1 and word:
+            words.append((x, y, height, word))
+    return words
+
+
+def match_positioned_rewards(words, catalog: list[dict], image_size) -> list[RewardMatch]:
+    """Group OCR tokens into four columns without assuming fixed X coordinates."""
+    w, h = image_size
+    if not words:
+        return [RewardMatch(raw='', problem='Подписи наград не прочитаны') for _ in range(4)]
+    # Four columns stay equal-width; candidate origins allow for UI offsets and
+    # letterboxing without requiring extra Tesseract processes.
+    widths = (min(w * .88, w * .62), min(w * .88, w * .66))
+    centers = (w / 2, h / 2 + 290, w / 2 - 65, w / 2 + 65)
+    best = None
+    best_score = (-1, -1.0)
+    cache = {}
+    for span in widths:
+        for center in centers:
+            left = center - span / 2
+            groups = [[] for _ in range(4)]
+            for x, y, height, word in words:
+                index = int((x - left) / (span / 4))
+                if 0 <= index < 4:
+                    groups[index].append((x, y, height, word))
+            matches = []
+            for group in groups:
+                if not group:
+                    matches.append(RewardMatch(raw='', problem='Не удалось прочитать название'))
+                    continue
+                rows = []
+                for x, y, height, word in sorted(group, key=lambda token: (token[1], token[0])):
+                    row = next((line for line in rows
+                                if abs(y - line[0]) <= max(7, height * .70)), None)
+                    if row is None:
+                        rows.append([y, [(x, word)]])
+                    else:
+                        row[1].append((x, word))
+                lines = [' '.join(text for _, text in sorted(row[1]))
+                         for row in sorted(rows, key=lambda line: line[0])]
+                candidate = '\n'.join(lines)
+                if candidate not in cache:
+                    cache[candidate] = best_catalog_match([candidate], catalog)
+                matches.append(cache[candidate])
+            n = sum(bool(match.slug) for match in matches)
+            score = (n, sum(match.score for match in matches if match.slug))
+            if score > best_score:
+                best_score, best = score, matches
+    return best
+
+
+def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
+                               word_reader=read_reward_caption_words):
+    """Use a single layout-aware OCR pass, with existing calibrated OCR fallback.
+
+    A manually adjusted ROI keeps its prior four-card behavior. The stock ROI
+    uses positional OCR so captions do not disappear when viewport size changes.
+    """
+    region = validate_roi(roi)
+    if region != DEFAULT_ROI:
+        return recognize_rewards_quick(image, catalog, region, fallback=True)
+    try:
+        found = match_positioned_rewards(word_reader(image), catalog, image.size)
+    except RuntimeError:
+        # An OCR package failure is not a reason to discard the already working
+        # manual four-card scanner; let it report failure if that also fails.
+        return recognize_rewards_quick(image, catalog, region, fallback=True)
+    if sum(bool(match.slug) for match in found) >= 2:
+        return found
+    # Legacy path remains a guarded fallback for unusual UI scales, not the
+    # primary source of reward coordinates.
+    legacy = recognize_rewards_quick(image, catalog, region, fallback=True)
+    if sum(bool(match.slug) for match in legacy) > sum(bool(match.slug) for match in found):
+        return legacy
+    return found
