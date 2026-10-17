@@ -870,7 +870,9 @@ class Engine:
                 self.relic_monitor=RelicAutoMonitor(self.relic_events,
                     catalog_getter=lambda: self.catalog,
                     roi_getter=lambda:self.relic_roi,
-                    screen_fallback_getter=lambda:False)
+                    # EE.log reward signals vary; use guarded visual detection
+                    # only while Warframe is focused (no game memory or input).
+                    screen_fallback_getter=lambda:True)
                 self.relic_monitor.start()
         else:
             if self.relic_monitor is not None:
