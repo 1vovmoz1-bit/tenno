@@ -321,7 +321,7 @@ def read_reward_caption_words(image) -> list[tuple[float, float, float, str]]:
     w, h = image.size
     # Include both lines of each reward name, but exclude player labels below.
     left, right = round(w * .09), round(w * .91)
-    top, bottom = max(0, h - 605), min(h, max(0, h - 515))
+    top, bottom = max(0, h - 590), min(h, max(0, h - 520))
     if right - left < 200 or bottom - top < 25:
         return []
     region = image.crop((left, top, right, bottom))
@@ -355,10 +355,14 @@ def match_positioned_rewards(words, catalog: list[dict], image_size) -> list[Rew
     w, h = image_size
     if not words:
         return [RewardMatch(raw='', problem='Подписи наград не прочитаны') for _ in range(4)]
-    # Four columns stay equal-width; candidate origins allow for UI offsets and
-    # letterboxing without requiring extra Tesseract processes.
-    widths = (min(w * .88, w * .62), min(w * .88, w * .66))
-    centers = (w / 2, h / 2 + 290, w / 2 - 65, w / 2 + 65)
+    # Warframe keeps the four reward cards close to 960 physical pixels
+    # across the supplied 1240/1485/1533-wide screenshots. The former
+    # 62–66%-of-screen grid splits words across adjacent rewards at 1240px.
+    # Keep proportional layouts as alternatives for other UI scales.
+    widths = (min(w * .9, 966), min(w * .9, w * .78),
+              min(w * .9, w * .66))
+    # Column offsets depend on the viewport width, NEVER its height.
+    centers = (w / 2, w / 2 - 45, w / 2 + 45)
     best = None
     best_score = (-1, -1.0)
     cache = {}
