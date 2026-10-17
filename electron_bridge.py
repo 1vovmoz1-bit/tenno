@@ -905,6 +905,8 @@ class Engine:
                           'origin':origin, 'scan_ms':timing[0] if timing else None,
                           'detection_ms':timing[1] if len(timing)>1 else None}})
                     self.relic_prices.schedule([m.slug for m in matches if m.slug], urgent=True)
+                elif name == 'relic_auto_status':
+                    send({'event':'relic_auto_status','value':{'state':str(data)[:40]}})
                 elif name == 'relic_auto_error':
                     send({'event':'notice','value':str(data)[:200]})
             except Exception as exc:
