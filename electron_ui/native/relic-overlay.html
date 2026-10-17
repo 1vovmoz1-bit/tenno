@@ -4,55 +4,123 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
+:root{color-scheme:dark;--gold:#e6bd78;--gold-deep:#906735;--muted:#9cb2bb;--cyan:#86c8db;--ink:#08141d}
 *{box-sizing:border-box}
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;font-family:'Segoe UI',sans-serif;color:#e8dfc9}
-.shell{height:100%;padding:10px 12px;border:1px solid rgba(208,158,83,.90);border-radius:9px;background:rgba(6,18,27,.96);box-shadow:inset 0 1px 0 rgba(238,195,126,.13)}
-.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px}
-.head strong{font-size:12px;color:#edc483;letter-spacing:.10em}
-.head small{font-size:10px;color:#9cb2ba;white-space:nowrap}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
-.reward{min-width:0;padding:8px;border:1px solid #405160;border-radius:5px;background:linear-gradient(#182934,#0b1c26)}
-.reward .number{color:#d6a968;font-size:9px;letter-spacing:.05em}
-.reward .name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;height:30px;line-height:15px;font-weight:600;font-size:11px;overflow-wrap:anywhere}
-.reward .metrics{display:flex;justify-content:space-between;gap:5px;margin-top:5px;font-size:10px;color:#a9bdc5}
-.reward .metrics b{color:#ebc17e;font-size:11px;font-variant-numeric:tabular-nums}
-.reward .metrics span{white-space:nowrap}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:#f1e9d8;font-family:'Segoe UI',Tahoma,sans-serif}
+.deck{height:100%;display:flex;flex-direction:column;gap:6px;padding:5px 7px 8px;pointer-events:none;user-select:none}
+.heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 11px;height:24px;min-height:24px;border:1px solid rgba(188,143,81,.54);border-radius:5px;background:linear-gradient(90deg,rgba(8,19,29,.95),rgba(8,19,29,.78));box-shadow:0 3px 12px rgba(0,0,0,.36)}
+.brand{font-family:Georgia,'Times New Roman',serif;color:var(--gold);letter-spacing:.11em;font-size:12px;font-weight:700;white-space:nowrap}
+.brand .crest{font-family:serif;font-size:16px;color:#f4d49b;vertical-align:-1px;margin-right:5px}
+#status{font-size:10px;color:#c5d1d4;max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+.grid{min-height:0;flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.reward{position:relative;min-width:0;overflow:hidden;padding:10px 11px 11px;border:1px solid rgba(193,141,70,.68);border-radius:7px;background:linear-gradient(145deg,rgba(27,45,51,.97),rgba(6,19,29,.97) 64%,rgba(5,17,25,.98));box-shadow:inset 0 1px rgba(244,203,142,.14),0 5px 17px rgba(0,0,0,.40)}
+.reward::before{content:'';position:absolute;right:4px;top:4px;width:18px;height:18px;border-top:1px solid rgba(236,189,100,.68);border-right:1px solid rgba(236,189,100,.68);border-radius:0 3px 0 0;pointer-events:none}
+.reward::after{content:'';position:absolute;left:0;bottom:0;height:2px;width:45%;background:linear-gradient(90deg,#c89a4b,transparent);pointer-events:none}
+.reward.best{border-color:#ecc584;box-shadow:inset 0 1px rgba(255,227,167,.24),0 0 13px rgba(202,144,58,.16),0 5px 18px rgba(0,0,0,.34)}
+.reward.unresolved{border-color:rgba(121,139,144,.44)}
+.reward .top{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:12px;line-height:1}
+.number{font-size:9px;font-weight:700;letter-spacing:.13em;color:#dcb578}
+.rank{font-size:9px;color:#f6dcaa;letter-spacing:.035em;font-weight:700;visibility:hidden;white-space:nowrap}
+.reward.best .rank{visibility:visible}
+.identity{display:flex;align-items:center;gap:9px;height:75px;padding:6px 0;min-width:0}
+.art{position:relative;flex:none;width:58px;height:58px;border:1px solid rgba(194,149,82,.55);border-radius:6px;background:radial-gradient(circle at 50% 36%,#243c43,#0d1e27 72%);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.art::before{content:'';position:absolute;inset:4px;border:1px solid rgba(230,180,104,.13);border-radius:3px}
+.art-fallback{font-family:Georgia,serif;font-size:26px;color:#cba468;text-shadow:0 0 9px rgba(203,167,108,.16)}
+.art-img{position:absolute;inset:4px;width:calc(100% - 8px);height:calc(100% - 8px);object-fit:contain;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+[hidden]{display:none!important}
+.name{min-width:0;flex:1;max-height:60px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-height:16px;font-size:12.5px;font-weight:650;overflow-wrap:anywhere;hyphens:auto;color:#f4e6c8}
+.unresolved .name{font-weight:500;color:#a8b9c2}
+.stats{display:grid;grid-template-columns:1fr 1fr .83fr;gap:0;padding-top:8px;margin-top:1px;border-top:1px solid rgba(200,157,91,.39);align-items:start}
+.stat{min-width:0;display:flex;flex-direction:column;gap:3px;padding-left:9px;border-left:1px solid rgba(192,149,85,.22)}
+.stat:first-child{padding-left:0;border-left:0}
+.stat-label{color:#94afb9;font-size:9px;font-weight:650;letter-spacing:.055em;white-space:nowrap}
+.stat-value{color:#c5d3d9;font-size:17px;font-weight:700;white-space:nowrap;line-height:24px;font-variant-numeric:tabular-nums}
+.stat.primary .stat-value{color:#f1c77f;font-size:24px}
+.stat.ducat .stat-value{color:#86bbce}
+.symbol{font-family:Georgia,serif;font-size:10px;margin-left:2px;vertical-align:2px;color:#b1c0c5}
+@media(max-width:750px){
+  .deck{gap:4px;padding:4px 5px 6px}
+  .heading{height:21px;min-height:21px}
+  .brand{font-size:10px}
+  #status{font-size:9px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .reward{padding:7px 9px}
+  .identity{height:56px;padding:3px 0}
+  .art{width:40px;height:40px}
+  .name{font-size:11.5px;line-height:14px;max-height:42px}
+  .stats{padding-top:5px}
+  .stat-value{font-size:14px;line-height:18px}
+  .stat.primary .stat-value{font-size:18px}
+  .stat-label{font-size:8px}
+}
 </style>
 </head>
 <body>
-<section class="shell">
-  <div class="head"><strong>✧ TENNO TRADE · РЕЛИКВИИ</strong><small id="status">Награды Warframe</small></div>
+<section class="deck">
+  <div class="heading"><strong class="brand"><span class="crest">✧</span>TENNO TRADE <span aria-hidden="true">·</span> НАГРАДЫ РЕЛИКВИЙ</strong><small id="status">WARFRAME MARKET</small></div>
   <div class="grid">
-    <div class="reward"><div class="number">НАГРАДА 1</div><div class="name"></div><div class="metrics"><span>SELL <b class="sell">—</b></span><span>BUY <b class="buy">—</b></span><span>Д <b class="ducats">—</b></span></div></div>
-    <div class="reward"><div class="number">НАГРАДА 2</div><div class="name"></div><div class="metrics"><span>SELL <b class="sell">—</b></span><span>BUY <b class="buy">—</b></span><span>Д <b class="ducats">—</b></span></div></div>
-    <div class="reward"><div class="number">НАГРАДА 3</div><div class="name"></div><div class="metrics"><span>SELL <b class="sell">—</b></span><span>BUY <b class="buy">—</b></span><span>Д <b class="ducats">—</b></span></div></div>
-    <div class="reward"><div class="number">НАГРАДА 4</div><div class="name"></div><div class="metrics"><span>SELL <b class="sell">—</b></span><span>BUY <b class="buy">—</b></span><span>Д <b class="ducats">—</b></span></div></div>
+    <article class="reward unresolved"><div class="top"><span class="number">01 / НАГРАДА</span><span class="rank">◆ МАКС. SELL</span></div><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary"><span class="stat-label">SELL · ПЛ.</span><span class="stat-value"><b class="sell">—</b><small class="symbol">◆</small></span></div><div class="stat"><span class="stat-label">BUY · ПЛ.</span><span class="stat-value"><b class="buy">—</b></span></div><div class="stat ducat"><span class="stat-label">ДУКАТЫ</span><span class="stat-value"><b class="ducats">—</b></span></div></div></article>
+    <article class="reward unresolved"><div class="top"><span class="number">02 / НАГРАДА</span><span class="rank">◆ МАКС. SELL</span></div><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary"><span class="stat-label">SELL · ПЛ.</span><span class="stat-value"><b class="sell">—</b><small class="symbol">◆</small></span></div><div class="stat"><span class="stat-label">BUY · ПЛ.</span><span class="stat-value"><b class="buy">—</b></span></div><div class="stat ducat"><span class="stat-label">ДУКАТЫ</span><span class="stat-value"><b class="ducats">—</b></span></div></div></article>
+    <article class="reward unresolved"><div class="top"><span class="number">03 / НАГРАДА</span><span class="rank">◆ МАКС. SELL</span></div><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary"><span class="stat-label">SELL · ПЛ.</span><span class="stat-value"><b class="sell">—</b><small class="symbol">◆</small></span></div><div class="stat"><span class="stat-label">BUY · ПЛ.</span><span class="stat-value"><b class="buy">—</b></span></div><div class="stat ducat"><span class="stat-label">ДУКАТЫ</span><span class="stat-value"><b class="ducats">—</b></span></div></div></article>
+    <article class="reward unresolved"><div class="top"><span class="number">04 / НАГРАДА</span><span class="rank">◆ МАКС. SELL</span></div><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary"><span class="stat-label">SELL · ПЛ.</span><span class="stat-value"><b class="sell">—</b><small class="symbol">◆</small></span></div><div class="stat"><span class="stat-label">BUY · ПЛ.</span><span class="stat-value"><b class="buy">—</b></span></div><div class="stat ducat"><span class="stat-label">ДУКАТЫ</span><span class="stat-value"><b class="ducats">—</b></span></div></div></article>
   </div>
 </section>
 <script>
 'use strict';
 const cards=Array.from(document.querySelectorAll('.reward'));
-const price=value=>Number.isFinite(value)&&value>=0?String(value):'—';
-const fillPrice=(card,market)=>{
-  card.querySelector('.sell').textContent=price(market?.sell);
-  card.querySelector('.buy').textContent=price(market?.buy);
-};
+const status=document.getElementById('status');
+const value=number=>Number.isFinite(number)&&number>=0?String(number):'—';
+const marketPrices=new Map();
+function updateRanking(){
+  const prices=cards.map(card=>({card,price:marketPrices.get(card.dataset.slug)?.sell}))
+    .filter(row=>cardHasReward(row.card)&&Number.isFinite(row.price)&&row.price>=0);
+  const best=prices.length>=2?Math.max(...prices.map(row=>row.price)):null;
+  const unique=best!==null&&prices.filter(row=>row.price===best).length===1;
+  for(const card of cards)card.classList.toggle('best',unique&&
+    cardHasReward(card)&&marketPrices.get(card.dataset.slug)?.sell===best);
+}
+function cardHasReward(card){return typeof card.dataset.slug==='string'&&card.dataset.slug.length>0;}
+function setPrices(card,market){
+  card.querySelector('.sell').textContent=value(market?.sell);
+  card.querySelector('.buy').textContent=value(market?.buy);
+}
+function setArtwork(card,key){
+  const image=card.querySelector('.art-img');
+  const fallback=card.querySelector('.art-fallback');
+  image.onload=null;image.onerror=null;image.hidden=true;fallback.hidden=false;
+  image.removeAttribute('src');
+  if(typeof key!=='string'||!/^wfm\/[a-z0-9_\/.-]+\.(png|jpe?g|webp)$/i.test(key)||
+     key.includes('..')||key.length>220)return;
+  image.onload=()=>{image.hidden=false;fallback.hidden=true;};
+  image.onerror=()=>{image.hidden=true;fallback.hidden=false;};
+  // Transient fetch: only four visible reward icons, never the inventory disk cache.
+  image.src='tenno-image://asset/item?key='+encodeURIComponent(key)+'&transient=1';
+}
 window.tradeOverlay.onRelic(payload=>{
   const matches=Array.isArray(payload?.matches)?payload.matches.slice(0,4):[];
-  document.getElementById('status').textContent=matches.some(item=>item?.slug)
-    ?'Цены WFM · пл. | Д — дукаты'
-    :'Не распознано · проверь OCR и окно игры';
-  for(let i=0;i<cards.length;i++){
-    const card=cards[i],item=matches[i];
-    card.dataset.slug=typeof item?.slug==='string'?item.slug:'';
+  marketPrices.clear();
+  const recognized=matches.filter(item=>typeof item?.slug==='string'&&item.slug).length;
+  status.textContent=recognized?
+    recognized+' / 4 ОПОЗНАНО · ЦЕНЫ WFM':
+    'НАГРАДЫ НЕ РАСПОЗНАНЫ · ПРОВЕРЬ OCR';
+  cards.forEach((card,i)=>{
+    const item=matches[i];
+    const slug=typeof item?.slug==='string'?item.slug:'';
+    card.dataset.slug=slug;
+    card.classList.toggle('unresolved',!slug);
     card.querySelector('.name').textContent=item?.name||item?.problem||'Не распознано';
-    card.querySelector('.ducats').textContent=price(item?.ducats);
-    fillPrice(card,item?.market);
-  }
+    card.querySelector('.ducats').textContent=value(item?.ducats);
+    setPrices(card,item?.market);
+    setArtwork(card,item?.imageKey);
+    if(slug)marketPrices.set(slug,item?.market||{});
+  });
+  updateRanking();
 });
 window.tradeOverlay.onRelicPrice(update=>{
   if(typeof update?.slug!=='string'||!update.slug)return;
-  for(const card of cards)if(card.dataset.slug===update.slug)fillPrice(card,update.market);
+  marketPrices.set(update.slug,update.market||{});
+  for(const card of cards)if(card.dataset.slug===update.slug)setPrices(card,update.market);
+  updateRanking();
 });
 </script>
 </body>
