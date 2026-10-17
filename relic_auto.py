@@ -226,6 +226,11 @@ class RelicAutoMonitor:
                                   allow_empty=(attempt == 1)):
                         self._next_visual = self.now()+16
                         break
+                    if attempt == 1:
+                        # Even a failed OCR runtime must not silently discard
+                        # an EE.log-confirmed reward selection screen.
+                        self.events.put(('relic_auto_unreadable', None))
+                        self._next_visual = self.now()+16
             elif self.screen_fallback_getter() and self.now() >= self._next_visual:
                 self._next_visual = self.now() + 5.0
                 if self.now() - self._last_success < 14:
