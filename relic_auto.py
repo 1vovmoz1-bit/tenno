@@ -96,7 +96,9 @@ def should_display(matches, *, source: str = 'log') -> bool:
     count = sum(bool(m.slug) for m in matches)
     if source == 'log':
         return count >= 1
-    return count >= 3 and len({m.slug for m in matches if m.slug}) >= 2
+    # Two distinct catalog-verified rewards are sufficient for a four-choice
+    # reward screen; requiring three hid valid screens with one OCR miss.
+    return count >= 2 and len({m.slug for m in matches if m.slug}) >= 2
 
 
 @dataclass(frozen=True)
@@ -165,7 +167,7 @@ class RelicAutoMonitor:
             matches = (self.recognize(frame, catalog, self.roi_getter(), origin)
                        if self.recognize else
                        recognize_rewards_quick(frame, catalog, self.roi_getter(),
-                                               fallback=False))
+                                               fallback=True))
             # Drop screenshots ASAP; never send raw screen data to events/Internet.
             del frame
             if not should_display(matches, source=origin):
