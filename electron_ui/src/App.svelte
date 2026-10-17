@@ -42,7 +42,7 @@
   let worldError=$state(''),worldRefreshing=$state(false);
   let diagnosticsBusy=$state(false);
   let prepared=$state([]),skipped=$state([]);
-  let relicMatches=$state([]),relicAuto=$state(false),relicRoi=$state('0.085, 0.38, 0.915, 0.66'),marketStatus=$state('unknown');
+  let relicMatches=$state([]),relicAuto=$state(false),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
   let clockNow=$state(Math.floor(Date.now()/1000));
   let tradeAudio,unsubs=[];
   let overviewOrdersLoaded=$state(false);
@@ -392,7 +392,7 @@
   async function marketStats(){const x=await request('market_week',{limit:10},'История закрытых ордеров WFM');if(x){market=x.items||[];scope=x.scope||'';notice(`Проанализировано предметов: ${x.scanned}`);}}
   async function saveCost(){const x=await request('cost_set',{name:basisName,value:basisValue},'Сохраняю себестоимость');if(x){notice(`Себестоимость сохранена: ${x.name}`);await fetchStats();}}
   async function setMarketStatus(next){const x=await request('wfm_status',{status:next},'Изменяю статус WFM');if(x)notice('Статус запрошен, ждём подтверждения WFM');}
-  async function scanRelic(){const x=await request('relic_scan',{},'Распознаю экран наград');if(x){relicMatches=x.matches||[];notice(`OCR завершён за ${(Number(x.scan_ms||0)/1000).toFixed(1)} с, проверь результаты`);}}
+  async function scanRelic(){const x=await request('relic_scan',{},'Распознаю экран наград');if(x){relicMatches=x.matches||[];notice(relicMatches.some(m=>m?.slug)?`OCR завершён за ${(Number(x.scan_ms||0)/1000).toFixed(1)} с, проверь результаты`:'OCR не распознал награды: проверь область и захват экрана Warframe',!relicMatches.some(m=>m?.slug));}}
   async function toggleRelic(){const x=await request('relic_auto',{enabled:!relicAuto},'Автосканер реликвий');if(x){relicAuto=x.enabled;notice('Автосканер '+(x.enabled?'включён':'выключен'));}}
   async function saveRoi(){
     const nums=relicRoi.split(',').map(x=>Number(x.trim()));

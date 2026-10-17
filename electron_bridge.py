@@ -836,7 +836,7 @@ class Engine:
         start=time.monotonic()
         frame = ImageGrab.grab(all_screens=False)
         try:
-            matches=recognize_rewards_quick(frame,self.catalog,self.relic_roi,fallback=False)
+            matches=recognize_rewards_quick(frame,self.catalog,self.relic_roi,fallback=True)
         finally:
             del frame  # Never persist a screenshot or send it to Electron.
         result=self._relic_match_rows(matches)
