@@ -101,6 +101,50 @@ def should_display(matches, *, source: str = 'log') -> bool:
     return count >= 2 and len({m.slug for m in matches if m.slug}) >= 2
 
 
+def reward_timer_visible(image) -> bool:
+    """Require the centered reward countdown before trusting screen-only OCR.
+
+    Other Warframe menus also contain several catalog item names. The reward
+    countdown is a separate piece of visual evidence. EE.log-confirmed scans
+    deliberately bypass this guard so localization/UI scale cannot block them.
+    """
+    from PIL import ImageEnhance, ImageOps
+    import pytesseract
+    from relic_scanner import locate_tesseract
+
+    w, h = image.size
+    if w < 400 or h < 400:
+        return False
+    # Warframe's selection countdown in the observed reward screens is about
+    # 830 px above the lower edge. Reject out-of-viewport regions instead of
+    # interpreting inventory counts or item levels as timers.
+    top, bottom = max(0, h - 900), min(h, h - 770)
+    if bottom - top < 48:
+        return False
+    left, right = round(w * .41), round(w * .59)
+    cropped = image.crop((left, top, right, bottom))
+    clean = ImageOps.autocontrast(ImageOps.grayscale(cropped))
+    clean = ImageEnhance.Contrast(clean).enhance(1.6)
+    clean = clean.resize((clean.width * 2, clean.height * 2))
+    pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
+    data = pytesseract.image_to_data(
+        clean, lang='eng', config='--psm 11 -c tessedit_char_whitelist=0123456789',
+        output_type=pytesseract.Output.DICT, timeout=1.8)
+    for i, token in enumerate(data.get('text', [])):
+        text = str(token).strip()
+        if not text.isdecimal() or len(text) > 2 or int(text) > 25:
+            continue
+        try:
+            confidence = float(data['conf'][i])
+            height = float(data['height'][i]) / 2
+            center = left + (float(data['left'][i]) + float(data['width'][i])/2)/2
+        except (IndexError, KeyError, TypeError, ValueError):
+            continue
+        if confidence >= 30 and height >= 20 and abs(center - w/2) <= w*.065:
+            return True
+    return False
+
+
 @dataclass(frozen=True)
 class RewardSignature:
     slugs: tuple[str, ...]
@@ -122,7 +166,8 @@ class RelicAutoMonitor:
     def __init__(self, events: queue.Queue, *, catalog_getter, roi_getter,
                  foreground=is_warframe_foreground, log_path=DEFAULT_LOG_PATH,
                  screen_fallback_getter=lambda: True,
-                 capture=None, recognize=None, now=time.monotonic):
+                 capture=None, recognize=None, screen_guard=reward_timer_visible,
+                 now=time.monotonic):
         self.events = events
         self.catalog_getter = catalog_getter
         self.roi_getter = roi_getter
@@ -130,6 +175,7 @@ class RelicAutoMonitor:
         self.screen_fallback_getter = screen_fallback_getter
         self.capture = capture
         self.recognize = recognize
+        self.screen_guard = screen_guard
         self.now = now
         self.tail = RewardLogTail(log_path, now=now)
         self._stop = threading.Event()
@@ -175,11 +221,15 @@ class RelicAutoMonitor:
                        if self.recognize else
                        recognize_rewards_adaptive(frame, catalog, self.roi_getter(),
                                                   allow_fallback=(origin == 'log')))
-            # Drop screenshots ASAP; never send raw screen data to events/Internet.
-            del frame
             confirmed = should_display(matches, source=origin)
             if not confirmed and not (origin == 'log' and allow_empty):
                 return False
+            if origin == 'screen' and not self.screen_guard(frame):
+                # Inventory/mod menus also contain WFM item names. Do not
+                # mistake those names for a relic reward selection screen.
+                return False
+            # The screenshot is local and short-lived, never persisted or sent.
+            del frame
             signature = RewardSignature.from_matches(matches)
             now = self.now()
             # Don't show the same 4 items repeatedly while the reward screen stays up.
