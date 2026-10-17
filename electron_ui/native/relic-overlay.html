@@ -45,7 +45,7 @@ window.tradeOverlay.onRelic(payload=>{
   for(let i=0;i<cards.length;i++){
     const card=cards[i],item=matches[i];
     card.dataset.slug=typeof item?.slug==='string'?item.slug:'';
-    card.querySelector('.name').textContent=item?.name||'Не распознано';
+    card.querySelector('.name').textContent=item?.name||item?.problem||'Не распознано';
     card.querySelector('.ducats').textContent=price(item?.ducats);
     fillPrice(card,item?.market);
   }
