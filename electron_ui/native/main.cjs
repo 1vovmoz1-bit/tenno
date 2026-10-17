@@ -13,7 +13,7 @@ const {clipboard}=require('electron');
 const diag=require('./worldstate-logs.cjs');
 const DEV_WINDOW_ICON=path.join(__dirname,'..','build','tenno_trade.ico');
 protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
-let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, loginWindow, authSession, loginTimer, lastMarketState;
+let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
@@ -100,6 +100,8 @@ function overlayMessage(payload){
 // A separate click-through overlay: relic results must never replace WFM notifications.
 function showRelicOverlay(payload){
   try{
+    const state={...payload,matches:Array.isArray(payload?.matches)?payload.matches.map(item=>({...item})):[]};
+    relicOverlayState=state;
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const area=display.workArea;
     const width=Math.min(980,Math.max(300,area.width-24));
@@ -119,7 +121,7 @@ function showRelicOverlay(payload){
     win.setAlwaysOnTop(true,'screen-saver');
     win.once('ready-to-show',()=>{if(!win.isDestroyed())win.showInactive();});
     win.webContents.once('did-finish-load',()=>{
-      if(!win.isDestroyed())win.webContents.send('relic-rewards',payload);
+      if(!win.isDestroyed() && relicOverlay===win)win.webContents.send('relic-rewards',state);
     });
     win.loadFile(path.join(__dirname,'relic-overlay.html')).catch(err=>
       emit('health',{state:'Оверлей реликвий: '+err.message}));
@@ -396,7 +398,16 @@ app.whenReady().then(()=>{
       showRelicOverlay(event.value);
     }
     if(event.event==='relic_prices' && relicOverlay && !relicOverlay.isDestroyed()){
-      relicOverlay.webContents.send('relic-price',event.value);
+      const update=event.value;
+      if(typeof update?.slug==='string' && relicOverlayState){
+        for(const item of relicOverlayState.matches){
+          if(item.slug===update.slug)item.market=update.market;
+        }
+        // Events may arrive before the transparent window finishes loading.
+        if(!relicOverlay.webContents.isLoading()){
+          relicOverlay.webContents.send('relic-price',update);
+        }
+      }
     }
     if(event.event==='ready'){
       void (async()=>{
