@@ -42,7 +42,7 @@
   let worldError=$state(''),worldRefreshing=$state(false);
   let diagnosticsBusy=$state(false);
   let prepared=$state([]),skipped=$state([]);
-  let relicMatches=$state([]),relicAuto=$state(false),relicRoi=$state('0.085, 0.40, 0.915, 0.48'),marketStatus=$state('unknown');
+  let relicMatches=$state([]),relicAuto=$state(false),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
   let clockNow=$state(Math.floor(Date.now()/1000));
   let tradeAudio,unsubs=[];
   let overviewOrdersLoaded=$state(false);
