@@ -905,6 +905,11 @@ class Engine:
                           'origin':origin, 'scan_ms':timing[0] if timing else None,
                           'detection_ms':timing[1] if len(timing)>1 else None}})
                     self.relic_prices.schedule([m.slug for m in matches if m.slug], urgent=True)
+                elif name == 'relic_auto_unreadable':
+                    # The log confirmed a reward screen but OCR failed.
+                    # Do not keep the overlay hidden or invent reward names.
+                    send({'event':'relic','value':{'matches':[], 'origin':'log',
+                                                 'ocr_error':True}})
                 elif name == 'relic_auto_status':
                     send({'event':'relic_auto_status','value':{'state':str(data)[:40]}})
                 elif name == 'relic_auto_error':
