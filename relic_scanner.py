@@ -21,7 +21,9 @@ from concurrent.futures import ThreadPoolExecutor
 # Proportions of the central 4-choice reward row, USER-CALIBRATABLE.
 # Restrict OCR to the reward labels; the earlier 38–66% band also captured
 # players' names and the gameplay HUD beneath the selection cards.
-DEFAULT_ROI = (0.085, 0.40, 0.915, 0.48)
+# The horizontal bounds also align the four crops to the actual four
+# reward columns instead of cutting reward names across adjacent slots.
+DEFAULT_ROI = (0.205, 0.40, 0.855, 0.48)
 SLOT_COUNT = 4
 
 
