@@ -1049,7 +1049,7 @@
         <div class="relic-grid" aria-live="polite">{#each Array.from({length:4},(_,i)=>relicMatches[i]||null) as reward,i}
           <div class="reward relic-price-card">
             <small>НАГРАДА {i+1}</small>
-            <strong>{reward?.name||'Не распознано'}</strong>
+            <strong>{reward?.name||reward?.raw||reward?.problem||'Не распознано'}</strong>
             <div class="relic-price-main">
               <span>Продажа от</span>
               <b><span class="plat-inline">{#if platinumText(reward?.market?.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.sell)}</span>{:else}<span>—</span>{/if}</span></b>
