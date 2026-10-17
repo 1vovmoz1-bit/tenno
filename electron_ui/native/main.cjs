@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Notification,ipcMain,screen,dialog,session,shell,Menu,protocol,net} = require('electron');
+const {app,BrowserWindow,Notification,ipcMain,screen,dialog,session,shell,Menu,protocol,net,globalShortcut} = require('electron');
 const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
 const {PythonEngine}=require('./backend.cjs');
@@ -13,8 +13,9 @@ const {clipboard}=require('electron');
 const diag=require('./worldstate-logs.cjs');
 const DEV_WINDOW_ICON=path.join(__dirname,'..','build','tenno_trade.ico');
 protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
-let mainWindow, overlay, overlayTimer, loginWindow, authSession, loginTimer, lastMarketState;
+let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
+let relicHotkeyBusy=false;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
 function setLegacyBlocked(block){
@@ -96,6 +97,38 @@ function overlayMessage(payload){
     if(overlayTimer)clearTimeout(overlayTimer);
     overlayTimer=setTimeout(()=>{if(overlay&&!overlay.isDestroyed())overlay.close();},8500);
   }catch(err){emit('health',{state:'Ошибка баннера: '+err.message});}
+}
+// A separate click-through overlay: relic results must never replace WFM notifications.
+function showRelicOverlay(payload){
+  try{
+    const state={...payload,matches:Array.isArray(payload?.matches)?payload.matches.map(item=>({...item})):[]};
+    relicOverlayState=state;
+    const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+    const area=display.workArea;
+    const width=Math.min(980,Math.max(300,area.width-24));
+    const height=145;
+    const win=new BrowserWindow({
+      x:area.x+Math.round((area.width-width)/2),
+      y:area.y+Math.max(0,area.height-height-32),
+      width,height,
+      frame:false,transparent:true,resizable:false,skipTaskbar:true,
+      alwaysOnTop:true,focusable:false,show:false,hasShadow:false,
+      webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
+        preload:path.join(__dirname,'overlay-preload.cjs')}
+    });
+    if(relicOverlay && !relicOverlay.isDestroyed())relicOverlay.close();
+    relicOverlay=win;
+    win.setIgnoreMouseEvents(true,{forward:true});
+    win.setAlwaysOnTop(true,'screen-saver');
+    win.once('ready-to-show',()=>{if(!win.isDestroyed())win.showInactive();});
+    win.webContents.once('did-finish-load',()=>{
+      if(!win.isDestroyed() && relicOverlay===win)win.webContents.send('relic-rewards',state);
+    });
+    win.loadFile(path.join(__dirname,'relic-overlay.html')).catch(err=>
+      emit('health',{state:'Оверлей реликвий: '+err.message}));
+    if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
+    relicOverlayTimer=setTimeout(()=>{if(!win.isDestroyed())win.close();},11000);
+  }catch(err){emit('health',{state:'Оверлей реликвий: '+err.message});}
 }
 function alertTrade(payload,isTest=false){
   const title=isTest?'Проверка TENNO TRADE':'Торговое сообщение WFM';
@@ -314,6 +347,7 @@ app.whenReady().then(()=>{
   ipcMain.handle('api-call',async(_event,command,args)=>{
     const started=Date.now();
     const result=await forwardApiCall(engine,command,args);
+    if(command==='relic_scan' && result.ok)showRelicOverlay(result.data);
     if(command==='world')diag.append('world_ipc',{
       result:result.ok?'ok':'failed',
       elapsed_ms:Date.now()-started,
@@ -361,6 +395,21 @@ app.whenReady().then(()=>{
   ipcMain.handle('logout-market',logoutMarket);
   engine.on('event',event=>{
     emit('backend',event);
+    if(event.event==='relic' && Array.isArray(event.value?.matches)){
+      showRelicOverlay(event.value);
+    }
+    if(event.event==='relic_prices' && relicOverlay && !relicOverlay.isDestroyed()){
+      const update=event.value;
+      if(typeof update?.slug==='string' && relicOverlayState){
+        for(const item of relicOverlayState.matches){
+          if(item.slug===update.slug)item.market=update.market;
+        }
+        // Events may arrive before the transparent window finishes loading.
+        if(!relicOverlay.webContents.isLoading()){
+          relicOverlay.webContents.send('relic-price',update);
+        }
+      }
+    }
     if(event.event==='ready'){
       void (async()=>{
         const electron=await checkMarketSession({announce:false});
@@ -379,9 +428,28 @@ app.whenReady().then(()=>{
     engine_found:!app.isPackaged||fs.existsSync(path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe')),
   });
   engine.start();openWindow();watcher.start();
+  // Allows manual OCR while Warframe stays focused. Python checks the foreground
+  // process before capturing; this shortcut never injects any game input.
+  if(process.platform==='win32'){
+    try{
+      if(!globalShortcut.register('Control+Shift+R',()=>{
+        if(relicHotkeyBusy)return;
+        relicHotkeyBusy=true;
+        void forwardApiCall(engine,'relic_scan',{game_only:true})
+          .then(result=>{
+            if(result.ok)showRelicOverlay(result.data);
+            else emit('notice','Сканирование реликвий: '+result.error);
+          })
+          .finally(()=>{relicHotkeyBusy=false;});
+      }))emit('notice','Ctrl+Shift+R занят другой программой');
+    }catch(err){emit('notice','Не удалось назначить сканирование реликвий: '+err.message);}
+  }
 });
 app.on('before-quit',()=>{
   nativeGeneration++;nativeController?.abort();
-  watcher.stop();engine.stop();if(overlayTimer)clearTimeout(overlayTimer);
+  if(process.platform==='win32')globalShortcut.unregister('Control+Shift+R');
+  watcher.stop();engine.stop();
+  if(overlayTimer)clearTimeout(overlayTimer);
+  if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
 });
 app.on('window-all-closed',()=>app.quit());

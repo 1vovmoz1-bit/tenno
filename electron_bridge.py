@@ -35,7 +35,7 @@ from worldstate_diagnostics import log_world, log_world_start
 from wfm_trade import WFMTradeClient, MarketUncertainError, requiem_candidates, publish_batch
 from wfm_presence import WFMStatusClient, STATUS_LABELS
 from relic_scanner import DEFAULT_ROI, validate_roi, recognize_rewards_quick, catalog_index, best_catalog_match
-from relic_auto import RelicAutoMonitor
+from relic_auto import RelicAutoMonitor, is_warframe_foreground
 from relic_prices import RelicPriceCache
 from inventory_prices import InventoryPriceCache
 from relic_contents import get_relic_contents
@@ -830,6 +830,8 @@ class Engine:
             raise ValueError('Сначала загрузи каталог WFM')
         if os.name != 'nt':
             raise ValueError('Сканирование экрана работает только на Windows')
+        if args.get('game_only') and not is_warframe_foreground():
+            raise ValueError('Для сканирования горячей клавишей открой Warframe')
         from PIL import ImageGrab
         start=time.monotonic()
         frame = ImageGrab.grab(all_screens=False)
@@ -870,7 +872,9 @@ class Engine:
                 self.relic_monitor=RelicAutoMonitor(self.relic_events,
                     catalog_getter=lambda: self.catalog,
                     roi_getter=lambda:self.relic_roi,
-                    screen_fallback_getter=lambda:False)
+                    # EE.log reward signals vary; use guarded visual detection
+                    # only while Warframe is focused (no game memory or input).
+                    screen_fallback_getter=lambda:True)
                 self.relic_monitor.start()
         else:
             if self.relic_monitor is not None:
