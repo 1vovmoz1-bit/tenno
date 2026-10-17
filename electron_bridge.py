@@ -34,7 +34,7 @@ from world_events import fetch_worldstate
 from worldstate_diagnostics import log_world, log_world_start
 from wfm_trade import WFMTradeClient, MarketUncertainError, requiem_candidates, publish_batch
 from wfm_presence import WFMStatusClient, STATUS_LABELS
-from relic_scanner import DEFAULT_ROI, validate_roi, recognize_rewards_quick, catalog_index, best_catalog_match
+from relic_scanner import DEFAULT_ROI, validate_roi, recognize_rewards_adaptive, catalog_index, best_catalog_match
 from relic_auto import RelicAutoMonitor, is_warframe_foreground
 from relic_prices import RelicPriceCache
 from inventory_prices import InventoryPriceCache
@@ -836,7 +836,7 @@ class Engine:
         start=time.monotonic()
         frame = ImageGrab.grab(all_screens=False)
         try:
-            matches=recognize_rewards_quick(frame,self.catalog,self.relic_roi,fallback=True)
+            matches=recognize_rewards_adaptive(frame,self.catalog,self.relic_roi)
         finally:
             del frame  # Never persist a screenshot or send it to Electron.
         result=self._relic_match_rows(matches)
