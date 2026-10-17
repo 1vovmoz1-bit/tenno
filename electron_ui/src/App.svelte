@@ -1044,7 +1044,7 @@
     {:else if page==='Реликвии и события'}
       <div class="toolbar"><button class="primary" onclick={fetchWorld}>Обновить мировые события</button><button onclick={()=>{choosePage('Инвентарь');category='relics';}}>Показать мои реликвии →</button></div>
       <section class="panel"><div class="panelhead"><h2>Распознавание наград реликвий</h2><span class="muted">Только скриншот на твоём ПК · OCR без доступа к памяти игры</span></div>
-        <div class="toolbar"><button class="primary" onclick={scanRelic}>Сканировать экран</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR по EE.log'}</button><input class="roi-input" bind:value={relicRoi} title="Нормализованные координаты лево, верх, право, низ"/><button onclick={saveRoi}>Сохранить область</button></div>
+        <div class="toolbar"><button class="primary" onclick={scanRelic} title="В активном Warframe: Ctrl+Shift+R">Сканировать экран</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><input class="roi-input" bind:value={relicRoi} title="Нормализованные координаты лево, верх, право, низ"/><button onclick={saveRoi}>Сохранить область</button></div>
         <div class="relic-grid" aria-live="polite">{#each Array.from({length:4},(_,i)=>relicMatches[i]||null) as reward,i}
           <div class="reward relic-price-card">
             <small>НАГРАДА {i+1}</small>
