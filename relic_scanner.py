@@ -19,7 +19,9 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 # Proportions of the central 4-choice reward row, USER-CALIBRATABLE.
-DEFAULT_ROI = (0.085, 0.38, 0.915, 0.66)
+# Restrict OCR to the reward labels; the earlier 38–66% band also captured
+# players' names and the gameplay HUD beneath the selection cards.
+DEFAULT_ROI = (0.085, 0.40, 0.915, 0.48)
 SLOT_COUNT = 4
 
 
@@ -265,13 +267,19 @@ def recognize_rewards_quick(image, catalog: list[dict], roi=DEFAULT_ROI, *,
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='relic-ocr') as pool:
         futures = [pool.submit(ocr_func, part) for part in crops]
         texts = []
+        failures = []
         for future in futures:
             try:
                 texts.append(future.result())
-            except Exception:
+            except Exception as exc:
+                failures.append(exc)
                 texts.append([])
+    # Previously every OCR failure was treated as an unreadable label.
+    # Report a broken Tesseract/runtime instead of hiding it behind empty cards.
+    if len(failures) == len(crops):
+        raise RuntimeError('OCR недоступен: ' + str(failures[0])[:160]) from failures[0]
     found = [best_catalog_match(v, catalog) for v in texts]
-    if fallback:
+    if fallback and sum(bool(item.slug) for item in found) < 2:
         remaining = [i for i, item in enumerate(found) if not item.slug]
         # Only one further pass, only for missing slots. Background/network
         # price lookups are never performed in this OCR function.
