@@ -5,40 +5,91 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
-// Exercise the actual packaged HTML script without starting Electron.
-test('relic overlay renders four choices and updates WFM prices safely',()=>{
+function createHarness(){
   const html=fs.readFileSync(path.join(__dirname,'relic-overlay.html'),'utf8');
   const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
-  assert.ok(script,'overlay script exists');
-  const elements=Array.from({length:4},()=>{
-    const fields=new Map(['.name','.sell','.buy','.ducats'].map(k=>[k,{textContent:''}]));
-    return {dataset:{},querySelector:key=>fields.get(key)};
+  assert.ok(script,'the packaged overlay contains a script');
+  assert.equal((html.match(/<article class="reward unresolved">/g)||[]).length,4);
+  assert.match(html,/transient=1/,'the overlay must not save its reward art in the disk cache');
+  const cards=Array.from({length:4},()=>{
+    const image={hidden:true,src:'',removeAttribute(name){if(name==='src')this.src='';}};
+    const fallback={hidden:false};
+    const fields=new Map([
+      ...['.name','.sell','.buy','.ducats'].map(key=>[key,{textContent:''}]),
+      ['.art-img',image],['.art-fallback',fallback],
+    ]);
+    const css=new Set(['unresolved']);
+    return {
+      dataset:{},
+      classList:{
+        toggle(name,active){if(active)css.add(name);else css.delete(name);},
+        contains(name){return css.has(name);},
+      },
+      querySelector:key=>fields.get(key),
+    };
   });
   const status={textContent:''};
   let receive,update;
   vm.runInNewContext(script,{
-    document:{
-      querySelectorAll:()=>elements,
-      getElementById:()=>status,
-    },
+    document:{querySelectorAll:()=>cards,getElementById:()=>status},
     window:{tradeOverlay:{
-      onRelic:cb=>{receive=cb;},
-      onRelicPrice:cb=>{update=cb;},
+      onRelic:callback=>receive=callback,
+      onRelicPrice:callback=>update=callback,
     }},
   });
+  return {cards,status,receive,update};
+}
+
+test('relic overlay keeps four slots and renders transient public item artwork',()=>{
+  const {cards,receive}=createHarness();
   receive({matches:[{
-    slug:'example_part',name:'Пример награды',ducats:45,
+    slug:'example_prime_part',name:'Чертёж: Пример Прайм: Система',
+    ducats:45,imageKey:'wfm/items/prime_item.png',
     market:{sell:19,buy:12},
   }]});
-  assert.equal(elements[0].querySelector('.name').textContent,'Пример награды');
-  assert.equal(elements[0].querySelector('.sell').textContent,'19');
-  assert.equal(elements[0].querySelector('.ducats').textContent,'45');
-  assert.equal(elements[1].querySelector('.name').textContent,'Не распознано');
-  update({slug:'wrong_item',market:{sell:999}});
-  assert.equal(elements[0].querySelector('.sell').textContent,'19');
-  update({slug:'example_part',market:{sell:21,buy:11}});
-  assert.equal(elements[0].querySelector('.sell').textContent,'21');
-  assert.equal(elements[0].querySelector('.buy').textContent,'11');
+  const card=cards[0],image=card.querySelector('.art-img');
+  assert.equal(card.querySelector('.name').textContent,'Чертёж: Пример Прайм: Система');
+  assert.equal(card.querySelector('.sell').textContent,'19');
+  assert.equal(card.querySelector('.ducats').textContent,'45');
+  assert.match(image.src,/^tenno-image:\/\/asset\/item\?key=wfm%2Fitems%2Fprime_item.png&transient=1$/);
+  assert.equal(image.hidden,true,'show fallback glyph until public art loads');
+  image.onload();
+  assert.equal(image.hidden,false);
+  assert.equal(card.querySelector('.art-fallback').hidden,true);
+  assert.equal(cards[1].querySelector('.name').textContent,'Не распознано');
+
+  receive({matches:[{slug:'different',name:'No icon',imageKey:'https://example.com/image.png'}]});
+  assert.equal(card.querySelector('.art-img').src,'','untrusted URLs must not load');
+  assert.equal(card.querySelector('.art-fallback').hidden,false);
+});
+
+test('market updates and maximum SELL highlighting ignore missing prices',()=>{
+  const {cards,receive,update}=createHarness();
+  receive({matches:[
+    {slug:'a',name:'A',market:{sell:19,buy:12},ducats:15},
+    {slug:'b',name:'B',market:{sell:25,buy:null},ducats:45},
+  ]});
+  assert.equal(cards[1].classList.contains('best'),true);
+  assert.equal(cards[0].classList.contains('best'),false);
+  assert.equal(cards[1].querySelector('.buy').textContent,'—');
+  update({slug:'unrelated',market:{sell:999}});
+  assert.equal(cards[1].querySelector('.sell').textContent,'25');
+  update({slug:'a',market:{sell:33,buy:18}});
+  assert.equal(cards[0].querySelector('.sell').textContent,'33');
+  assert.equal(cards[0].querySelector('.buy').textContent,'18');
+  assert.equal(cards[0].classList.contains('best'),true);
+  assert.equal(cards[1].classList.contains('best'),false);
+  update({slug:'b',market:{sell:33,buy:20}});
+  assert.equal(cards[0].classList.contains('best'),false,'ties are not recommendations');
+  assert.equal(cards[1].classList.contains('best'),false);
+});
+
+test('overlay safely displays unknown rewards and OCR failures',()=>{
+  const {cards,status,receive}=createHarness();
   receive({matches:[]});
-  assert.match(status.textContent,/Не распознано/);
+  assert.match(status.textContent,/НЕ РАСПОЗНАНЫ/);
+  assert.equal(cards[0].querySelector('.name').textContent,'Не распознано');
+  receive({matches:[{problem:'Нет совпадений с каталогом'}]});
+  assert.equal(cards[0].querySelector('.name').textContent,'Нет совпадений с каталогом');
+  assert.equal(cards[0].classList.contains('unresolved'),true);
 });
