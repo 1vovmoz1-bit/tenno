@@ -848,6 +848,14 @@ class Engine:
         for match in matches:
             row=asdict(match)
             row['market']=self.relic_prices.snapshot(match.slug)
+            # Use the already loaded public WFM catalog; never fetch artwork
+            # inside OCR or persist inventory images. The overlay loads up to
+            # four transient images only for the rewards actually displayed.
+            catalog_item=self.market_by_slug.get(match.slug) if match.slug else None
+            if catalog_item:
+                image=market_media(catalog_item).get('imageName')
+                if image:
+                    row['imageKey']=image
             rows.append(row)
         return rows
 
