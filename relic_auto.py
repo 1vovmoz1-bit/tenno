@@ -153,7 +153,7 @@ class RelicAutoMonitor:
 
     def _scan(self, origin: str, triggered_at=None) -> bool:
         scan_start = self.now()
-        from relic_scanner import recognize_rewards_quick, locate_tesseract
+        from relic_scanner import recognize_rewards_adaptive, locate_tesseract
         try:
             locate_tesseract()
             catalog = self.catalog_getter()
@@ -166,8 +166,7 @@ class RelicAutoMonitor:
             frame = grab()
             matches = (self.recognize(frame, catalog, self.roi_getter(), origin)
                        if self.recognize else
-                       recognize_rewards_quick(frame, catalog, self.roi_getter(),
-                                               fallback=True))
+                       recognize_rewards_adaptive(frame, catalog, self.roi_getter()))
             # Drop screenshots ASAP; never send raw screen data to events/Internet.
             del frame
             if not should_display(matches, source=origin):
