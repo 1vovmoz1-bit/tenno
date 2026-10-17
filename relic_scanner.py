@@ -381,6 +381,8 @@ def match_positioned_rewards(words, catalog: list[dict], image_size) -> list[Rew
             score = (n, sum(match.score for match in matches if match.slug))
             if score > best_score:
                 best_score, best = score, matches
+            if n == 4:
+                return matches  # All four catalog-confirmed; skip redundant layouts.
     return best
 
 
