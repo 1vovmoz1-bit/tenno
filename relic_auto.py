@@ -166,7 +166,8 @@ class RelicAutoMonitor:
             frame = grab()
             matches = (self.recognize(frame, catalog, self.roi_getter(), origin)
                        if self.recognize else
-                       recognize_rewards_adaptive(frame, catalog, self.roi_getter()))
+                       recognize_rewards_adaptive(frame, catalog, self.roi_getter(),
+                                                  allow_fallback=(origin == 'log')))
             # Drop screenshots ASAP; never send raw screen data to events/Internet.
             del frame
             if not should_display(matches, source=origin):
