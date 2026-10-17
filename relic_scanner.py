@@ -403,7 +403,8 @@ def reward_caption_fallback_roi(image_size):
 
 
 def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
-                               word_reader=read_reward_caption_words):
+                               word_reader=read_reward_caption_words,
+                               allow_fallback=True):
     """Use a single layout-aware OCR pass, with existing calibrated OCR fallback.
 
     A manually adjusted ROI keeps its prior four-card behavior. The stock ROI
@@ -416,9 +417,11 @@ def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
     try:
         found = match_positioned_rewards(word_reader(image), catalog, image.size)
     except RuntimeError:
-        # Keep the four-card OCR available if positional OCR is unsupported.
+        # Auto visual polling must not start eight more OCR processes every 5s.
+        if not allow_fallback:
+            raise
         return recognize_rewards_quick(image, catalog, fallback_region, fallback=True)
-    if sum(bool(match.slug) for match in found) >= 2:
+    if sum(bool(match.slug) for match in found) >= 2 or not allow_fallback:
         return found
     # Legacy path remains a guarded fallback for unusual UI scales, not the
     # primary source of reward coordinates.
