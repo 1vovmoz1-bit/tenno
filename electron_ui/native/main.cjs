@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Notification,ipcMain,screen,dialog,session,shell,Menu,protocol,net} = require('electron');
+const {app,BrowserWindow,Notification,ipcMain,screen,dialog,session,shell,Menu,protocol,net,globalShortcut} = require('electron');
 const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
 const {PythonEngine}=require('./backend.cjs');
@@ -15,6 +15,7 @@ const DEV_WINDOW_ICON=path.join(__dirname,'..','build','tenno_trade.ico');
 protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
 let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
+let relicHotkeyBusy=false;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
 function setLegacyBlocked(block){
@@ -427,9 +428,26 @@ app.whenReady().then(()=>{
     engine_found:!app.isPackaged||fs.existsSync(path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe')),
   });
   engine.start();openWindow();watcher.start();
+  // Allows manual OCR while Warframe stays focused. Python checks the foreground
+  // process before capturing; this shortcut never injects any game input.
+  if(process.platform==='win32'){
+    try{
+      if(!globalShortcut.register('Control+Shift+R',()=>{
+        if(relicHotkeyBusy)return;
+        relicHotkeyBusy=true;
+        void forwardApiCall(engine,'relic_scan',{game_only:true})
+          .then(result=>{
+            if(result.ok)showRelicOverlay(result.data);
+            else emit('notice','Сканирование реликвий: '+result.error);
+          })
+          .finally(()=>{relicHotkeyBusy=false;});
+      }))emit('notice','Ctrl+Shift+R занят другой программой');
+    }catch(err){emit('notice','Не удалось назначить сканирование реликвий: '+err.message);}
+  }
 });
 app.on('before-quit',()=>{
   nativeGeneration++;nativeController?.abort();
+  if(process.platform==='win32')globalShortcut.unregister('Control+Shift+R');
   watcher.stop();engine.stop();
   if(overlayTimer)clearTimeout(overlayTimer);
   if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
