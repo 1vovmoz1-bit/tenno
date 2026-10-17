@@ -1,5 +1,6 @@
 """Focused tests for layout-aware OCR without a game or Tesseract runtime."""
 import unittest
+from unittest.mock import patch
 
 from relic_scanner import (
     DEFAULT_ROI, match_positioned_rewards, reward_caption_fallback_roi,
@@ -67,7 +68,6 @@ class LayoutTests(unittest.TestCase):
 
     def test_manual_roi_is_not_forced_into_auto_mode(self):
         # User-specified scan region must still flow through legacy scanner.
-        from unittest.mock import patch
         manual = (.10, .22, .90, .38)
         sentinel = [RewardMatch(raw='manual', name='Manual')]
         with patch('relic_scanner.recognize_rewards_quick', return_value=sentinel) as legacy:
@@ -80,7 +80,7 @@ class LayoutTests(unittest.TestCase):
     def test_word_recognition_does_not_need_an_ocr_engine(self):
         image = FakeScreenshot((1533, 879))
         words = captions((370, 611, 852, 1093), 306)
-        with __import__('unittest').mock.patch(
+        with patch(
                 'relic_scanner.recognize_rewards_quick',
                 side_effect=AssertionError('Legacy OCR not required')):
             rows = recognize_rewards_adaptive(image, CATALOG, DEFAULT_ROI,
