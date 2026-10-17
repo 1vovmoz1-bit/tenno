@@ -147,6 +147,7 @@ class CatalogMatchIndex:
     def __init__(self, catalog: list[dict]):
         self.labels: list[tuple[str, dict]] = []
         self.exact: dict[str, list[int]] = defaultdict(list)
+        self.unordered: dict[str, list[int]] = defaultdict(list)
         self.grams: dict[str, list[int]] = defaultdict(list)
         for entry in catalog:
             if not isinstance(entry, dict) or not isinstance(entry.get('slug'), str):
@@ -157,6 +158,7 @@ class CatalogMatchIndex:
                 pos = len(self.labels)
                 self.labels.append((label, entry))
                 self.exact[label].append(pos)
+                self.unordered[' '.join(sorted(label.split()))].append(pos)
                 for gram in _grams(label):
                     self.grams[gram].append(pos)
 
@@ -215,6 +217,16 @@ def best_catalog_match(variants: list[str], catalog: list[dict]) -> RewardMatch:
                 return _match_from_item(index.labels[positions[0]][1], phrase, 1.0)
         return RewardMatch(raw=' '.join(variants)[:120], score=1.0,
                            problem='Несколько предметов с одинаковым названием')
+    # Warframe sometimes orders Russian blueprint terms differently than WFM.
+    # Exact word multisets are safe even when punctuation/word order differs.
+    for phrase in phrases:
+        positions = index.unordered.get(' '.join(sorted(phrase.split())), [])
+        slugs = {index.labels[pos][1]['slug'] for pos in positions}
+        if len(slugs) == 1:
+            return _match_from_item(index.labels[positions[0]][1], phrase, .999)
+        if len(slugs) > 1:
+            return RewardMatch(raw=' '.join(variants)[:120], score=.999,
+                               problem='Несколько предметов с одинаковым набором слов')
     ranked: dict[str, tuple[float, dict, str]] = {}
     for phrase in phrases:
         for pos in index.shortlist(phrase):
