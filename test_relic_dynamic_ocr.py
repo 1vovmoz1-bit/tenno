@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from relic_scanner import (
     DEFAULT_ROI, match_positioned_rewards, reward_caption_fallback_roi,
-    recognize_rewards_adaptive, RewardMatch,
+    recognize_rewards_adaptive, best_catalog_match, RewardMatch,
 )
 
 
@@ -65,6 +65,20 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue(top * h <= expected_label_y <= bottom * h)
                 self.assertGreater(player_y, bottom * h)
                 self.assertGreater(right, left)
+
+    def test_reordered_words_match_only_unique_market_item(self):
+        reordered = 'Рукоять Кестрель Прайм'
+        result = best_catalog_match([reordered], CATALOG)
+        self.assertEqual(result.slug, 'fake_part_0')
+        self.assertGreater(result.score, .99)
+
+        ambiguous = [
+            {'slug': 'first', 'i18n': {'ru': {'name': 'Альфа Бета Гамма'}}},
+            {'slug': 'second', 'i18n': {'ru': {'name': 'Гамма Альфа Бета'}}},
+        ]
+        result = best_catalog_match(['Бета Гамма Альфа'], ambiguous)
+        self.assertEqual(result.slug, '')
+        self.assertIn('Несколько', result.problem)
 
     def test_manual_roi_is_not_forced_into_auto_mode(self):
         # User-specified scan region must still flow through legacy scanner.
