@@ -106,7 +106,8 @@ function showRelicOverlay(payload){
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const area=display.workArea;
     const width=Math.min(980,Math.max(300,area.width-24));
-    const height=145;
+    // Four artwork-first cards need space; narrow screens use a 2x2 grid.
+    const height=Math.min(area.height-24,area.width<760?300:216);
     const win=new BrowserWindow({
       x:area.x+Math.round((area.width-width)/2),
       y:area.y+Math.max(0,area.height-height-32),
