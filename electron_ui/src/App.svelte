@@ -42,7 +42,7 @@
   let worldError=$state(''),worldRefreshing=$state(false);
   let diagnosticsBusy=$state(false);
   let prepared=$state([]),skipped=$state([]);
-  let relicMatches=$state([]),relicAuto=$state(false),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
+  let relicMatches=$state([]),relicAuto=$state(false),relicAutoStage=$state('off'),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
   let clockNow=$state(Math.floor(Date.now()/1000));
   let tradeAudio,unsubs=[];
   let overviewOrdersLoaded=$state(false);
@@ -393,7 +393,7 @@
   async function saveCost(){const x=await request('cost_set',{name:basisName,value:basisValue},'Сохраняю себестоимость');if(x){notice(`Себестоимость сохранена: ${x.name}`);await fetchStats();}}
   async function setMarketStatus(next){const x=await request('wfm_status',{status:next},'Изменяю статус WFM');if(x)notice('Статус запрошен, ждём подтверждения WFM');}
   async function scanRelic(){const x=await request('relic_scan',{},'Распознаю экран наград');if(x){relicMatches=x.matches||[];notice(relicMatches.some(m=>m?.slug)?`OCR завершён за ${(Number(x.scan_ms||0)/1000).toFixed(1)} с, проверь результаты`:'OCR не распознал награды: проверь область и захват экрана Warframe',!relicMatches.some(m=>m?.slug));}}
-  async function toggleRelic(){const x=await request('relic_auto',{enabled:!relicAuto},'Автосканер реликвий');if(x){relicAuto=x.enabled;notice('Автосканер '+(x.enabled?'включён':'выключен'));}}
+  async function toggleRelic(){const x=await request('relic_auto',{enabled:!relicAuto},'Автосканер реликвий');if(x){relicAuto=x.enabled;relicAutoStage=x.enabled?'starting':'off';notice('Автосканер '+(x.enabled?'включён':'выключен'));}}
   async function saveRoi(){
     const nums=relicRoi.split(',').map(x=>Number(x.trim()));
     const x=await request('relic_roi',{roi:nums},'Проверка области OCR');
@@ -459,7 +459,7 @@
       await play();notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
     unsubs.push(window.tenno.onBackend(x=>{
-      if(x.event==='ready')state={...state,...x.value};
+      if(x.event==='ready'){state={...state,...x.value};relicAuto=false;relicAutoStage='off';}
       if(x.event==='orders_changed' && x.value){
         orders=x.value.orders||[];state={...state,...x.value.state};overviewOrdersLoaded=true;
         selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
@@ -488,9 +488,10 @@
         modDescriptionStatus={...modDescriptionStatus,[x.value.key]:''};
       }
       if(x.event==='mod_ru_status')modRussianReady=x.value?.ready===true;
+      if(x.event==='relic_auto_status' && typeof x.value?.state==='string')relicAutoStage=x.value.state;
       if(x.event==='relic'){
         relicMatches=x.value.matches||[];
-        notice('Реликвии распознаны'+(typeof x.value.detection_ms==='number'?` за ${(x.value.detection_ms/1000).toFixed(1)} с от сигнала EE.log`:(typeof x.value.scan_ms==='number'?` за ${(x.value.scan_ms/1000).toFixed(1)} с`:'')));
+        notice(relicMatches.some(reward=>reward?.slug)?'Награды реликвии распознаны':'Экран наград найден в EE.log, но OCR не распознал предметы',!relicMatches.some(reward=>reward?.slug));
       }
       if(x.event==='relic_prices'){
         const {slug,market}=x.value||{};
@@ -1044,7 +1045,7 @@
     {:else if page==='Реликвии и события'}
       <div class="toolbar"><button class="primary" onclick={fetchWorld}>Обновить мировые события</button><button onclick={()=>{choosePage('Инвентарь');category='relics';}}>Показать мои реликвии →</button></div>
       <section class="panel"><div class="panelhead"><h2>Распознавание наград реликвий</h2><span class="muted">Только скриншот на твоём ПК · OCR без доступа к памяти игры</span></div>
-        <div class="toolbar"><button class="primary" onclick={scanRelic} title="В активном Warframe: Ctrl+Shift+R">Сканировать экран</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><input class="roi-input" bind:value={relicRoi} title="Пока стоят стандартные координаты, используется автопоиск подписей наград. Измени координаты для ручной калибровки."/><button onclick={saveRoi}>Сохранить область</button><small class="muted" title="Работает, когда Warframe на переднем плане">В игре: Ctrl+Shift+R</small></div>
+        <div class="toolbar"><button class="primary" onclick={scanRelic} title="В активном Warframe: Ctrl+Shift+R">Сканировать экран</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><input class="roi-input" bind:value={relicRoi} title="Пока стоят стандартные координаты, используется автопоиск подписей наград. Измени координаты для ручной калибровки."/><button onclick={saveRoi}>Сохранить область</button><small class="muted" title="Работает, когда Warframe на переднем плане">В игре: Ctrl+Shift+R</small><small class="muted" aria-live="polite">{relicAuto?({starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен'}</small></div>
         <div class="relic-grid" aria-live="polite">{#each Array.from({length:4},(_,i)=>relicMatches[i]||null) as reward,i}
           <div class="reward relic-price-card">
             <small>НАГРАДА {i+1}</small>

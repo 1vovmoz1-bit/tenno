@@ -14,7 +14,7 @@ import re
 import time
 
 DEFAULT_LOG_PATH = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Warframe' / 'EE.log'
-REWARDS_MESSAGE = re.compile(r'\bGot rewards\b', re.IGNORECASE)
+REWARDS_MESSAGE = re.compile(r'\b(?:Got rewards|Pause countdown done)\b', re.IGNORECASE)
 GAME_EXECUTABLES = {'warframe.x64.exe', 'warframe.exe'}
 
 
@@ -137,6 +137,13 @@ class RelicAutoMonitor:
         self._last_signature = None
         self._last_success = float('-inf')
         self._next_visual = 0.0
+        self._status = None
+
+    def _report_status(self, status: str):
+        """Only emit transitions, not an event for every 350ms poll."""
+        if self._status != status:
+            self._status = status
+            self.events.put(('relic_auto_status', status))
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -151,7 +158,7 @@ class RelicAutoMonitor:
             self._thread.join(timeout=1.2)
         self._thread = None
 
-    def _scan(self, origin: str, triggered_at=None) -> bool:
+    def _scan(self, origin: str, triggered_at=None, *, allow_empty=False) -> bool:
         scan_start = self.now()
         from relic_scanner import recognize_rewards_adaptive, locate_tesseract
         try:
@@ -170,7 +177,8 @@ class RelicAutoMonitor:
                                                   allow_fallback=(origin == 'log')))
             # Drop screenshots ASAP; never send raw screen data to events/Internet.
             del frame
-            if not should_display(matches, source=origin):
+            confirmed = should_display(matches, source=origin)
+            if not confirmed and not (origin == 'log' and allow_empty):
                 return False
             signature = RewardSignature.from_matches(matches)
             now = self.now()
@@ -195,8 +203,11 @@ class RelicAutoMonitor:
         while not self._stop.wait(.35):
             log_trigger = self.tail.check()
             if not self.foreground():
+                self._report_status('waiting_game')
                 continue
+            self._report_status('watching')
             if log_trigger:
+                self._report_status('log_signal')
                 signal_seen = self.now()
                 # Let Warframe finish drawing the selection interface.
                 if self._stop.wait(.55):
@@ -205,12 +216,21 @@ class RelicAutoMonitor:
                     self._next_visual = self.now()+16
                     continue
                 # Retry the log trigger if the UI was still transitioning.
-                for _ in range(2):
+                for attempt in range(2):
                     if self._stop.wait(.75):
                         return
-                    if self._scan('log', triggered_at=signal_seen):
+                    # When EE.log confirms a reward screen but OCR still finds
+                    # nothing, show the overlay with unknown slots so failure
+                    # is visible instead of silently swallowing the trigger.
+                    if self._scan('log', triggered_at=signal_seen,
+                                  allow_empty=(attempt == 1)):
                         self._next_visual = self.now()+16
                         break
+                    if attempt == 1:
+                        # Even a failed OCR runtime must not silently discard
+                        # an EE.log-confirmed reward selection screen.
+                        self.events.put(('relic_auto_unreadable', None))
+                        self._next_visual = self.now()+16
             elif self.screen_fallback_getter() and self.now() >= self._next_visual:
                 self._next_visual = self.now() + 5.0
                 if self.now() - self._last_success < 14:
