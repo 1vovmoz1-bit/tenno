@@ -1,0 +1,26 @@
+{
+  "status": "visual-concepts-only",
+  "source": "Tenno Trade mod-card design review, 2026-10-17",
+  "base_app": "0.6.5-beta.4",
+  "themes": [
+    {
+      "name": "dark-bronze",
+      "original": "сравнение_мод_карт_ранги_0_и_5.png",
+      "role": "candidate for ordinary mods",
+      "rank_examples": [0, 5]
+    },
+    {
+      "name": "steel-silver",
+      "original": "стальные_мод_карты_автоматический_спуск.png",
+      "role": "candidate for uncommon mods",
+      "rank_examples": [0, 5]
+    }
+  ],
+  "not_app_assets": true,
+  "notes": [
+    "Render references only: art and text are baked into the image, not UI-ready transparent frames.",
+    "Rarity mapping requires final review; gold rare baseline is available in the prior reference.",
+    "Runtime rank pips must remain dynamic and depend on fusionLimit, including 3/5/10 limits.",
+    "Do not replace existing CSS, trading UI, mod art or the image cache with these concepts."
+  ]
+}
