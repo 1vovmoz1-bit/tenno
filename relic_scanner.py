@@ -384,6 +384,22 @@ def match_positioned_rewards(words, catalog: list[dict], image_size) -> list[Rew
     return best
 
 
+def reward_caption_fallback_roi(image_size):
+    """Bottom-anchored text band, unlike fixed normalized-height crop.
+
+    The reward name lines in both supplied screenshots are approximately
+    535–585 pixels above the bottom edge at their current game UI scale.
+    """
+    w, h = image_size
+    span = min(w * .86, w * .64)
+    center = h / 2 + 290 if w <= 1650 else w / 2
+    left = max(0, center - span / 2)
+    right = min(w, center + span / 2)
+    top = max(0, h - 600)
+    bottom = min(h, max(top + 15, h - 515))
+    return validate_roi((left / w, top / h, right / w, bottom / h))
+
+
 def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
                                word_reader=read_reward_caption_words):
     """Use a single layout-aware OCR pass, with existing calibrated OCR fallback.
@@ -394,17 +410,17 @@ def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
     region = validate_roi(roi)
     if region != DEFAULT_ROI:
         return recognize_rewards_quick(image, catalog, region, fallback=True)
+    fallback_region = reward_caption_fallback_roi(image.size)
     try:
         found = match_positioned_rewards(word_reader(image), catalog, image.size)
     except RuntimeError:
-        # An OCR package failure is not a reason to discard the already working
-        # manual four-card scanner; let it report failure if that also fails.
-        return recognize_rewards_quick(image, catalog, region, fallback=True)
+        # Keep the four-card OCR available if positional OCR is unsupported.
+        return recognize_rewards_quick(image, catalog, fallback_region, fallback=True)
     if sum(bool(match.slug) for match in found) >= 2:
         return found
     # Legacy path remains a guarded fallback for unusual UI scales, not the
     # primary source of reward coordinates.
-    legacy = recognize_rewards_quick(image, catalog, region, fallback=True)
+    legacy = recognize_rewards_quick(image, catalog, fallback_region, fallback=True)
     if sum(bool(match.slug) for match in legacy) > sum(bool(match.slug) for match in found):
         return legacy
     return found
