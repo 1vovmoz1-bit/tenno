@@ -7,20 +7,29 @@
       "name": "dark-bronze",
       "original": "сравнение_мод_карт_ранги_0_и_5.png",
       "role": "candidate for ordinary mods",
-      "rank_examples": [0, 5]
+      "rank_examples": [
+        0,
+        5
+      ],
+      "preview": "dark-bronze-rank-0-5-preview.webp"
     },
     {
       "name": "steel-silver",
       "original": "стальные_мод_карты_автоматический_спуск.png",
       "role": "candidate for uncommon mods",
-      "rank_examples": [0, 5]
+      "rank_examples": [
+        0,
+        5
+      ],
+      "preview": "steel-silver-rank-0-5-preview.webp"
     }
   ],
   "not_app_assets": true,
   "notes": [
-    "Render references only: art and text are baked into the image, not UI-ready transparent frames.",
+    "Review thumbnails only: the full-resolution originals are available in the originating ChatGPT conversation; they are NOT uploaded to GitHub. Text, art and 5 rank pips are baked in.",
     "Rarity mapping requires final review; gold rare baseline is available in the prior reference.",
     "Runtime rank pips must remain dynamic and depend on fusionLimit, including 3/5/10 limits.",
     "Do not replace existing CSS, trading UI, mod art or the image cache with these concepts."
-  ]
+  ],
+  "preview_dimensions": "180×191 pixels each (small review thumbnail; source originals are not stored in this branch)"
 }
