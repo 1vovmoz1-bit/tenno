@@ -17,7 +17,7 @@ test('all Svelte API calls are allowed through Electron IPC',()=>{
   assert.deepEqual([...invoked].filter(name=>!API.has(name)),[], 'Missing command in Electron allowlist');
 });
 test('new V4 endpoints are allowed by Electron and Python',()=>{
-  for(const cmd of ['price_urgent','prices_start','order_market','mod_localization_item','mod_localization_start','mod_localization_log','relic_contents']){
+  for(const cmd of ['price_urgent','prices_start','order_market','inventory_market','mod_localization_item','mod_localization_start','mod_localization_log','relic_contents']){
     assert.ok(API.has(cmd),cmd+' missing from Electron API');
     assert.match(bridge,new RegExp(`['"]${cmd}['"]\\s*:`),cmd+' missing from Python dispatch');
   }
@@ -34,14 +34,14 @@ test('real IPC forwarder sends previously blocked requests to Python engine',asy
     calls.push({command,args,timeout});
     return {echo:command,accepted:args.key||args.id||null};
   }};
-  for(const cmd of ['price_urgent','mod_localization_item','mod_localization_log','prices_start','order_market','relic_contents','mod_localization_start']){
+  for(const cmd of ['price_urgent','mod_localization_item','mod_localization_log','prices_start','order_market','inventory_market','relic_contents','mod_localization_start']){
     const args={key:'mod-key',id:'test-id'};
     assert.deepEqual(await forwardApiCall(engine,cmd,args),{ok:true,data:{echo:cmd,accepted:'mod-key'}});
   }
-  assert.equal(calls.length,7);
+  assert.equal(calls.length,8);
   assert.ok(calls.every(x=>x.timeout===120000));
   assert.deepEqual(await forwardApiCall(engine,'run arbitrary code',{}),{ok:false,error:'Команда недоступна'});
-  assert.equal(calls.length,7);
+  assert.equal(calls.length,8);
 });
 
 test('item database read-only command is on allowlist', async()=>{assert.ok(API.has('item_database'));const r=await forwardApiCall({request:async(c)=>({command:c})},'item_database',{});assert.equal(r.data.command,'item_database');});
