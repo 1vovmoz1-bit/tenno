@@ -119,7 +119,9 @@ class LayoutTests(unittest.TestCase):
         from PIL import Image
 
         screenshot = Image.new('RGB', (1275, 864), (24, 26, 32))
-        screenshot.putpixel((500, 260), (190, 160, 98))  # gold reward title
+        for x in range(497, 504):
+            for y in range(257, 264):
+                screenshot.putpixel((x, y), (190, 160, 98))  # gold title stroke
         screenshot.putpixel((650, 260), (220, 220, 220))  # white UI text
         screenshot.putpixel((500, 346), (190, 160, 98))  # player row: below crop
         data = {
