@@ -57,9 +57,8 @@
 .wfm-quick-price span{font-size:9px;font-weight:400;color:#b0c1c7}
 .wfm-quick-empty{font-size:10px;color:#9bb2bd;margin:0;padding:4px 0}
 .wfm-quick-note{font-size:9px;line-height:1.35;color:#92a8b4}
-</style>
 
-<style>
+
 /* In the narrow inventory sidebar both quote sides share one compact row grid. */
 :global(.ux-inventory-context-compact) .wfm-quick-quotes {
   display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
