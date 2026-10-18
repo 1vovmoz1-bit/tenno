@@ -30,12 +30,13 @@
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
   let inventoryMarketGeneration=0,inventoryMarketTimer=null;
   let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
-  // Same WFM guards as Python: a restored snapshot and uncertain tradeability need user confirmation.
+  // A fully synced, exact-WFM-owned mod no longer needs a second tradability click.
+  // Cached inventory and uncertain non-mod items still require explicit review.
   let inventoryPublishReady=$derived(
     !!selected && state.connected &&
     (state.verified || (state.cached_inventory && confirmCachedStock)) &&
     !!selected.market_id && selected.tradable!==false &&
-    (selected.tradable!=null || allowUnverified) &&
+    (selected.tradable!=null || selected.auto_mod_tradeable || allowUnverified) &&
     Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
     Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
     Number(quantity)<=Number(selected.quantity) && !busy
@@ -835,7 +836,7 @@
           <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
         </div>
-        {#if state.cached_inventory || (selected && selected.tradable==null)}
+        {#if state.cached_inventory || (selected && selected.tradable==null && !selected.auto_mod_tradeable)}
           <div class="ux-inventory-permissions" aria-label="Разрешения на публикацию">
             {#if state.cached_inventory}
               <button type="button" class:enabled={confirmCachedStock} aria-pressed={confirmCachedStock} disabled={!selected || !!busy || Number(selected.quantity)<1}
@@ -845,7 +846,7 @@
               </button>
               <span>{selected?'Подтверди наличие '+quantity+' шт. в игре.':'Выбери предмет для подтверждения наличия.'}</span>
             {/if}
-            {#if selected && selected.tradable==null}
+            {#if selected && selected.tradable==null && !selected.auto_mod_tradeable}
               <button type="button" class:enabled={allowUnverified} aria-pressed={allowUnverified} disabled={!!busy}
                 onclick={()=>{allowUnverified=!allowUnverified;confirmed='';}}
                 title="Включай только после самостоятельной проверки, что предмет обмениваемый в игре.">
