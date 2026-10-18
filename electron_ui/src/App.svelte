@@ -130,9 +130,13 @@
   };
   const hasExactWfmLink=x=>/^[a-zA-Z0-9_-]{1,128}$/.test(String(x?.market_link_slug||x?.market_slug||(x?.market_id?x?.slug:'')||''));
   const suggestedSalePrice=(item,market=null)=>{
-    // Top public ONLINE SELL is a per-item quote; offline-only cached
-    // values are reference prices and must not be auto-posted as listings.
-    const quote=market?.best_sell ?? (item?.price_scope==='visible'?null:item?.sell);
+    // A completed public WFM fetch is authoritative even when it reports
+    // zero online sellers; never fall back to an offline/stale cached ask.
+    const stamp=Number(item?.price_checked);
+    const now=Date.now()/1000;
+    const fresh=Number.isFinite(stamp)&&stamp>now-900&&stamp<=now+60;
+    const quote=market!==null?market.best_sell:
+      (fresh && item?.price_scope!=='visible'?item?.sell:null);
     return typeof quote==='number'&&Number.isFinite(quote)&&quote>0?Math.ceil(quote):'';
   };
   function syncSuggestedSalePrice(item){
@@ -254,7 +258,11 @@
   }
   function applyInventory(payload){if(payload){inventory=payload.items||[];state={...state,...payload.state};selected=inventory.find(x=>x.key===selected?.key)||null;confirmCachedStock=false;confirmPreparedStock=false;notice(`Инвентарь: ${inventory.length} предметов`);}}
   async function loadInventory(){applyInventory(await request('inventory',{},'Читаю инвентарь'));}
-  async function helperSync(){applyInventory(await request('sync_helper',{},'Синхронизация из игры — может занять до 2 минут'));}
+  async function helperSync(){
+    const result=await request('sync_helper',{},'Синхронизация из игры — может занять до 2 минут');
+    applyInventory(result);
+    if(result && selected)void loadInventoryPeers(selected);
+  }
   function focusItem(item){
     if(!item)return;
     selected=item;quantity=Math.max(1,Math.min(Number(item.quantity||1),1));
