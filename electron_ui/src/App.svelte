@@ -2,6 +2,7 @@
   import {onMount} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
+  import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
   import {modCardTheme, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
@@ -26,6 +27,8 @@
   let selected=$state(null),selectedOrder=$state(null),keyword=$state(''),category=$state('mods'),orderFilter=$state('all');
   let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state(''),allowUnverified=$state(false);
+  let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
+  let inventoryMarketGeneration=0;
   let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
   // Same WFM guards as Python: a restored snapshot and uncertain tradeability need user confirmation.
   let inventoryPublishReady=$derived(
@@ -118,6 +121,44 @@
   let modCardPolarity=$derived(modPolarity(selected));
   let modCardDrain=$derived(modCapacityDrain(selected));
   const wikiLink=x=>'https://wiki.warframe.com/w/Special:Search?search='+encodeURIComponent(x?.wiki_query||x?.name||'');
+  // Link only a verified WFM slug, never synthesize an item path from a label.
+  const wfmItemUrl=x=>{
+    const slug=String(x?.market_link_slug || x?.market_slug || (x?.market_id?x?.slug:'') || '');
+    return /^[a-zA-Z0-9_-]{1,128}$/.test(slug)
+      ? 'https://warframe.market/items/'+encodeURIComponent(slug)
+      : 'https://warframe.market/';
+  };
+  const hasExactWfmLink=x=>/^[a-zA-Z0-9_-]{1,128}$/.test(String(x?.market_link_slug||x?.market_slug||(x?.market_id?x?.slug:'')||''));
+  const suggestedSalePrice=(item,market=null)=>{
+    // Top public ONLINE SELL is a per-item quote; offline-only cached
+    // values are reference prices and must not be auto-posted as listings.
+    const quote=market?.best_sell ?? (item?.price_scope==='visible'?null:item?.sell);
+    return typeof quote==='number'&&Number.isFinite(quote)&&quote>0?Math.ceil(quote):'';
+  };
+  function syncSuggestedSalePrice(item){
+    if(!salePriceEdited)platinum=suggestedSalePrice(item,inventoryMarket);
+  }
+  async function loadInventoryPeers(item){
+    const generation=++inventoryMarketGeneration;
+    inventoryMarket=null;inventoryMarketError='';
+    if(!isDesktop() || !(item?.market_id || item?.market_link_slug)){
+      inventoryMarketLoading=false;
+      inventoryMarketError='У предмета нет сопоставимого товара WFM.';
+      return;
+    }
+    inventoryMarketLoading=true;
+    try{
+      const reply=await window.tenno.call('inventory_market',{key:item.key});
+      if(generation!==inventoryMarketGeneration||selected?.key!==item.key)return;
+      if(!reply?.ok)throw new Error(reply?.error||'Не удалось загрузить ордера WFM');
+      inventoryMarket=reply.data;
+      if(!salePriceEdited)platinum=suggestedSalePrice(selected,inventoryMarket);
+    }catch(err){
+      if(generation===inventoryMarketGeneration)inventoryMarketError=String(err?.message||err).slice(0,160);
+    }finally{
+      if(generation===inventoryMarketGeneration)inventoryMarketLoading=false;
+    }
+  }
   let inventoryCandidates=$derived(inventory.filter(x=>(category==='all'||x.category===category) &&
     (!keyword||[x.name,x.slug,x.game_ref].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))));
   let inventoryTotalPages=$derived(Math.max(1,Math.ceil(inventoryCandidates.length/INVENTORY_PAGE_SIZE)));
@@ -217,7 +258,8 @@
   function focusItem(item){
     if(!item)return;
     selected=item;quantity=Math.max(1,Math.min(Number(item.quantity||1),1));
-    platinum=Math.max(1,Math.ceil(item.sell||1));confirmed='';confirmCachedStock=false;allowUnverified=false;
+    salePriceEdited=false;platinum=suggestedSalePrice(item);confirmed='';confirmCachedStock=false;allowUnverified=false;
+    void loadInventoryPeers(item);
     // Every click prioritizes this exact item; backend skips fresh cached prices.
     if(item.slug||item.market_link_slug)queueInventoryPrices(false,[item.key],true);
   }
@@ -248,7 +290,7 @@
         if(generation!==urgentItemGeneration)return;
         if(!reply?.ok || !reply.data){inventoryPriceErrors={...inventoryPriceErrors,[item.key]:reply?.error||'Нет ответа WFM'};return;}
         inventory=inventory.map(x=>x.key===reply.data.key?reply.data:x);
-        if(selected?.key===reply.data.key){selected=reply.data;inventoryPriceErrors={...inventoryPriceErrors,[reply.data.key]:false};}
+        if(selected?.key===reply.data.key){selected=reply.data;syncSuggestedSalePrice(reply.data);inventoryPriceErrors={...inventoryPriceErrors,[reply.data.key]:false};}
       }).catch(e=>{if(generation===urgentItemGeneration)inventoryPriceErrors={...inventoryPriceErrors,[item.key]:String(e?.message||'Не удалось получить цену WFM').slice(0,160)};});
     }
     if(isMod(item) && isDesktop() && !item.ru_description_ready){
@@ -283,7 +325,7 @@
     focusItem(item);
     if(item.slug){
       const x=await request('price',{key:item.key},'Проверяю рыночную цену');
-      if(x){inventory=inventory.map(i=>i.key===x.key?x:i);selected=x;platinum=Math.max(1,Math.ceil(x.sell||1));}
+      if(x){inventory=inventory.map(i=>i.key===x.key?x:i);selected=x;syncSuggestedSalePrice(x);}
     }
   }
   async function queueInventoryPrices(force=false, keys=null, priority=false){
@@ -480,7 +522,7 @@
       }
       if(x.event==='public_cache_error')notice(x.value?.message||'Данные справочника пока недоступны',true);
       if(x.event==='auth_success')notice(x.value);
-      if(x.event==='price'){inventory=inventory.map(i=>i.key===x.value.key?x.value:i);if(selected?.key===x.value.key)selected=x.value;inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:false};}
+      if(x.event==='price'){inventory=inventory.map(i=>i.key===x.value.key?x.value:i);if(selected?.key===x.value.key){selected=x.value;syncSuggestedSalePrice(x.value);}inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:false};}
       if(x.event==='price_failed')inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:x.value?.message||'Не удалось получить цену WFM'};
       if(x.event==='mod_ru_item' && x.value?.key){
         inventory=inventory.map(i=>i.key===x.value.key?x.value:i);
@@ -876,7 +918,7 @@
                     <label for="inventory-sale-platinum">Цена продажи, пл.</label>
                     <div class="ux-inventory-editable-value">
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
-                      <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>confirmed=''} disabled={!!busy}/>
+                      <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;confirmed='';}} disabled={!!busy}/>
                     </div>
                     <small class="ux-inventory-market-hint" title="Рыночные цены SELL и BUY, а не выбранная цена ордера">Рынок: SELL {fmt(selected.sell)} · BUY {fmt(selected.buy)}</small>
                   </div>
