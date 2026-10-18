@@ -54,6 +54,40 @@ class LayoutTests(unittest.TestCase):
                 self.assertEqual([r.slug for r in rows],
                                  [f'fake_part_{i}' for i in range(4)])
 
+    def test_real_1240_wide_reward_row_not_split_between_cards(self):
+        # Tokens and centers measured from the supplied 1240 x 959 game screenshot.
+        # The old 62–66% grid crossed these labels; all four belong to
+        # four separate ~241px columns, with small baseline differences.
+        screenshot = (1240, 959)
+        words = [
+            (203,389,19,'Парис'), (270,388,19,'Прайм:'),
+            (348,380,19,'Рукоять'),
+            (452,388,19,'Чертёж:'), (528,390,19,'Трумна'),
+            (604,381,19,'Прайм.'),
+            (704,386,19,'Чертёж:'), (772,384,19,'Лекс'),
+            (831,386,19,'Прайм'),
+            (972,386,19,'Чертёж:'), (1048,386,19,'Форма'),
+        ]
+        rows = [
+            'Парис Прайм: Рукоять',
+            'Чертёж: Трумна Прайм',
+            'Чертёж: Лекс Прайм',
+            'Чертёж: Форма',
+        ]
+        catalog = [
+            {'slug':f'test_{i}', 'i18n':{'ru':{'name':label}}}
+            for i,label in enumerate(rows)
+        ]
+        found = match_positioned_rewards(words, catalog, screenshot)
+        self.assertEqual([reward.slug for reward in found],
+                         [f'test_{i}' for i in range(4)])
+        # Non-tradable Forma may have no WFM entry. Keep its OCR caption
+        # without inventing a market identity or price.
+        found = match_positioned_rewards(words, catalog[:-1], screenshot)
+        self.assertEqual([r.slug for r in found[:3]], ['test_0','test_1','test_2'])
+        self.assertFalse(found[3].slug)
+        self.assertIn('Форма', found[3].raw)
+
     def test_bottom_relative_fallback_contains_captions_not_players(self):
         for (w, h), first_x, expected_label_y, player_y in [
             ((1485, 990), 304, 434, 505),

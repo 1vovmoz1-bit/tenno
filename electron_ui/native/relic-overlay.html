@@ -101,14 +101,18 @@ window.tradeOverlay.onRelic(payload=>{
   marketPrices.clear();
   const recognized=matches.filter(item=>typeof item?.slug==='string'&&item.slug).length;
   status.textContent=recognized?
-    recognized+' / 4 ОПОЗНАНО · ЦЕНЫ WFM':
-    'НАГРАДЫ НЕ РАСПОЗНАНЫ · ПРОВЕРЬ OCR';
+    recognized+' / 4 НАЙДЕНО В WFM · ЦЕНЫ':
+    matches.some(item=>item?.raw)?
+      'НАЗВАНИЯ ПРОЧИТАНЫ · НЕТ СОВПАДЕНИЙ WFM':
+      'НАГРАДЫ НЕ РАСПОЗНАНЫ · ПРОВЕРЬ OCR';
   cards.forEach((card,i)=>{
     const item=matches[i];
     const slug=typeof item?.slug==='string'?item.slug:'';
     card.dataset.slug=slug;
     card.classList.toggle('unresolved',!slug);
-    card.querySelector('.name').textContent=item?.name||item?.problem||'Не распознано';
+    // A readable OCR caption is useful even if WFM does not list the item
+    // (e.g. Forma blueprint). Never invent a market price for that caption.
+    card.querySelector('.name').textContent=item?.name||item?.raw||item?.problem||'Не распознано';
     card.querySelector('.ducats').textContent=value(item?.ducats);
     setPrices(card,item?.market);
     setArtwork(card,item?.imageKey);

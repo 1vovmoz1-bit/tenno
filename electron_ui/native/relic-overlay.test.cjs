@@ -93,3 +93,19 @@ test('overlay safely displays unknown rewards and OCR failures',()=>{
   assert.equal(cards[0].querySelector('.name').textContent,'Нет совпадений с каталогом');
   assert.equal(cards[0].classList.contains('unresolved'),true);
 });
+
+test('unlisted reward captions stay visible without invented WFM prices',()=>{
+  const {cards,status,receive}=createHarness();
+  receive({matches:[
+    {name:'Парис Прайм: Рукоять',slug:'paris_prime_handle',
+     market:{sell:3,buy:3},ducats:45},
+    {raw:'Чертёж Форма',problem:'Нет совпадений с каталогом'},
+  ]});
+  assert.equal(cards[1].querySelector('.name').textContent,'Чертёж Форма');
+  assert.equal(cards[1].querySelector('.sell').textContent,'—');
+  assert.equal(cards[1].querySelector('.buy').textContent,'—');
+  assert.equal(cards[1].classList.contains('unresolved'),true);
+  assert.match(status.textContent,/WFM/);
+  receive({matches:[{raw:'Чертёж Форма'}]});
+  assert.match(status.textContent,/НАЗВАНИЯ ПРОЧИТАНЫ/);
+});
