@@ -351,7 +351,9 @@ def read_reward_caption_words(image) -> list[tuple[float, float, float, str]]:
             height = float(data['height'][i]) / 2
         except (ValueError, TypeError, IndexError, KeyError):
             continue
-        if conf >= 40 and len(word) > 1 and word:
+        # Discard HUD scraps such as "le", "=f" or stray digits.
+        # Genuine catalog names remain checked by best_catalog_match().
+        if conf >= 40 and sum(char.isalpha() for char in word) >= 3:
             words.append((x, y, height, word))
     return words
 
