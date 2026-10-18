@@ -635,7 +635,8 @@
         <p>В наличии: {selected.quantity} · Ранг: {selected.rank??'—'}</p>
         <div class="ux-price-pair tenno-item-market-strip"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
         <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цена проверена {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
-        <div class="ux-market-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
+        <div class="ux-market-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
+        <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/> 
         {#if isMod(selected)}
           <details class="tenno-mod-log" ontoggle={e=>{if(e.currentTarget.open)void refreshModLog();}}>
             <summary>Лог русского описания</summary>
@@ -920,7 +921,7 @@
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
                       <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;confirmed='';}} disabled={!!busy}/>
                     </div>
-                    <small class="ux-inventory-market-hint" title="Рыночные цены SELL и BUY, а не выбранная цена ордера">Рынок: SELL {fmt(selected.sell)} · BUY {fmt(selected.buy)}</small>
+                    <small class="ux-inventory-market-hint" title="Проверенные публичные предложения онлайн, за одну штуку; не завершённые сделки">WFM онлайн · SELL {fmt(inventoryMarket?.best_sell)} · BUY {fmt(inventoryMarket?.best_buy)} · за шт.</small>
                   </div>
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
@@ -935,11 +936,12 @@
                   {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
                   {#if selected.price_reference_only} · справочная{/if}
                 </div>
+                <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/>
                 {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
                 {#if state.cached_inventory && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
                 <div class="ux-inventory-sale-actions">
-                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
+                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
                   <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady}>{confirmed==='publish'?'Подтвердить публикацию':'Выставить на продажу'}</button>
                 </div>
               </div>
@@ -981,6 +983,7 @@
               {#key selectedOrder.id}
                 <div class="ux-order-panel-animate">
                   <div class="ux-order-selected"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="ux-status-pill" class:ux-muted-status={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
+                  <WfmQuickQuotes market={orderMarket} loading={orderMarketLoading} error={orderMarketError} itemUrl={wfmItemUrl(selectedOrder)}/>
                   <div class="ux-tabs ux-tabs-context" role="group" aria-label="Продажа или покупка">
                     <button class:active={orderDetailMode==='sell'} onclick={()=>{orderDetailMode='sell';confirmed='';}}>Продажа</button>
                     <button class:active={orderDetailMode==='buy'} onclick={()=>{orderDetailMode='buy';confirmed='';}}>Покупка</button>
