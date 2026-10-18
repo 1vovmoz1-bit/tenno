@@ -917,7 +917,7 @@
                       {#if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
                     </div>
                     {#if (Array.isArray(selected.stats) && selected.stats.length>0) || String(selected.description||'').trim()}
-                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardLines.join(' • ')}>{modCardLines.join(' • ')}</p>
+                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardDisplayLines.join(' • ')}>{modCardDisplayLines.join(' • ')}</p>
                     {:else}
                       <p class="ux-inventory-product-description ux-inventory-mod-empty">Двойной щелчок — описание эффекта</p>
                     {/if}
@@ -950,7 +950,7 @@
                   {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
                   {#if selected.price_reference_only} · справочная{/if}
                 </div>
-                <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/>
+                <WfmQuickQuotes compact market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/>
                 {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
                 {#if state.cached_inventory && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
