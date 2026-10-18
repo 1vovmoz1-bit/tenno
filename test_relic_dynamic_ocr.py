@@ -4,7 +4,8 @@ from unittest.mock import patch
 
 from relic_scanner import (
     DEFAULT_ROI, match_positioned_rewards, reward_caption_fallback_roi,
-    recognize_rewards_adaptive, best_catalog_match, RewardMatch,
+    recognize_rewards_adaptive, read_reward_caption_words,
+    best_catalog_match, RewardMatch,
 )
 
 
@@ -113,6 +114,57 @@ class LayoutTests(unittest.TestCase):
         result = best_catalog_match(['Бета Гамма Альфа'], ambiguous)
         self.assertEqual(result.slug, '')
         self.assertIn('Несколько', result.problem)
+
+    def test_gold_reward_caption_mask_excludes_white_hud_text(self):
+        from PIL import Image
+
+        screenshot = Image.new('RGB', (1275, 864), (24, 26, 32))
+        screenshot.putpixel((500, 260), (190, 160, 98))  # gold reward title
+        screenshot.putpixel((650, 260), (220, 220, 220))  # white UI text
+        screenshot.putpixel((500, 346), (190, 160, 98))  # player row: below crop
+        data = {
+            'text': ['Бронко', '=f', 'le', '123'],
+            'conf': ['96', '85', '90', '94'],
+            'left': [750, 30, 60, 90],
+            'top': [52, 50, 50, 50],
+            'width': [55, 10, 10, 10],
+            'height': [34, 34, 34, 34],
+        }
+        with patch('relic_scanner.locate_tesseract', return_value='mock'), \
+             patch('pytesseract.image_to_data', return_value=data) as tesseract:
+            words = read_reward_caption_words(screenshot)
+        image = tesseract.call_args.args[0]
+        left, top = round(1275 * .09), 864 - 630
+        self.assertEqual(image.getpixel(((500-left)*2, (260-top)*2)), 0)
+        self.assertEqual(image.getpixel(((650-left)*2, (260-top)*2)), 255)
+        self.assertEqual(image.size[1], 200)  # player-name row is excluded
+        self.assertEqual(tesseract.call_args.kwargs['config'], '--psm 6')
+        self.assertEqual([word[-1] for word in words], ['Бронко'])
+
+    def test_live_1275px_screenshot_four_gold_reward_captions(self):
+        # Word coordinates transcribed from one real Warframe OCR pass.
+        # Previously the scanner took the lower player-name row instead.
+        words = [
+            (502, 256, 17, 'Бронко'), (574, 260, 17, 'Прайм:'),
+            (228, 282, 17, 'Афурис'), (304, 282, 17, 'Прайм:'),
+            (371, 280, 17, 'Ствол'), (538, 282, 17, 'Приёмник'),
+            (703, 282, 17, 'Ортос'), (770, 282, 17, 'Прайм:'),
+            (848, 282, 17, 'Рукоять'), (964, 282, 17, 'Чертёж:'),
+            (1030, 280, 17, 'Лекс'), (1089, 282, 17, 'Прайм'),
+        ]
+        names = [
+            'Афурис Прайм: Ствол',
+            'Бронко Прайм: Приёмник',
+            'Ортос Прайм: Рукоять',
+            'Чертёж: Лекс Прайм',
+        ]
+        catalog = [
+            {'slug': f'part_{i}', 'i18n': {'ru': {'name': name}}}
+            for i, name in enumerate(names)
+        ]
+        matches = match_positioned_rewards(words, catalog, (1275, 864))
+        self.assertEqual([item.slug for item in matches],
+                         [f'part_{i}' for i in range(4)])
 
     def test_manual_roi_is_not_forced_into_auto_mode(self):
         # User-specified scan region must still flow through legacy scanner.
