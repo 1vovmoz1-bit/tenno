@@ -24,7 +24,7 @@ from snapshot_cache import save_last_snapshot, load_last_snapshot
 from item_metadata import apply_item_metadata, resolve_metadata
 from market_media import market_media
 from inventory_media import build_parent_art_index, inventory_art_candidates
-from categories import item_category
+from categories import item_category, is_requiem_mod
 from planner import make_draft, suggest_price, proposals, clean_export, auto_confirm_synced_mod
 from market_analysis import fetch_history
 from trade_analytics import CostBasis, personal_report, closed_order_week
@@ -499,6 +499,28 @@ class Engine:
         send({'event':'price','value':row})
         return row
 
+    def inventory_market(self, args):
+        """Read-only market peers for an actual synced inventory row.
+
+        Never accept an arbitrary WFM slug from the renderer, or expose WFM
+        credentials. A unique market ID is preferred; inferred name matches
+        can provide reference-only quotes but cannot authorize publication.
+        """
+        key = string(args.get('key'),600,'Предмет')
+        with self.lock:
+            item = self._item(key)
+            username = self.trade.username
+        if item is None:
+            raise ValueError('Предмет отсутствует в синхронизированном инвентаре')
+        if not item.market_id and not item.market_candidate_slug:
+            raise ValueError('Предмет не сопоставлен с товаром WFM')
+        rank = item.rank if type(item.max_rank) is int and item.max_rank > 0 else None
+        charges = item.charges if is_requiem_mod(item) else None
+        return self.public_order_market.fetch(
+            item_id=item.market_id,
+            slug=item.market_candidate_slug if not item.market_id else '',
+            rank=rank, charges=charges, own_name=username)
+
     def order_market(self, args):
         """Read live listings for a verified owned order, never query an arbitrary URL."""
         order_id=string(args.get('id'),128,'ID ордера')
@@ -673,6 +695,10 @@ class Engine:
             # Append only catalog-verified RU; no invented transliteration.
             row['ru_name'] = (ru.strip() if isinstance(ru,str) and ru.strip()
                 and ru.strip().casefold()!=str(row['display_name']).strip().casefold() else '')
+            # The UI may link only an actual catalog-verified item slug, never
+            # build a URL from the order's display name or an arbitrary ID.
+            row['market_slug'] = (record.get('slug') if isinstance(record.get('slug'),str)
+                                  else local.slug if local and local.market_id==item_id else '')
             result.append(row)
         return result
 
@@ -970,7 +996,7 @@ class Engine:
         funcs={'status':lambda a:self.state(), 'inventory':lambda a:self.inventory(),
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
-               'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'detail':self.detail,
+               'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
                'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,
                'login':self.login, 'logout':self.logout, 'orders':self.orders_list,
                'order_update':self.update_order,'order_close':self.close_order,

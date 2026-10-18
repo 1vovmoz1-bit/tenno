@@ -2,6 +2,7 @@
   import {onMount} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
+  import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
   import {modCardTheme, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
@@ -26,6 +27,8 @@
   let selected=$state(null),selectedOrder=$state(null),keyword=$state(''),category=$state('mods'),orderFilter=$state('all');
   let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state(''),allowUnverified=$state(false);
+  let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
+  let inventoryMarketGeneration=0,inventoryMarketTimer=null;
   let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
   // A fully synced, exact-WFM-owned mod no longer needs a second tradability click.
   // Cached inventory and uncertain non-mod items still require explicit review.
@@ -119,6 +122,53 @@
   let modCardPolarity=$derived(modPolarity(selected));
   let modCardDrain=$derived(modCapacityDrain(selected));
   const wikiLink=x=>'https://wiki.warframe.com/w/Special:Search?search='+encodeURIComponent(x?.wiki_query||x?.name||'');
+  // Link only a verified WFM slug, never synthesize an item path from a label.
+  const wfmItemUrl=x=>{
+    const slug=String(x?.market_link_slug || x?.market_slug || (x?.market_id?x?.slug:'') || '');
+    return /^[a-zA-Z0-9_-]{1,128}$/.test(slug)
+      ? 'https://warframe.market/items/'+encodeURIComponent(slug)
+      : 'https://warframe.market/';
+  };
+  const hasExactWfmLink=x=>/^[a-zA-Z0-9_-]{1,128}$/.test(String(x?.market_link_slug||x?.market_slug||(x?.market_id?x?.slug:'')||''));
+  const suggestedSalePrice=(item,market=null)=>{
+    // A completed public WFM fetch is authoritative even when it reports
+    // zero online sellers; never fall back to an offline/stale cached ask.
+    const stamp=Number(item?.price_checked);
+    const now=Date.now()/1000;
+    const fresh=Number.isFinite(stamp)&&stamp>now-900&&stamp<=now+60;
+    const quote=market!==null?market.best_sell:
+      (fresh && item?.price_scope!=='visible'?item?.sell:null);
+    return typeof quote==='number'&&Number.isFinite(quote)&&quote>0?Math.ceil(quote):'';
+  };
+  function syncSuggestedSalePrice(item){
+    if(!salePriceEdited)platinum=suggestedSalePrice(item,inventoryMarket);
+  }
+  function loadInventoryPeers(item){
+    const generation=++inventoryMarketGeneration;
+    if(inventoryMarketTimer)clearTimeout(inventoryMarketTimer);
+    inventoryMarket=null;inventoryMarketError='';
+    if(!isDesktop() || !(item?.market_id || item?.market_link_slug)){
+      inventoryMarketLoading=false;
+      inventoryMarketError='У предмета нет сопоставимого товара WFM.';
+      return;
+    }
+    inventoryMarketLoading=true;
+    // Rapid inventory navigation should not fire one WFM request per click.
+    inventoryMarketTimer=setTimeout(async()=>{
+      inventoryMarketTimer=null;
+      try{
+        const reply=await window.tenno.call('inventory_market',{key:item.key});
+        if(generation!==inventoryMarketGeneration||selected?.key!==item.key)return;
+        if(!reply?.ok)throw new Error(reply?.error||'Не удалось загрузить ордера WFM');
+        inventoryMarket=reply.data;
+        if(!salePriceEdited)platinum=suggestedSalePrice(selected,inventoryMarket);
+      }catch(err){
+        if(generation===inventoryMarketGeneration)inventoryMarketError=String(err?.message||err).slice(0,160);
+      }finally{
+        if(generation===inventoryMarketGeneration)inventoryMarketLoading=false;
+      }
+    },300);
+  }
   let inventoryCandidates=$derived(inventory.filter(x=>(category==='all'||x.category===category) &&
     (!keyword||[x.name,x.slug,x.game_ref].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))));
   let inventoryTotalPages=$derived(Math.max(1,Math.ceil(inventoryCandidates.length/INVENTORY_PAGE_SIZE)));
@@ -214,11 +264,16 @@
   }
   function applyInventory(payload){if(payload){inventory=payload.items||[];state={...state,...payload.state};selected=inventory.find(x=>x.key===selected?.key)||null;confirmCachedStock=false;confirmPreparedStock=false;notice(`Инвентарь: ${inventory.length} предметов`);}}
   async function loadInventory(){applyInventory(await request('inventory',{},'Читаю инвентарь'));}
-  async function helperSync(){applyInventory(await request('sync_helper',{},'Синхронизация из игры — может занять до 2 минут'));}
+  async function helperSync(){
+    const result=await request('sync_helper',{},'Синхронизация из игры — может занять до 2 минут');
+    applyInventory(result);
+    if(result && selected)void loadInventoryPeers(selected);
+  }
   function focusItem(item){
     if(!item)return;
     selected=item;quantity=Math.max(1,Math.min(Number(item.quantity||1),1));
-    platinum=Math.max(1,Math.ceil(item.sell||1));confirmed='';confirmCachedStock=false;allowUnverified=false;
+    salePriceEdited=false;platinum=suggestedSalePrice(item);confirmed='';confirmCachedStock=false;allowUnverified=false;
+    void loadInventoryPeers(item);
     // Every click prioritizes this exact item; backend skips fresh cached prices.
     if(item.slug||item.market_link_slug)queueInventoryPrices(false,[item.key],true);
   }
@@ -249,7 +304,7 @@
         if(generation!==urgentItemGeneration)return;
         if(!reply?.ok || !reply.data){inventoryPriceErrors={...inventoryPriceErrors,[item.key]:reply?.error||'Нет ответа WFM'};return;}
         inventory=inventory.map(x=>x.key===reply.data.key?reply.data:x);
-        if(selected?.key===reply.data.key){selected=reply.data;inventoryPriceErrors={...inventoryPriceErrors,[reply.data.key]:false};}
+        if(selected?.key===reply.data.key){selected=reply.data;syncSuggestedSalePrice(reply.data);inventoryPriceErrors={...inventoryPriceErrors,[reply.data.key]:false};}
       }).catch(e=>{if(generation===urgentItemGeneration)inventoryPriceErrors={...inventoryPriceErrors,[item.key]:String(e?.message||'Не удалось получить цену WFM').slice(0,160)};});
     }
     if(isMod(item) && isDesktop() && !item.ru_description_ready){
@@ -284,7 +339,7 @@
     focusItem(item);
     if(item.slug){
       const x=await request('price',{key:item.key},'Проверяю рыночную цену');
-      if(x){inventory=inventory.map(i=>i.key===x.key?x:i);selected=x;platinum=Math.max(1,Math.ceil(x.sell||1));}
+      if(x){inventory=inventory.map(i=>i.key===x.key?x:i);selected=x;syncSuggestedSalePrice(x);}
     }
   }
   async function queueInventoryPrices(force=false, keys=null, priority=false){
@@ -481,7 +536,7 @@
       }
       if(x.event==='public_cache_error')notice(x.value?.message||'Данные справочника пока недоступны',true);
       if(x.event==='auth_success')notice(x.value);
-      if(x.event==='price'){inventory=inventory.map(i=>i.key===x.value.key?x.value:i);if(selected?.key===x.value.key)selected=x.value;inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:false};}
+      if(x.event==='price'){inventory=inventory.map(i=>i.key===x.value.key?x.value:i);if(selected?.key===x.value.key){selected=x.value;syncSuggestedSalePrice(x.value);}inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:false};}
       if(x.event==='price_failed')inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:x.value?.message||'Не удалось получить цену WFM'};
       if(x.event==='mod_ru_item' && x.value?.key){
         inventory=inventory.map(i=>i.key===x.value.key?x.value:i);
@@ -594,7 +649,8 @@
         <p>В наличии: {selected.quantity} · Ранг: {selected.rank??'—'}</p>
         <div class="ux-price-pair tenno-item-market-strip"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
         <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цена проверена {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
-        <div class="ux-market-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
+        <div class="ux-market-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
+        <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/> 
         {#if isMod(selected)}
           <details class="tenno-mod-log" ontoggle={e=>{if(e.currentTarget.open)void refreshModLog();}}>
             <summary>Лог русского описания</summary>
@@ -877,9 +933,9 @@
                     <label for="inventory-sale-platinum">Цена продажи, пл.</label>
                     <div class="ux-inventory-editable-value">
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
-                      <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>confirmed=''} disabled={!!busy}/>
+                      <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;confirmed='';}} disabled={!!busy}/>
                     </div>
-                    <small class="ux-inventory-market-hint" title="Рыночные цены SELL и BUY, а не выбранная цена ордера">Рынок: SELL {fmt(selected.sell)} · BUY {fmt(selected.buy)}</small>
+                    <small class="ux-inventory-market-hint" title="Проверенные публичные предложения онлайн, за одну штуку; не завершённые сделки">WFM онлайн · SELL {fmt(inventoryMarket?.best_sell)} · BUY {fmt(inventoryMarket?.best_buy)} · за шт.</small>
                   </div>
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
@@ -894,11 +950,12 @@
                   {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
                   {#if selected.price_reference_only} · справочная{/if}
                 </div>
+                <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/>
                 {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
                 {#if state.cached_inventory && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
                 <div class="ux-inventory-sale-actions">
-                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a>{#if selected.market_link_slug}<a target="_blank" rel="noreferrer" href={'https://warframe.market/items/'+encodeURIComponent(selected.market_link_slug)}>WFM ↗</a>{/if}</div>
+                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
                   <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady}>{confirmed==='publish'?'Подтвердить публикацию':'Выставить на продажу'}</button>
                 </div>
               </div>
@@ -940,6 +997,7 @@
               {#key selectedOrder.id}
                 <div class="ux-order-panel-animate">
                   <div class="ux-order-selected"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="ux-status-pill" class:ux-muted-status={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
+                  <WfmQuickQuotes market={orderMarket} loading={orderMarketLoading} error={orderMarketError} itemUrl={wfmItemUrl(selectedOrder)}/>
                   <div class="ux-tabs ux-tabs-context" role="group" aria-label="Продажа или покупка">
                     <button class:active={orderDetailMode==='sell'} onclick={()=>{orderDetailMode='sell';confirmed='';}}>Продажа</button>
                     <button class:active={orderDetailMode==='buy'} onclick={()=>{orderDetailMode='buy';confirmed='';}}>Покупка</button>

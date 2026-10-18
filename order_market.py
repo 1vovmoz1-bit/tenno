@@ -118,6 +118,10 @@ def parse_market_orders(payload, *, variant=None, own_name='', max_list=12):
     sell_online = [r for r in entries['sell'] if r['status'] in _ONLINE]
     buy_online = [r for r in entries['buy'] if r['status'] in _ONLINE]
     buying = sorted(entries['buy'], key=lambda r:(r['status'] not in _ONLINE, -r['unit_price']))
+    # Concrete comparable offers. Always use online status and unit price,
+    # and retain the order's batch size for honest price interpretation.
+    top_sell_orders = sorted(sell_online, key=lambda r:(r['unit_price'],r['platinum']))[:3]
+    top_buy_orders = sorted(buy_online, key=lambda r:(-r['unit_price'],r['platinum']))[:3]
     # A single seller must not count as many independent price signals.
     seller_lowest = {}
     for row in sell_online:
@@ -142,6 +146,8 @@ def parse_market_orders(payload, *, variant=None, own_name='', max_list=12):
         'peer_sell_prices': sorted(seller_lowest.values())[:100],
         'recent_sell_type': recent_type,
         'recent_sells': [{'price':r['unit_price'], 'updated_at':r['updated_at']} for r in recent],
+        'sell_orders': top_sell_orders,
+        'buy_online_orders': top_buy_orders,
         'buy_orders': buying[:max_list],
         'buy_total': len(buying),
         'checked': time.time(),
