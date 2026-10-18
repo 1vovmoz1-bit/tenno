@@ -310,28 +310,34 @@ def recognize_rewards_quick(image, catalog: list[dict], roi=DEFAULT_ROI, *,
     return found
 
 def read_reward_caption_words(image) -> list[tuple[float, float, float, str]]:
-    """Read reward captions in one OCR pass, preserving on-screen word positions.
+    """Read the gold reward labels, not player names or menu text.
 
-    The reward selection is anchored close to the bottom of the game viewport.
-    Unlike a percentage-based ROI, this stays aligned when window height changes.
-    Screenshots and OCR text are never saved or sent to the network.
+    Reward titles can have two lines. The OCR strip is bottom-anchored and
+    includes both title baselines but stops above the player-name row.
     """
-    from PIL import ImageOps, ImageEnhance
+    from PIL import Image
     import pytesseract
     w, h = image.size
-    # Include both lines of each reward name, but exclude player labels below.
+    # Captions on supplied game captures: 2-line title starts ~610px
+    # from bottom; player names appear ~500px from bottom.
     left, right = round(w * .09), round(w * .91)
-    top, bottom = max(0, h - 590), min(h, max(0, h - 520))
+    top, bottom = max(0, h - 630), min(h, max(0, h - 530))
     if right - left < 200 or bottom - top < 25:
         return []
-    region = image.crop((left, top, right, bottom))
-    gray = ImageOps.autocontrast(ImageOps.grayscale(region))
-    prepared = ImageEnhance.Contrast(ImageOps.invert(gray)).enhance(1.5)
+    region = image.crop((left, top, right, bottom)).convert('RGB')
+    # Game reward labels are warm gold. Isolating them removes backgrounds,
+    # blue/gold item art, and WHITE player names before the Tesseract pass.
+    # Pure Pillow, no NumPy or network dependency. Fail closed if no text.
+    prepared = Image.new('L', region.size)
+    prepared.putdata([
+        0 if r > 95 and g > 75 and r > g * 1.05 and g > b * 1.12 else 255
+        for r, g, b in region.getdata()
+    ])
     prepared = prepared.resize((prepared.width * 2, prepared.height * 2))
     pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
     try:
         data = pytesseract.image_to_data(
-            prepared, lang='rus+eng', config='--psm 11',
+            prepared, lang='rus+eng', config='--psm 6',
             output_type=pytesseract.Output.DICT, timeout=2.5)
     except (pytesseract.TesseractError, RuntimeError) as exc:
         raise RuntimeError('OCR подписей наград недоступен: ' + str(exc)[:140]) from exc
@@ -345,7 +351,7 @@ def read_reward_caption_words(image) -> list[tuple[float, float, float, str]]:
             height = float(data['height'][i]) / 2
         except (ValueError, TypeError, IndexError, KeyError):
             continue
-        if conf >= 10 and len(word) > 1 and word:
+        if conf >= 40 and len(word) > 1 and word:
             words.append((x, y, height, word))
     return words
 
