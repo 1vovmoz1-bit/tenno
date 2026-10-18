@@ -31,6 +31,33 @@ class Draft:
         return self.quantity * self.platinum
 
 
+
+def auto_confirm_synced_mod(item, verified_snapshot: bool = False) -> bool:
+    """Avoid the redundant tradability toggle for freshly synced owned mods.
+
+    Unknown WFM list flags are common; a verified game inventory and *exact*
+    market ID may qualify an owned mod without claiming its WFM flag is True.
+    Never override an explicit no-trade flag, partial stock, or unsafe variant.
+    This permission is intentionally NOT used for bulk suggestions or other
+    inventory categories.
+    """
+    if not verified_snapshot or item.source not in ('RawUpgrades', 'Upgrades'):
+        return False
+    if item.tradable is not None or item.game_tradable is False:
+        return False
+    if not item.slug or not item.market_id or item.quantity < 1:
+        return False
+    if item.variant_unhandled:
+        return False
+    if is_requiem_mod(item):
+        return (item.source == 'RawUpgrades' and item.charges == 3
+                and item.max_charges in (None, 3))
+    # The existing eligible() check also rejects unknown rank limits.
+    if item.rank is not None and item.max_rank is None:
+        return False
+    return True
+
+
 def eligible(item, manual_check: bool=False) -> tuple[bool,str]:
     """Fail closed on known no-trade and on unhandled variants.
 

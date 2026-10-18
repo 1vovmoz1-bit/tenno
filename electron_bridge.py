@@ -25,7 +25,7 @@ from item_metadata import apply_item_metadata, resolve_metadata
 from market_media import market_media
 from inventory_media import build_parent_art_index, inventory_art_candidates
 from categories import item_category
-from planner import make_draft, suggest_price, proposals, clean_export
+from planner import make_draft, suggest_price, proposals, clean_export, auto_confirm_synced_mod
 from market_analysis import fetch_history
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, canonical_item, compatible_order
@@ -385,7 +385,10 @@ class Engine:
                 'quantity': item.quantity, 'equipped': item.equipped_quantity,
                 'rank': item.rank, 'charges': item.charges, 'slug': item.slug, 'market_id': item.market_id,
                 'sell': item.sell_unit, 'buy': item.buy_unit, 'price_checked': item.price_checked,
-                'tradable': item.tradable, 'image': art[0] if art else None, 'images': art,
+                'tradable': item.tradable,
+                'auto_mod_tradeable': auto_confirm_synced_mod(
+                    item, bool(self.snapshot and self.snapshot.verified_for_trading)),
+                'image': art[0] if art else None, 'images': art,
                 'rarity': meta.get('rarity'), 'type': meta.get('type'),
                 'fusion_limit': meta.get('fusionLimit'),
                 'polarity': meta.get('polarity'), 'base_drain': meta.get('baseDrain'),
@@ -715,8 +718,11 @@ class Engine:
         if not snapshot.verified_for_trading and args.get('stock_confirmed') is not True:
             raise ValueError('Подтверди вручную наличие выбранного предмета и количество')
         if it is None: raise ValueError('Предмет не найден')
+        auto_mod = auto_confirm_synced_mod(it, snapshot.verified_for_trading)
         draft = make_draft(it, snapshot.fingerprint, platinum=price, quantity=qty,
-                           manual_check=args.get('manual_check') is True)
+                           manual_check=args.get('manual_check') is True or auto_mod)
+        if auto_mod and args.get('manual_check') is not True:
+            draft.reason = 'Мод из проверенного инвентаря с точным соответствием WFM'
         if not self.trade.connected: raise ValueError('Сначала войди в Warframe Market')
         # No automatic POST retry; this is one deliberate user action.
         with self.lock: mapping = {x.key:x for x in self.items}
