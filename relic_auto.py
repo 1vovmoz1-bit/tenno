@@ -15,6 +15,7 @@ import time
 
 DEFAULT_LOG_PATH = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Warframe' / 'EE.log'
 REWARDS_MESSAGE = re.compile(r'\b(?:Got rewards|Pause countdown done)\b', re.IGNORECASE)
+GOT_REWARDS_MESSAGE = re.compile(r'\bGot rewards\b', re.IGNORECASE)
 GAME_EXECUTABLES = {'warframe.x64.exe', 'warframe.exe'}
 
 
@@ -31,6 +32,7 @@ class RewardLogTail:
         self.identity = None
         self.partial = b''
         self.last_signal = float('-inf')
+        self.last_signal_type = None
 
     def check(self) -> bool:
         try:
@@ -57,10 +59,17 @@ class RewardLogTail:
             return False
         *rows, self.partial = (self.partial + chunk).split(b'\n')
         self.partial = self.partial[-4096:]
-        triggered = any(is_reward_line(row.decode('utf-8', errors='replace')) for row in rows)
+        decoded = [row.decode('utf-8', errors='replace') for row in rows]
+        signal_type = ('got' if any(GOT_REWARDS_MESSAGE.search(row) for row in decoded)
+                       else 'pause' if any(is_reward_line(row) for row in decoded)
+                       else None)
         now = self.now()
-        if triggered and now-self.last_signal >= 8:
+        # An early 'Pause countdown done' must not suppress a later real
+        # 'Got rewards' event within the ordinary eight-second debounce.
+        distinct_final = signal_type == 'got' and self.last_signal_type == 'pause'
+        if signal_type and (distinct_final or now-self.last_signal >= 8):
             self.last_signal = now
+            self.last_signal_type = signal_type
             return True
         return False
 
@@ -145,6 +154,42 @@ def reward_timer_visible(image) -> bool:
     return False
 
 
+def relic_selection_menu_visible(image) -> bool:
+    """Detect the relic-CHOOSING menu, which also lists sellable rewards.
+
+    Only read the public on-screen UI. This is a negative guard: a failed OCR
+    check must not block confirmed rewards or require another dependency.
+    """
+    from PIL import ImageEnhance, ImageOps
+    import pytesseract
+    from relic_scanner import locate_tesseract
+
+    size = getattr(image, 'size', None)
+    if not size:
+        return False
+    w, h = size
+    if w < 400 or h < 400:
+        return False
+    # On the selecting screen the 'Possible rewards' header and 'Choosing
+    # in progress' label are on the upper-right side. The actual final reward
+    # cards do not have either of these labels.
+    area = image.crop((round(w * .42), round(h * .13),
+                       round(w * .98), round(h * .36)))
+    gray = ImageEnhance.Contrast(
+        ImageOps.autocontrast(ImageOps.grayscale(area))).enhance(1.6)
+    pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
+    try:
+        detected = pytesseract.image_to_string(
+            gray, lang='rus+eng', config='--psm 11', timeout=2.5)
+    except (pytesseract.TesseractError, RuntimeError):
+        return False
+    caption = ' '.join(detected.casefold().replace('ё', 'е').split())
+    return bool(re.search(
+        r'возможн\w*.{0,24}наград|выбор.{0,16}процесс|'
+        r'possible.{0,20}rewards|selection.{0,20}progress|'
+        r'choosing.{0,20}progress', caption))
+
+
 @dataclass(frozen=True)
 class RewardSignature:
     slugs: tuple[str, ...]
@@ -167,7 +212,7 @@ class RelicAutoMonitor:
                  foreground=is_warframe_foreground, log_path=DEFAULT_LOG_PATH,
                  screen_fallback_getter=lambda: True,
                  capture=None, recognize=None, screen_guard=reward_timer_visible,
-                 now=time.monotonic):
+                 scene_guard=relic_selection_menu_visible, now=time.monotonic):
         self.events = events
         self.catalog_getter = catalog_getter
         self.roi_getter = roi_getter
@@ -176,6 +221,8 @@ class RelicAutoMonitor:
         self.capture = capture
         self.recognize = recognize
         self.screen_guard = screen_guard
+        self.scene_guard = scene_guard
+        self._selection_menu_visible = False
         self.now = now
         self.tail = RewardLogTail(log_path, now=now)
         self._stop = threading.Event()
@@ -205,6 +252,7 @@ class RelicAutoMonitor:
         self._thread = None
 
     def _scan(self, origin: str, triggered_at=None, *, allow_empty=False) -> bool:
+        self._selection_menu_visible = False
         scan_start = self.now()
         from relic_scanner import recognize_rewards_adaptive, locate_tesseract
         try:
@@ -217,6 +265,11 @@ class RelicAutoMonitor:
                 from PIL import ImageGrab
                 grab = lambda: ImageGrab.grab(all_screens=False)
             frame = grab()
+            # A log signal can arrive while the relic selection menu is up;
+            # skip the UI entirely instead of emitting an unreadable overlay.
+            if origin == 'log' and self.scene_guard(frame):
+                self._selection_menu_visible = True
+                return False
             matches = (self.recognize(frame, catalog, self.roi_getter(), origin)
                        if self.recognize else
                        recognize_rewards_adaptive(frame, catalog, self.roi_getter(),
@@ -224,10 +277,14 @@ class RelicAutoMonitor:
             confirmed = should_display(matches, source=origin)
             if not confirmed and not (origin == 'log' and allow_empty):
                 return False
-            if origin == 'screen' and not self.screen_guard(frame):
-                # Inventory/mod menus also contain WFM item names. Do not
-                # mistake those names for a relic reward selection screen.
-                return False
+            if origin == 'screen':
+                if self.scene_guard(frame):
+                    self._selection_menu_visible = True
+                    return False
+                if not self.screen_guard(frame):
+                    # A countdown alone does not distinguish reward selection
+                    # from the earlier relic-choosing phase.
+                    return False
             # The screenshot is local and short-lived, never persisted or sent.
             del frame
             signature = RewardSignature.from_matches(matches)
@@ -265,6 +322,8 @@ class RelicAutoMonitor:
                 if self._scan('log', triggered_at=signal_seen):
                     self._next_visual = self.now()+16
                     continue
+                if self._selection_menu_visible:
+                    continue  # Explicitly not the reward result screen.
                 # Retry the log trigger if the UI was still transitioning.
                 for attempt in range(2):
                     if self._stop.wait(.75):
@@ -276,6 +335,8 @@ class RelicAutoMonitor:
                                   allow_empty=(attempt == 1)):
                         self._next_visual = self.now()+16
                         break
+                    if self._selection_menu_visible:
+                        break  # Never show the unreadable overlay in this menu.
                     if attempt == 1:
                         # Even a failed OCR runtime must not silently discard
                         # an EE.log-confirmed reward selection screen.
