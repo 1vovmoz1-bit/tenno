@@ -3,8 +3,8 @@
   // quantity is explicitly printed; never infer a completed sale from quotes.
   let {market=null,loading=false,error='',itemUrl=''}=$props();
   const sides=[
-    {key:'sell_orders',label:'SELL · продавцы онлайн'},
-    {key:'buy_online_orders',label:'BUY · покупатели онлайн'}
+    {key:'sell_orders',label:'Продают онлайн'},
+    {key:'buy_online_orders',label:'Покупают онлайн'}
   ];
 </script>
 
@@ -36,7 +36,7 @@
         {/each}
       </div>
     {/each}
-    <small class="wfm-quick-note">Цены объявлений, не завершённых сделок. Отбор по варианту предмета.</small>
+    <small class="wfm-quick-note">Цены объявлений за штуку, не завершённых сделок.</small>
   {/if}
 </section>
 
@@ -57,4 +57,31 @@
 .wfm-quick-price span{font-size:9px;font-weight:400;color:#b0c1c7}
 .wfm-quick-empty{font-size:10px;color:#9bb2bd;margin:0;padding:4px 0}
 .wfm-quick-note{font-size:9px;line-height:1.35;color:#92a8b4}
+
+
+/* In the narrow inventory sidebar both quote sides share one compact row grid. */
+:global(.ux-inventory-context-compact) .wfm-quick-quotes {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:6px;row-gap:5px;margin:5px 0;padding:7px;
+}
+:global(.ux-inventory-context-compact) .wfm-quick-head,
+:global(.ux-inventory-context-compact) .wfm-quick-note,
+:global(.ux-inventory-context-compact) .wfm-quick-quotes > .wfm-quick-empty {
+  grid-column:1/-1;
+}
+:global(.ux-inventory-context-compact) .wfm-quick-side {gap:3px}
+:global(.ux-inventory-context-compact) .wfm-quick-label {
+  font-size:10px;letter-spacing:0;
+}
+:global(.ux-inventory-context-compact) .wfm-quick-label span {display:none}
+:global(.ux-inventory-context-compact) .wfm-quick-row {
+  min-height:31px;padding:3px 5px;gap:3px;
+}
+:global(.ux-inventory-context-compact) .wfm-quick-who {gap:1px}
+:global(.ux-inventory-context-compact) .wfm-quick-player {font-size:10px}
+:global(.ux-inventory-context-compact) .wfm-quick-who small {
+  font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+:global(.ux-inventory-context-compact) .wfm-quick-price {font-size:12px}
+:global(.ux-inventory-context-compact) .wfm-quick-note {font-size:8px}
 </style>

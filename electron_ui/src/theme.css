@@ -1139,11 +1139,8 @@ body{background:#08121b}
   .shell.inventory-story .ux-feature-panel {padding:13px}
   .shell.inventory-story .ux-section-head {padding-bottom:11px}
   .shell.inventory-story .ux-inventory-context-compact {
-    max-height:clamp(260px,calc(100dvh - 425px),460px);
-    overflow-y:auto;
-    overflow-x:hidden;
-    scrollbar-width:thin;
-    scroll-padding-bottom:98px;
+    max-height:none;
+    overflow:visible;
   }
   .shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-card {
     grid-template-columns:104px minmax(0,1fr);
@@ -1237,3 +1234,39 @@ body{background:#08121b}
 .ux-inventory-pagination .ux-gold-button{flex:1 1 0;width:auto;min-height:38px;margin:0}
 .ux-inventory-pagination small{white-space:nowrap;color:#a4b7c1;font-size:11px}
 .ux-inventory-pagination .ux-gold-button:disabled{opacity:.45;cursor:default}
+
+/* Compact selling panel: let the workspace scroll, never trap the pointer in the card. */
+.shell.inventory-story .ux-inventory-context-compact {
+  max-height:none;
+  overflow:visible;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-section-head {padding-bottom:5px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-card {
+  grid-template-columns:80px minmax(0,1fr);
+  gap:9px;margin:5px 0;padding:7px;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art {
+  width:80px;height:80px;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-info {gap:4px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-mod-effect {
+  -webkit-line-clamp:3;font-size:10px;line-height:1.25;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-detail {padding-top:3px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-unified-metrics>div {padding:5px 8px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-unified-metrics .ux-inventory-editable-value input {
+  height:27px;font-size:23px;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-unified-metrics .ux-inventory-editable-value {min-height:27px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-market-hint,
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-stock-hint {margin-top:2px;font-size:9px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-price-note {margin-top:3px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions {
+  position:static;padding:0;margin-top:5px;border:0;background:none;box-shadow:none;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-inventory-sale-links {
+  margin:3px 0 5px;padding:0;border:0;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-full {
+  min-height:34px;padding:7px 9px;
+}
