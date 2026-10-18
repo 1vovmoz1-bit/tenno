@@ -28,7 +28,7 @@
   let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state(''),allowUnverified=$state(false);
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
-  let inventoryMarketGeneration=0;
+  let inventoryMarketGeneration=0,inventoryMarketTimer=null;
   let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
   // Same WFM guards as Python: a restored snapshot and uncertain tradeability need user confirmation.
   let inventoryPublishReady=$derived(
@@ -142,8 +142,9 @@
   function syncSuggestedSalePrice(item){
     if(!salePriceEdited)platinum=suggestedSalePrice(item,inventoryMarket);
   }
-  async function loadInventoryPeers(item){
+  function loadInventoryPeers(item){
     const generation=++inventoryMarketGeneration;
+    if(inventoryMarketTimer)clearTimeout(inventoryMarketTimer);
     inventoryMarket=null;inventoryMarketError='';
     if(!isDesktop() || !(item?.market_id || item?.market_link_slug)){
       inventoryMarketLoading=false;
@@ -151,17 +152,21 @@
       return;
     }
     inventoryMarketLoading=true;
-    try{
-      const reply=await window.tenno.call('inventory_market',{key:item.key});
-      if(generation!==inventoryMarketGeneration||selected?.key!==item.key)return;
-      if(!reply?.ok)throw new Error(reply?.error||'Не удалось загрузить ордера WFM');
-      inventoryMarket=reply.data;
-      if(!salePriceEdited)platinum=suggestedSalePrice(selected,inventoryMarket);
-    }catch(err){
-      if(generation===inventoryMarketGeneration)inventoryMarketError=String(err?.message||err).slice(0,160);
-    }finally{
-      if(generation===inventoryMarketGeneration)inventoryMarketLoading=false;
-    }
+    // Rapid inventory navigation should not fire one WFM request per click.
+    inventoryMarketTimer=setTimeout(async()=>{
+      inventoryMarketTimer=null;
+      try{
+        const reply=await window.tenno.call('inventory_market',{key:item.key});
+        if(generation!==inventoryMarketGeneration||selected?.key!==item.key)return;
+        if(!reply?.ok)throw new Error(reply?.error||'Не удалось загрузить ордера WFM');
+        inventoryMarket=reply.data;
+        if(!salePriceEdited)platinum=suggestedSalePrice(selected,inventoryMarket);
+      }catch(err){
+        if(generation===inventoryMarketGeneration)inventoryMarketError=String(err?.message||err).slice(0,160);
+      }finally{
+        if(generation===inventoryMarketGeneration)inventoryMarketLoading=false;
+      }
+    },300);
   }
   let inventoryCandidates=$derived(inventory.filter(x=>(category==='all'||x.category===category) &&
     (!keyword||[x.name,x.slug,x.game_ref].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))));
