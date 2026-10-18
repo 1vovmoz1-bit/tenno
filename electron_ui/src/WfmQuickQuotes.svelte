@@ -1,14 +1,14 @@
 <script>
   // Public read-only WFM orders. All amounts are per unit unless the batch
   // quantity is explicitly printed; never infer a completed sale from quotes.
-  let {market=null,loading=false,error='',itemUrl=''}=$props();
+  let {market=null,loading=false,error='',itemUrl='',compact=false}=$props();
   const sides=[
     {key:'sell_orders',label:'SELL · продавцы онлайн'},
     {key:'buy_online_orders',label:'BUY · покупатели онлайн'}
   ];
 </script>
 
-<section class="wfm-quick-quotes" aria-label="Актуальные ордера Warframe Market">
+<section class="wfm-quick-quotes" class:compact aria-label="Актуальные ордера Warframe Market">
   <div class="wfm-quick-head">
     <strong>Предложения WFM <small>за 1 шт.</small></strong>
     {#if itemUrl}<a href={itemUrl} target="_blank" rel="noopener noreferrer" title="Посмотреть предмет и предложения на Warframe Market">На WFM ↗</a>{/if}
@@ -36,7 +36,7 @@
         {/each}
       </div>
     {/each}
-    <small class="wfm-quick-note">Цены объявлений, не завершённых сделок. Отбор по варианту предмета.</small>
+    {#if !compact}<small class="wfm-quick-note">Цены объявлений, не завершённых сделок. Отбор по варианту предмета.</small>{/if}
   {/if}
 </section>
 
@@ -57,4 +57,15 @@
 .wfm-quick-price span{font-size:9px;font-weight:400;color:#b0c1c7}
 .wfm-quick-empty{font-size:10px;color:#9bb2bd;margin:0;padding:4px 0}
 .wfm-quick-note{font-size:9px;line-height:1.35;color:#92a8b4}
+.wfm-quick-quotes.compact{padding:6px 8px;margin:5px 0;gap:4px;border-radius:5px}
+.compact .wfm-quick-head strong{font-size:11px}
+.compact .wfm-quick-head a{font-size:10px}
+.compact .wfm-quick-side{gap:2px}
+.compact .wfm-quick-label{font-size:9px;line-height:13px}
+.compact .wfm-quick-row{padding:2px 5px;min-height:19px;border-radius:3px}
+.compact .wfm-quick-who{display:flex;flex-direction:row;align-items:center;min-width:0;gap:4px}
+.compact .wfm-quick-player{font-size:10px;flex:1 1 auto}
+.compact .wfm-quick-who small{font-size:9px;flex:none}
+.compact .wfm-quick-price{font-size:12px}
+.compact .wfm-quick-empty{font-size:9px;padding:1px 0}
 </style>
