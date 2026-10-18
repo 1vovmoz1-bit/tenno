@@ -1237,3 +1237,52 @@ body{background:#08121b}
 .ux-inventory-pagination .ux-gold-button{flex:1 1 0;width:auto;min-height:38px;margin:0}
 .ux-inventory-pagination small{white-space:nowrap;color:#a4b7c1;font-size:11px}
 .ux-inventory-pagination .ux-gold-button:disabled{opacity:.45;cursor:default}
+
+
+/* Inventory sidebar: quotes + publish action must fit without nested scrolling.
+   Narrow the *inventory* panel only; the Orders panel remains unchanged. */
+.shell.inventory-story .ux-inventory-context-compact{
+  max-height:none;
+  overflow:visible;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-section-head{
+  margin-bottom:3px;
+  padding-bottom:5px;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-card{
+  grid-template-columns:70px minmax(0,1fr);
+  gap:8px;
+  padding:7px 8px;
+  margin:5px 0;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-card .ux-context-art{
+  width:70px;height:70px;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-info{gap:3px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-product-description{
+  -webkit-line-clamp:2;
+  font-size:10px;
+  line-height:1.28;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-detail{padding-top:3px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-unified-metrics>div{padding:6px 8px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-unified-metrics .ux-inventory-editable-value input{font-size:23px}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-price-note{
+  margin-top:3px;min-height:0;font-size:10px;line-height:1.25;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-warning{
+  margin:3px 0 0;font-size:10px;line-height:1.2;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions{
+  position:static;
+  margin-top:3px;
+  padding:5px 0 0;
+  box-shadow:none;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-inventory-sale-links{
+  margin:0 0 4px;
+}
+.shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-full{
+  min-height:32px;
+  padding:6px 8px;
+}

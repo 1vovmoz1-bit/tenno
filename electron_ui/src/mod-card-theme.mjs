@@ -18,6 +18,8 @@ export function sanitizeModCardText(value) {
   return String(value ?? '')
     .replace(/<br\s*\/?>/gi,'\n')
     .replace(/<\/?[a-z][a-z0-9_:-]*(?:\s[^>]*)?>/gi,'')
+    .replace(/(?:<|&lt;)\s*DT_[A-Z0-9_]+\s*(?:>|&gt;)/gi,' ')
+    .replace(/\bDT_[A-Z0-9_]+\b/gi,' ')
     .replace(/\s+([,.;:!?])/g,'$1')
     .replace(/[ \t]{2,}/g,' ')
     .trim();
