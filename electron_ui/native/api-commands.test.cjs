@@ -45,3 +45,20 @@ test('real IPC forwarder sends previously blocked requests to Python engine',asy
 });
 
 test('item database read-only command is on allowlist', async()=>{assert.ok(API.has('item_database'));const r=await forwardApiCall({request:async(c)=>({command:c})},'item_database',{});assert.equal(r.data.command,'item_database');});
+
+test('inventory mod effect hides WFCD formatting tokens',async()=>{
+  const {sanitizeModCardLines}=await import('../src/mod-card-theme.mjs');
+  const localized=['+15% урона <DT_FIRE_COLOR>огнем'];
+  assert.deepEqual(sanitizeModCardLines(localized),['+15% урона огнем']);
+  assert.match(ui,/ux-inventory-mod-effect" title=\{modCardDisplayLines\.join/);
+  assert.doesNotMatch(ui,/ux-inventory-mod-effect" title=\{modCardLines\.join/);
+});
+
+test('windowed inventory uses compact WFM side-by-side offers without nested scroll',()=>{
+  const wfm=fs.readFileSync(path.resolve(__dirname,'../src/WfmQuickQuotes.svelte'),'utf8');
+  const css=fs.readFileSync(path.resolve(__dirname,'../src/inventory-story.css'),'utf8');
+  assert.match(wfm,/wfm-quick-columns\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+  assert.match(wfm,/\.slice\(0,3\)/);
+  assert.match(css,/\.ux-inventory-context-compact\{\s*max-height:none;overflow:visible/);
+  assert.match(css,/\.ux-inventory-sale-actions\{\s*position:static/);
+});
