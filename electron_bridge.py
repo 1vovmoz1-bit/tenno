@@ -692,6 +692,10 @@ class Engine:
             # Append only catalog-verified RU; no invented transliteration.
             row['ru_name'] = (ru.strip() if isinstance(ru,str) and ru.strip()
                 and ru.strip().casefold()!=str(row['display_name']).strip().casefold() else '')
+            # The UI may link only an actual catalog-verified item slug, never
+            # build a URL from the order's display name or an arbitrary ID.
+            row['market_slug'] = (record.get('slug') if isinstance(record.get('slug'),str)
+                                  else local.slug if local and local.market_id==item_id else '')
             result.append(row)
         return result
 
