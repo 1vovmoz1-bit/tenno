@@ -935,7 +935,7 @@
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
                       <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;confirmed='';}} disabled={!!busy}/>
                     </div>
-                    <small class="ux-inventory-market-hint" title="Проверенные публичные предложения онлайн, за одну штуку; не завершённые сделки">WFM онлайн · SELL {fmt(inventoryMarket?.best_sell)} · BUY {fmt(inventoryMarket?.best_buy)} · за шт.</small>
+                    <small class="ux-inventory-market-hint" title="Проверенные публичные предложения онлайн, за одну штуку; не завершённые сделки">WFM: продают {fmt(inventoryMarket?.best_sell)} · покупают {fmt(inventoryMarket?.best_buy)} пл./шт.</small>
                   </div>
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
