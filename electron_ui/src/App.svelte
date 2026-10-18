@@ -917,7 +917,7 @@
                       {#if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
                     </div>
                     {#if (Array.isArray(selected.stats) && selected.stats.length>0) || String(selected.description||'').trim()}
-                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardLines.join(' • ')}>{modCardLines.join(' • ')}</p>
+                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardDisplayLines.join(' • ')}>{modCardDisplayLines.join(' • ')}</p>
                     {:else}
                       <p class="ux-inventory-product-description ux-inventory-mod-empty">Двойной щелчок — описание эффекта</p>
                     {/if}
