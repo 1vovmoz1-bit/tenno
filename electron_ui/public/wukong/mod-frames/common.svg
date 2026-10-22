@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="418" viewBox="0 0 232 418" fill="none">
+<!-- Transparent ornamental shell: no mod artwork, text, rank ticks or slot symbols. forged bronze -->
+<defs>
+ <linearGradient id="metal" x1="0" y1="0" x2="1" y2=".75" gradientUnits="objectBoundingBox">
+  <stop stop-color="#322c26"/><stop offset=".18" stop-color="#dbbd86"/>
+  <stop offset=".31" stop-color="#806a4b"/><stop offset=".58" stop-color="#322c26"/>
+  <stop offset=".79" stop-color="#806a4b"/><stop offset="1" stop-color="#dbbd86"/>
+ </linearGradient>
+ <linearGradient id="edge" x1="0" y1="0" x2=".75" y2="1">
+  <stop stop-color="#dbbd86"/><stop offset=".25" stop-color="#4e473e"/>
+  <stop offset=".55" stop-color="#806a4b"/><stop offset=".78" stop-color="#322c26"/>
+  <stop offset="1" stop-color="#dbbd86"/>
+ </linearGradient>
+</defs>
+<!-- The established 232x418 silhouette remains untouched; line work fits inside it. -->
+<path d="M116 4 C174 4 218 27 227 74 L227 391 Q227 414 207 414 L25 414 Q5 414 5 391 L5 74 C14 27 58 4 116 4 Z" stroke="#060d10" stroke-width="8"/>
+<path d="M116 4 C174 4 218 27 227 74 L227 391 Q227 414 207 414 L25 414 Q5 414 5 391 L5 74 C14 27 58 4 116 4 Z" stroke="url(#metal)" stroke-width="3.2"/>
+<path d="M116 10 C167 10 212 31 220 76 L220 387 Q220 406 205 406 L27 406 Q12 406 12 387 L12 76 C20 31 65 10 116 10 Z" stroke="#322c26" stroke-width="3.8"/>
+<path d="M116 10 C167 10 212 31 220 76 L220 387 Q220 406 205 406 L27 406 Q12 406 12 387 L12 76 C20 31 65 10 116 10 Z" stroke="url(#edge)" stroke-width="1.35"/>
+<path d="M20 62 C31 27 68 12 116 12 C164 12 201 27 212 62" stroke="#4e473e" stroke-width="4.3"/>
+<path d="M20 62 C31 27 68 12 116 12 C164 12 201 27 212 62" stroke="#dbbd86" stroke-width="1" opacity=".72"/>
+<g stroke-linejoin="bevel"><g fill="url(#metal)" stroke="#322c26" stroke-width=".7"><path d="M101 12 L108 8 L124 8 L131 12 L122 15 L110 15 Z"/></g><path d="M107 12 H125" stroke="#dbbd86" stroke-width=".65"/>
+ <path d="M20 46 L37 29 L47 26 M212 46 L195 29 L185 26" fill="none" stroke="#806a4b" stroke-width="2.4" opacity=".8"/>
+ <g fill="#4e473e" stroke="#dbbd86" stroke-width=".8" opacity=".9"><path d="M6 198 L13 191 L13 221 L6 229 Z M226 198 L219 191 L219 221 L226 229 Z"/></g></g>
+<!-- Brushed metal rails are limited to the existing narrow card gutter. -->
+<path d="M9 90 L11 97 L11 174 L9 181 M9 258 L11 265 L11 344 L9 351" fill="none" stroke="#322c26" stroke-width="2.2" opacity=".9"/>
+<path d="M10 90 L12 97 L12 174 L10 181 M10 258 L12 265 L12 344 L10 351" fill="none" stroke="#806a4b" stroke-width=".9" opacity=".9"/>
+<g fill="url(#metal)" stroke="#131d22" stroke-width=".65" opacity=".88">
+<path d="M10 96 L15 90 L18 96 L15 102 Z M222 96 L217 90 L214 96 L217 102 Z"/>
+<path d="M10 355 L15 350 L18 356 L15 362 Z M222 355 L217 350 L214 356 L217 362 Z"/>
+</g>
+<!-- Footer metal ties the existing MODIFICATION plaque to the dynamic fusion bar. -->
+<path d="M16 370 L22 365 L35 365 M216 370 L210 365 L197 365" stroke="url(#edge)" stroke-width="1.7"/>
+<path d="M15 402 Q15 410 27 410 H205 Q217 410 217 402" stroke="#806a4b" stroke-width="1.55" opacity=".85"/>
+<path d="M18 375 L27 371 M214 375 L205 371" stroke="#dbbd86" stroke-width="1.2" opacity=".7"/>
+</svg>
