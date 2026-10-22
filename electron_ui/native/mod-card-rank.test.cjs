@@ -98,7 +98,7 @@ test('mod card rank styling never changes its fixed geometry or other pages',()=
 
 test('engraved metal detailing is scoped to the mod card and retains its silhouette',()=>{
   const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
-  const segment=css.slice(css.indexOf('/* Forged Warframe card detailing.'));
+  const segment=css.slice(css.indexOf('/* Forged Warframe card detailing.'),css.indexOf('/* 2026-10-22 — rank hardware belongs'));
   assert.ok(segment.length>1000,'The engraved finish should be present');
   for(const detail of [
     '.tenno-item-dialog .tenno-mod-card::before',
@@ -112,4 +112,41 @@ test('engraved metal detailing is scoped to the mod card and retains its silhoue
   assert.match(segment,/data-mod-rank-stage="max"/);
   assert.doesNotMatch(segment,/(?:^|[;{])\s*(?:width|height|flex-basis|min-height|max-height)\s*:\s*(?:232|418|390|167)px/m);
   assert.doesNotMatch(segment,/url\(|@import|animation:\s*infinite/);
+});
+
+test('rarity metal shells are real transparent assets, never baked UI screenshots',()=>{
+  const pathRoot=path.join(root,'public/wukong/mod-frames');
+  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
+  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
+  const metal={};
+  for(const rarity of ['common','uncommon','rare']){
+    const source=path.join(pathRoot,rarity+'.svg');
+    assert.ok(fs.existsSync(source),'Missing shell: '+rarity);
+    const svg=fs.readFileSync(source,'utf8');
+    metal[rarity]=svg;
+    assert.match(svg,/<svg[^>]+viewBox="0 0 232 418"/);
+    assert.match(svg,/Transparent ornamental shell/);
+    assert.doesNotMatch(svg,/<(?:text|image|foreignObject)\b|(?:href|xlink:href)=/i);
+    assert.doesNotMatch(svg,/\b(?:РАЗГОН|МОДИФИКАЦИЯ|РАНГ)\b/);
+    assert.match(css,new RegExp("--mod-metal-frame:url\\('\\/wukong\\/mod-frames\\/"+rarity+"\\.svg'\\)"));
+    assert.match(svg,/M116 4 C174 4 218 27 227 74/);
+  }
+  assert.notEqual(metal.common,metal.uncommon);
+  assert.notEqual(metal.uncommon,metal.rare);
+  assert.match(metal.uncommon,/#38a9e0/i);
+  assert.match(metal.rare,/#f5bf47/i);
+  assert.match(app,/data-mod-theme=\{modCardTheme\(selected\)\}/);
+  assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
+  assert.match(css,/\[data-mod-rank-stage="max"\]::before/);
+});
+test('new rarity frame CSS preserves fixed and compact mod card dimensions',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
+  const theme=fs.readFileSync(path.join(root,'src/theme.css'),'utf8');
+  const section=css.slice(css.indexOf('/* 2026-10-22 — REAL rarity frame assets'));
+  assert.ok(section.length>2500);
+  assert.doesNotMatch(section,/(?:^|[;{])\s*(?:width|height|padding|margin|flex-basis)\s*:/m);
+  assert.doesNotMatch(section,/@import|https?:|data:image|animation:/);
+  assert.match(theme,/height:418px;min-height:418px/);
+  assert.match(theme,/height:390px;min-height:390px/);
+  assert.match(section,/pointer-events:none/);
 });
