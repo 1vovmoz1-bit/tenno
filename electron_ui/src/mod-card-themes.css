@@ -383,3 +383,82 @@
   border-radius:4px;
   box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 28%,transparent);
 }
+
+/* 2026-10-22 — REAL rarity frame assets for the existing inventory dialog.
+ * Three small transparent SVG shells: no item art, captions, rank glyphs or
+ * baked fusion slots. Card geometry/text fitting/other mod classes unchanged.
+ * Every raster or SVG edge is INSIDE the original 232x418 silhouette. */
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="common"] {
+  --mod-edge:#8a7150;
+  --mod-glint:#ddc08d;
+  --mod-haze:rgba(104,80,54,.12);
+  --mod-metal-frame:url('/wukong/mod-frames/common.svg');
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] {
+  --mod-edge:#819da9;
+  --mod-glint:#e2f0f5;
+  --mod-haze:rgba(51,116,141,.10);
+  --mod-metal-frame:url('/wukong/mod-frames/uncommon.svg');
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] {
+  --mod-edge:#b18b45;
+  --mod-glint:#ffdfa0;
+  --mod-haze:rgba(161,114,43,.15);
+  --mod-metal-frame:url('/wukong/mod-frames/rare.svg');
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {
+  border-color:color-mix(in srgb,var(--mod-edge) 82%,#191e21);
+  background:
+    radial-gradient(ellipse 78% 38% at 50% 6%,var(--mod-haze),transparent 91%),
+    linear-gradient(90deg,#0c1519,#1d2425 9%,#101a1e 50%,#1d2425 91%,#0c1519);
+  box-shadow:inset 0 0 0 2px #060e12,inset 0 0 0 6px #1a2427,
+             0 10px 24px #000b,0 2px 4px #0009;
+}
+/* Metal art is a transparent overlay above the dark case, not a screenshot
+ * replacing live art, ranks or Russian descriptions. */
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::before {
+  content:"";
+  inset:0;z-index:2;pointer-events:none;
+  border:0;box-shadow:none;
+  border-radius:inherit;
+  background:var(--mod-metal-frame) center / 100% 100% no-repeat;
+  opacity:.90;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::after {
+  content:none;
+}
+/* Real metal is subtly brighter when a mod is fused; the shell and geometry
+ * never change, and unverified ranks are not presented as max. */
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="ranked"]::before {opacity:.95}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="max"]::before {opacity:1}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="max"] {
+  box-shadow:inset 0 0 0 2px #060e12,
+             inset 0 0 0 6px color-mix(in srgb,var(--mod-edge) 38%,#1a2427),
+             0 10px 24px #000b,0 2px 4px #0009;
+}
+/* Existing rank header and art bezel remain the actual interactive layout.
+ * Only surface machining follows each rarity; no changes to heights/padding. */
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="common"] .tenno-mod-rank {
+  background:linear-gradient(180deg,#322f29,#141c20 76%,#0a1317);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] .tenno-mod-rank {
+  background:linear-gradient(180deg,#2b3941,#121d23 74%,#0a141a);
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] .tenno-mod-rank {
+  background:linear-gradient(180deg,#393124,#181e21 74%,#0b1419);
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image {
+  border-color:color-mix(in srgb,var(--mod-edge) 75%,#121e25);
+  box-shadow:0 0 0 2px #070e12,
+             0 0 0 3px var(--mod-edge),
+             inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 50%,transparent),
+             0 3px 8px #0008;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type {
+  border-color:color-mix(in srgb,var(--mod-edge) 50%,#151c1f);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--mod-edge) 26%,#182125),
+                             #111a1e 52%,color-mix(in srgb,var(--mod-edge) 18%,#0e181d));
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion span.filled {
+  background:linear-gradient(180deg,var(--mod-glint) 0%,var(--mod-edge) 100%);
+}
