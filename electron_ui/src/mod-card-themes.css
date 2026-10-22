@@ -302,3 +302,84 @@
   background:linear-gradient(180deg,#fff0cb,var(--mod-glint) 42%,var(--mod-edge));
   filter:drop-shadow(0 0 2px color-mix(in srgb,var(--mod-edge) 42%,transparent));
 }
+
+/* 2026-10-22 — rank hardware belongs inside the metal silhouette, not on its shoulders.
+   No item data, animation timing, text-fitting or 0–10 fusion tracks are changed. */
+.tenno-item-dialog .tenno-mod-card {
+  padding-top:18px;
+  background:
+    radial-gradient(ellipse 78% 40% at 50% 4%,color-mix(in srgb,var(--mod-glint) 13%,transparent),transparent 95%),
+    linear-gradient(90deg,#151b1c 0%,#2b2924 3%,#111a1d 9%,#10191c 50%,#111a1d 91%,#2b2924 97%,#151b1c 100%);
+}
+.tenno-item-dialog .tenno-mod-card::before {
+  inset:5px 5px 6px;
+  background:
+    linear-gradient(140deg,transparent 45%,var(--mod-glint) 51%,transparent 58%) left 25px top 12px/16px 7px no-repeat,
+    linear-gradient(220deg,transparent 45%,var(--mod-glint) 51%,transparent 58%) right 25px top 12px/16px 7px no-repeat;
+  opacity:.55;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank {
+  box-sizing:border-box;
+  display:grid;
+  grid-template-columns:31px minmax(0,1fr) 31px;
+  align-items:center;
+  gap:5px;
+  width:calc(100% - 8px);
+  height:33px;
+  margin:0 auto 7px;
+  padding:4px 5px 5px;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 60%,#192125);
+  border-radius:13px 13px 4px 4px;
+  background:linear-gradient(180deg,#30302a 0%,#1b2325 32%,#101a1e 100%);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 55%,transparent),
+             inset 0 -1px 0 #070e12,0 2px 4px #0007;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank::before,
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank::after {content:none}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-polarity,
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-drain {
+  box-sizing:border-box;
+  width:27px;min-width:0;height:24px;
+  padding:0;
+  display:grid;place-items:center;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 55%,#141b1d);
+  border-radius:5px;
+  background:linear-gradient(155deg,#293231,#10191e 70%);
+  box-shadow:inset 0 1px 0 #ffffff14;
+  justify-self:center;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-polarity {
+  font-size:15px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-drain {
+  font-size:12px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-rank .tenno-mod-rank-value {
+  min-width:0;
+  font-size:10px;
+  letter-spacing:1px;
+  white-space:nowrap;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-image {
+  border-radius:9px 9px 7px 7px;
+  box-shadow:0 0 0 2px #090e10,
+             0 0 0 3px color-mix(in srgb,var(--mod-edge) 65%,#182328),
+             inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 35%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-name {
+  padding-top:10px;
+  background:none;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-name::after {
+  background:linear-gradient(90deg,transparent,var(--mod-edge),var(--mod-glint),var(--mod-edge),transparent);
+  opacity:.55;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-stats {
+  border-top:0;
+  margin-top:5px;
+  padding-top:5px;
+}
+.tenno-item-dialog .tenno-mod-card .tenno-mod-type {
+  border-radius:4px;
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 28%,transparent);
+}
