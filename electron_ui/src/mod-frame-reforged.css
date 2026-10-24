@@ -106,3 +106,55 @@
  .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {padding-top:23px}
  .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank {margin-bottom:3px}
 }
+
+/* 2026-10-24 / Pixel-authentic atlas hardware from the user's three reference sheets.
+ * Each SVG contains separate named clip groups: arch, left/right rail, art bezel,
+ * rank plaque, modification plaque and fusion housing.
+ * Printed card text and all baked fusion pips are removed from those assets.
+ * The metal is the ONLY decorative shell; legacy CSS bevels are disabled.
+ */
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="common"] {
+  --mod-metal-frame:url('/wukong/mod-frames/atlas/common.svg');
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] {
+  --mod-metal-frame:url('/wukong/mod-frames/atlas/uncommon.svg');
+}
+.tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] {
+  --mod-metal-frame:url('/wukong/mod-frames/atlas/rare.svg');
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {
+  border-color:transparent;
+  box-shadow:0 12px 22px #000a;
+  background:#0b1921;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::before {
+  content:none;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::after {
+  content:"";display:block;position:absolute;inset:-3px;z-index:2;
+  border:0;border-radius:0;box-shadow:none;pointer-events:none;
+  background:var(--mod-metal-frame) center center / 100% 100% no-repeat;
+  opacity:1;
+}
+/* Preserve the live control dimensions, but let the supplied metal supply
+ * exactly one edge around each plaque and the art. No duplicate gold lines. */
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank {
+  border-color:transparent;
+  background:#0c1b20;
+  box-shadow:none;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image {
+  border-color:transparent;
+  background:#0b161b;
+  box-shadow:none;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type {
+  border-color:transparent;
+  background:#101c21;
+  box-shadow:none;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion {
+  border-color:transparent;
+  background:transparent;
+  box-shadow:none;
+}
