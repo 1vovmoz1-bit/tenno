@@ -1,0 +1,37 @@
+name: Verify mod geometry on Windows
+on:
+  push:
+    branches:
+      - fix/mod-card-arch-header-alignment-20261024
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install Electron UI dependencies
+        run: npm ci --prefix electron_ui --no-audit --no-fund
+      - name: Mod-card regressions
+        run: node --test electron_ui/native/mod-card-rank.test.cjs
+      - name: Vite Svelte compilation
+        run: npm run build --prefix electron_ui
+      - name: Chromium Windows render and geometry assertions
+        working-directory: electron_ui
+        shell: pwsh
+        run: .\node_modules\.bin\electron.cmd scripts\mod-frame-screenshot-smoke.cjs
+      - name: Upload captured Windows frame
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mod-card-geometry-windows
+          path: electron_ui/frame-geometry-windows.png
+          if-no-files-found: ignore
+          retention-days: 3
