@@ -129,15 +129,15 @@ test('rarity metal shells are real transparent assets, never baked UI screenshot
     assert.doesNotMatch(svg,/<(?:text|image|foreignObject)\b|(?:href|xlink:href)=/i);
     assert.doesNotMatch(svg,/\b(?:РАЗГОН|МОДИФИКАЦИЯ|РАНГ)\b/);
     assert.match(css,new RegExp("--mod-metal-frame:url\\('\\/wukong\\/mod-frames\\/"+rarity+"\\.svg'\\)"));
-    // No additional full silhouette or horizontal arc: the CSS case owns it.
+    // The SVG now owns the only structural rim; the new CSS disables competing case borders.
     assert.doesNotMatch(svg,/M116 4 C174 4 218 27 227 74|M116 10 C167 10|M20 62 C31 27/);
     assert.doesNotMatch(svg,/<(?:rect|circle)\\b/);
     assert.match(svg,/Rails are attached only to the outermost 5px/);
   }
   assert.notEqual(metal.common,metal.uncommon);
   assert.notEqual(metal.uncommon,metal.rare);
-  assert.match(metal.uncommon,/#53b9e5/i);
-  assert.match(metal.rare,/#f6c76b/i);
+  assert.match(metal.uncommon,/#69b9d2/i);
+  assert.match(metal.rare,/#fff0c8/i);
   assert.match(app,/data-mod-theme=\{modCardTheme\(selected\)\}/);
   assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
   assert.match(css,/\[data-mod-rank-stage="max"\]::before/);
@@ -163,7 +163,19 @@ test('metal ornaments cannot cover artwork, descriptions or original arched rim'
     const svg=fs.readFileSync(path.join(root,'public/wukong/mod-frames',rarity+'.svg'),'utf8');
     assert.match(svg,/No second arch/);
     assert.doesNotMatch(svg,/stroke-width="[4-9]/);
-    // New metal hardware never extends beyond the original outline.
-    assert.doesNotMatch(svg,/M(?:[0-4]|22[8-9]|23[0-9])(?: |,)/);
+    // The hollow rim reaches the edge but is clipped to the original 232x418 viewBox.
+    assert.match(svg,/fill-rule="evenodd"/);
   }
+});
+
+test('forged reference frame keeps artwork and trading logic independent',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
+  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
+  assert.match(app,/import '\\.\/mod-frame-reforged\\.css'/);
+  assert.match(css,/border:3px solid transparent/);
+  assert.match(css,/background:var\\(--mod-metal-frame\\)/);
+  assert.match(css,/pointer-events:none/);
+  assert.match(css,/z-index:0/);
+  assert.match(css,/position:relative;z-index:1/);
+  assert.doesNotMatch(css,/\.ux-inventory-sale|order_market|publish_prepared|WfmQuickQuotes/);
 });
