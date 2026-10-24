@@ -437,19 +437,9 @@ def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
     region = validate_roi(roi)
     if region != DEFAULT_ROI:
         return recognize_rewards_quick(image, catalog, region, fallback=True)
-    fallback_region = reward_caption_fallback_roi(image.size)
-    try:
-        found = match_positioned_rewards(word_reader(image), catalog, image.size)
-    except RuntimeError:
-        # Auto visual polling must not start eight more OCR processes every 5s.
-        if not allow_fallback:
-            raise
-        return recognize_rewards_quick(image, catalog, fallback_region, fallback=True)
-    if sum(bool(match.slug) for match in found) >= 2 or not allow_fallback:
-        return found
-    # Legacy path remains a guarded fallback for unusual UI scales, not the
-    # primary source of reward coordinates.
-    legacy = recognize_rewards_quick(image, catalog, fallback_region, fallback=True)
-    if sum(bool(match.slug) for match in legacy) > sum(bool(match.slug) for match in found):
-        return legacy
-    return found
+    # The automatic scanner must never widen its OCR crop after a weak match.
+    # The legacy grayscale fallback can classify the player-name row (or HUD)
+    # as rewards when the UI scale differs. Only the gold-caption reader owns
+    # automatic reward labels; uncertain results stay explicitly unresolved.
+    # A user-supplied ROI still uses the manual legacy path above.
+    return match_positioned_rewards(word_reader(image), catalog, image.size)
