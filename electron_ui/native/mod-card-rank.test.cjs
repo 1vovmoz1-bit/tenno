@@ -171,9 +171,9 @@ test('metal ornaments cannot cover artwork, descriptions or original arched rim'
 test('forged reference frame keeps artwork and trading logic independent',()=>{
   const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
   const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
-  assert.match(app,/import '\\.\/mod-frame-reforged\\.css'/);
+  assert.match(app,/import '\.\/mod-frame-reforged\.css'/);
   assert.match(css,/border:3px solid transparent/);
-  assert.match(css,/background:var\\(--mod-metal-frame\\)/);
+  assert.match(css,/background:var\(--mod-metal-frame\)/);
   assert.match(css,/pointer-events:none/);
   assert.match(css,/z-index:0/);
   assert.match(css,/position:relative;z-index:1/);
