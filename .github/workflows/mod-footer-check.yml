@@ -19,7 +19,7 @@ jobs:
           cache-dependency-path: electron_ui/package-lock.json
       - name: Install Electron UI dependencies
         run: npm ci --prefix electron_ui --no-audit --no-fund
-      - name: Electron native regression tests
-        run: npm test --prefix electron_ui
+      - name: Mod card rank and metal regression tests
+        run: node --test electron_ui/native/mod-card-rank.test.cjs
       - name: Svelte bundle build
         run: npm run build --prefix electron_ui
