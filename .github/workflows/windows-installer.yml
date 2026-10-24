@@ -41,9 +41,14 @@ jobs:
       - name: Build NSIS installer (PyInstaller + Electron + OCR)
         shell: pwsh
         run: python tenno_windows_builder.py installer
-      - name: Smoke-test unpacked Electron/Python/OCR runtime
+      # tenno_windows_builder.py already runs the full engine+OCR smoke test
+      # before its successful-build cleanup removes release_stage/win-unpacked.
+      - name: Verify validated Windows installer was published
         shell: pwsh
-        run: python scripts/smoke_windows_bundle.py electron_ui/release_stage/win-unpacked
+        run: |
+          $installer = Get-ChildItem 'electron_ui/release/TENNO_TRADE_Setup_*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $installer -or $installer.Length -lt 1000000) { throw 'Validated Windows installer missing or unexpectedly small' }
+          Write-Host "INSTALLER VERIFIED: $($installer.Name) ($($installer.Length) bytes)"
       - name: Upload standalone Windows installer
         uses: actions/upload-artifact@v4
         with:
