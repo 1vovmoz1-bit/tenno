@@ -27,11 +27,29 @@ jobs:
         working-directory: electron_ui
         shell: pwsh
         run: .\node_modules\.bin\electron.cmd scripts\mod-frame-screenshot-smoke.cjs
-      - name: Upload captured Windows frame
+      - name: Package only modified application files
+        shell: pwsh
+        run: |
+          @'
+          from zipfile import ZipFile,ZIP_DEFLATED
+          files=['electron_ui/src/mod-frame-reforged.css','electron_ui/native/mod-card-rank.test.cjs']
+          with ZipFile('Tenno_Trade_mod_frame_geometry_patch.zip','w',ZIP_DEFLATED) as z:
+              for file in files: z.write(file,arcname=file)
+          '@ | python -
+      - name: Upload captured Windows frames
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mod-card-geometry-windows
-          path: electron_ui/frame-geometry-windows.png
+          path: |
+            electron_ui/frame-geometry-windows.png
+            electron_ui/frame-geometry-windows-compact.png
           if-no-files-found: ignore
           retention-days: 3
+      - name: Upload minimal ZIP patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenno-mod-frame-geometry-patch
+          path: Tenno_Trade_mod_frame_geometry_patch.zip
+          if-no-files-found: error
+          retention-days: 7
