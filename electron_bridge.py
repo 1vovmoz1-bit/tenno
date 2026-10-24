@@ -741,14 +741,15 @@ class Engine:
             snapshot = self.snapshot
         if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory):
             raise ValueError('Для публикации нужен синхронизированный ранее инвентарь, а не неполный снимок')
-        if not snapshot.verified_for_trading and args.get('stock_confirmed') is not True:
-            raise ValueError('Подтверди вручную наличие выбранного предмета и количество')
+        # A recovered, previously verified full inventory may be published
+        # after the existing explicit UI two-click confirmation. It must never
+        # be confused with a partial or otherwise untrusted snapshot.
         if it is None: raise ValueError('Предмет не найден')
-        auto_mod = auto_confirm_synced_mod(it, snapshot.verified_for_trading)
+        # An explicit user-priced, one-item listing is a manual decision:
+        # unknown tradability / stale WFM quotes are not extra permission gates.
+        # Known non-tradable products and unsafe variants still fail in eligible().
         draft = make_draft(it, snapshot.fingerprint, platinum=price, quantity=qty,
-                           manual_check=args.get('manual_check') is True or auto_mod)
-        if auto_mod and args.get('manual_check') is not True:
-            draft.reason = 'Мод из проверенного инвентаря с точным соответствием WFM'
+                           manual_check=True, manual_price=True)
         if not self.trade.connected: raise ValueError('Сначала войди в Warframe Market')
         # No automatic POST retry; this is one deliberate user action.
         with self.lock: mapping = {x.key:x for x in self.items}
