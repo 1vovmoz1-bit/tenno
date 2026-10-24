@@ -25,8 +25,8 @@
 <path d="M11 85 V396 M221 85 V396" stroke="#20303a" stroke-width="1.25" opacity=".7"/>
 <path d="M25 50 L32 37 L48 28 L63 22 M207 50 L200 37 L184 28 L169 22" stroke="url(#edge)" stroke-width="2"/><path d="M28 40 L41 30 L51 27 M204 40 L191 30 L181 27" stroke="#69b9d2" stroke-width="1.3" opacity=".8"/><path d="m5 169 L11 175 V192 L5 196 M227 169 L221 175 V192 L227 196" fill="url(#bevel)" stroke="#69b9d2" stroke-width=".7"/><path d="m6 239 L10 247 L6 254 M226 239 L222 247 L226 254" stroke="#69b9d2" stroke-width="1.1"/>
 <path d="m4 255 L10 250 L10 265 L4 271 Z M228 255 L222 250 L222 265 L228 271 Z" fill="url(#bevel)" opacity=".9"/>
-<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" stroke="#20303a" stroke-width=".7"/>
-<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#f0fcff" stroke-width="1.2" opacity=".7"/>
+<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" opacity=".68" stroke="#20303a" stroke-width=".7"/>
+<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#f0fcff" stroke-width=".95" opacity=".34"/>
 <path d="M110 14 L116 8 L122 14 L116 19 Z" fill="url(#bevel)" stroke="#20303a" stroke-width=".7"/>
 <path d="M113 14 H119" stroke="#f0fcff" stroke-width=".8"/>
 </svg>

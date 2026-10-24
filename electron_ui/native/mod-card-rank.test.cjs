@@ -179,3 +179,24 @@ test('forged reference frame keeps artwork and trading logic independent',()=>{
   assert.match(css,/position:relative;z-index:1/);
   assert.doesNotMatch(css,/\.ux-inventory-sale|order_market|publish_prepared|WfmQuickQuotes/);
 });
+
+test('recessed footer separates fusion pips from lower metal without changing 232x418 geometry',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
+  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
+  assert.match(css,/margin:5px auto 4px;padding:3px 6px;gap:4px/);
+  assert.match(css,/background:linear-gradient\(180deg,#050c10 0%,#0d171c 54%,#142127 100%\)/);
+  assert.match(css,/inset 0 2px 3px #000c/);
+  assert.match(css,/\.tenno-mod-type \{/);
+  assert.match(css,/background:linear-gradient\(180deg,#1d292c 0%,#131d21 42%,#0b1419 100%\)/);
+  assert.doesNotMatch(css,/(?:width|height|flex-basis):\s*(?:232|418|390)px/);
+  assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
+  assert.match(app,/\{#each modCardRankFallback as filled,i \(i\)\}/);
+  for(const rarity of ['common','uncommon','rare']){
+    const svg=fs.readFileSync(path.join(root,'public/wukong/mod-frames',rarity+'.svg'),'utf8');
+    assert.match(svg,/viewBox="0 0 232 418"/);
+    assert.match(svg,/M116 2 C166 2 206 16 221 43/);
+    assert.match(svg,/m5 382 L16 394 L23 404[\s\S]*?opacity="\.68"/);
+    assert.match(svg,/M14 409 Q22 415 40 414 H192 Q210 415 218 409[^>]*stroke-width="\.95" opacity="\.34"/);
+    assert.doesNotMatch(svg,/<(?:text|image|foreignObject)\b/i);
+  }
+});

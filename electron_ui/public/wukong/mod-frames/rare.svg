@@ -25,8 +25,8 @@
 <path d="M11 85 V396 M221 85 V396" stroke="#302418" stroke-width="1.25" opacity=".7"/>
 <path d="M22 53 L27 39 L45 27 L64 21 L56 29 L38 34 Z M210 53 L205 39 L187 27 L168 21 L176 29 L194 34 Z" fill="url(#bevel)" stroke="#302418" stroke-width="1"/><path d="M29 41 L43 30 L56 26 M203 41 L189 30 L176 26" fill="none" stroke="#fff0c8" stroke-width="1.1" opacity=".84"/><path d="m5 166 L11 175 L11 193 L5 201 M227 166 L221 175 L221 193 L227 201" fill="url(#bevel)" stroke="#302418" stroke-width=".8"/><path d="m6 177 L10 184 L6 192 M226 177 L222 184 L226 192" stroke="#fff0c8" stroke-width="1"/><path d="m5 303 L11 310 L11 330 L5 337 M227 303 L221 310 L221 330 L227 337" fill="url(#bevel)" stroke="#302418" stroke-width=".8"/><path d="m6 312 L10 319 L6 328 M226 312 L222 319 L226 328" stroke="#fff0c8" stroke-width="1"/>
 <path d="m4 255 L10 250 L10 265 L4 271 Z M228 255 L222 250 L222 265 L228 271 Z" fill="url(#bevel)" opacity=".9"/>
-<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" stroke="#302418" stroke-width=".7"/>
-<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#fff0c8" stroke-width="1.2" opacity=".7"/>
+<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" opacity=".68" stroke="#302418" stroke-width=".7"/>
+<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#fff0c8" stroke-width=".95" opacity=".34"/>
 <path d="M110 14 L116 8 L122 14 L116 19 Z" fill="url(#bevel)" stroke="#302418" stroke-width=".7"/>
 <path d="M113 14 H119" stroke="#fff0c8" stroke-width=".8"/>
 </svg>
