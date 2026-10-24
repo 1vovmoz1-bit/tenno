@@ -1,19 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="232" height="418" viewBox="0 0 232 418" fill="none">
-<!-- Transparent ornamental shell, strictly edge-mounted; no text, art or slots. -->
+<!-- Transparent ornamental shell. The structural rim replaces the old CSS bevels;
+     the central void belongs to live artwork, Russian text, rank and fusion slots. -->
 <defs>
-<linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
- <stop stop-color="#463319"/><stop offset=".24" stop-color="#ffe1a5"/>
- <stop offset=".5" stop-color="#b38943"/><stop offset=".78" stop-color="#463319"/>
- <stop offset="1" stop-color="#ffe1a5"/>
+<linearGradient id="edge" x1="0" y1="0" x2="232" y2="390" gradientUnits="userSpaceOnUse">
+<stop stop-color="#302418"/><stop offset=".11" stop-color="#f0c47a"/>
+<stop offset=".20" stop-color="#bd8743"/><stop offset=".35" stop-color="#fff0c8"/>
+<stop offset=".46" stop-color="#bd8743"/><stop offset=".65" stop-color="#302418"/>
+<stop offset=".87" stop-color="#f0c47a"/><stop offset="1" stop-color="#302418"/>
+</linearGradient>
+<linearGradient id="bevel" x1="0" y1="0" x2="1" y2="1">
+<stop stop-color="#fff0c8"/><stop offset=".25" stop-color="#bd8743"/>
+<stop offset=".57" stop-color="#302418"/><stop offset=".83" stop-color="#f0c47a"/>
+<stop offset="1" stop-color="#221b17"/>
 </linearGradient>
 </defs>
-<!-- Arc and broad case contour are provided by the original CSS. No second arch. -->
-<g stroke-linecap="round" stroke-linejoin="round">
-<path d="M116 4 L125 11 L116 19 L107 11 Z" fill="#463319" stroke="#ffe1a5" stroke-width="1.2"/><path d="M116 7 L121 11 L116 16 L111 11 Z" fill="#f6c76b"/><path d="M116 7 V16" stroke="#fff1c5" stroke-width=".7"/>
-<path d="M42 31 L55 23 L64 20 M190 31 L177 23 L168 20" stroke="url(#steel)" stroke-width="2.3" fill="none"/><path d="M53 24 L61 21 M179 24 L171 21" stroke="#ffe1a5" stroke-width=".9"/>
-<!-- Rails are attached only to the outermost 5px, away from item text and art. -->
-<path d="M5 110 V142 M227 110 V142 M5 281 V313 M227 281 V313" stroke="#b38943" stroke-width="3.6"/><path d="M5 115 V137 M227 115 V137 M5 287 V306 M227 287 V306" stroke="#ffe1a5" stroke-width="1.05"/><path d="M6 111 L8 115 M226 111 L224 115 M6 310 L8 306 M226 310 L224 306" stroke="#f6c76b" stroke-width=".8"/>
-<path d="M20 410 H54 M178 410 H212" stroke="#ffe1a5" stroke-width="1.35"/><path d="M19 407 L23 410 L19 413 M213 407 L209 410 L213 413" stroke="#f6c76b" stroke-width="1.35" fill="none"/>
-</g>
+<!-- No second arch: CSS housing bevel is replaced by this single hollow forged arch. -->
+<path fill-rule="evenodd" d="M116 2 C166 2 206 16 221 43 C226 51 230 62 230 78 L230 392 Q230 416 207 417 H25 Q2 416 2 392 V78 C2 62 6 51 11 43 C26 16 66 2 116 2 Z M116 12 C158 12 195 23 207 47 C214 56 218 65 218 79 L218 389 Q218 404 205 405 H27 Q14 404 14 389 V79 C14 65 18 56 25 47 C37 23 74 12 116 12 Z" fill="url(#edge)" stroke="#221b17" stroke-width=".9"/>
+<path d="M19 59 C28 31 63 8 116 8 C169 8 204 31 213 59" stroke="#fff0c8" stroke-width="1.25" opacity=".78"/>
+<path d="M23 56 C42 29 74 17 116 17 C158 17 190 29 209 56" stroke="#302418" stroke-width="2" opacity=".72"/>
+<!-- Rails are attached only to the outermost 5px; the structural rim itself is wider. -->
+<path d="M10 64 L17 49 L26 41 L23 61 L14 75 Z M222 64 L215 49 L206 41 L209 61 L218 75 Z" fill="url(#bevel)" stroke="#302418" stroke-width=".8"/>
+<path d="m8 94 V369 M224 94 V369" stroke="#fff0c8" stroke-width="1.1" opacity=".63"/>
+<path d="M11 85 V396 M221 85 V396" stroke="#302418" stroke-width="1.25" opacity=".7"/>
+<path d="M22 53 L27 39 L45 27 L64 21 L56 29 L38 34 Z M210 53 L205 39 L187 27 L168 21 L176 29 L194 34 Z" fill="url(#bevel)" stroke="#302418" stroke-width="1"/><path d="M29 41 L43 30 L56 26 M203 41 L189 30 L176 26" fill="none" stroke="#fff0c8" stroke-width="1.1" opacity=".84"/><path d="m5 166 L11 175 L11 193 L5 201 M227 166 L221 175 L221 193 L227 201" fill="url(#bevel)" stroke="#302418" stroke-width=".8"/><path d="m6 177 L10 184 L6 192 M226 177 L222 184 L226 192" stroke="#fff0c8" stroke-width="1"/><path d="m5 303 L11 310 L11 330 L5 337 M227 303 L221 310 L221 330 L227 337" fill="url(#bevel)" stroke="#302418" stroke-width=".8"/><path d="m6 312 L10 319 L6 328 M226 312 L222 319 L226 328" stroke="#fff0c8" stroke-width="1"/>
+<path d="m4 255 L10 250 L10 265 L4 271 Z M228 255 L222 250 L222 265 L228 271 Z" fill="url(#bevel)" opacity=".9"/>
+<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" stroke="#302418" stroke-width=".7"/>
+<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#fff0c8" stroke-width="1.2" opacity=".7"/>
+<path d="M110 14 L116 8 L122 14 L116 19 Z" fill="url(#bevel)" stroke="#302418" stroke-width=".7"/>
+<path d="M113 14 H119" stroke="#fff0c8" stroke-width=".8"/>
 </svg>

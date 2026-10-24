@@ -7,6 +7,7 @@
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
   import {modCardTheme, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
+  import './mod-frame-reforged.css';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
 
   const nav=[

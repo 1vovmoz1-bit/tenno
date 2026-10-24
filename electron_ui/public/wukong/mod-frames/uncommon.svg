@@ -1,19 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="232" height="418" viewBox="0 0 232 418" fill="none">
-<!-- Transparent ornamental shell, strictly edge-mounted; no text, art or slots. -->
+<!-- Transparent ornamental shell. The structural rim replaces the old CSS bevels;
+     the central void belongs to live artwork, Russian text, rank and fusion slots. -->
 <defs>
-<linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
- <stop stop-color="#293b44"/><stop offset=".24" stop-color="#e0eef3"/>
- <stop offset=".5" stop-color="#869ead"/><stop offset=".78" stop-color="#293b44"/>
- <stop offset="1" stop-color="#e0eef3"/>
+<linearGradient id="edge" x1="0" y1="0" x2="232" y2="390" gradientUnits="userSpaceOnUse">
+<stop stop-color="#20303a"/><stop offset=".11" stop-color="#c4e2eb"/>
+<stop offset=".20" stop-color="#739bad"/><stop offset=".35" stop-color="#f0fcff"/>
+<stop offset=".46" stop-color="#739bad"/><stop offset=".65" stop-color="#20303a"/>
+<stop offset=".87" stop-color="#c4e2eb"/><stop offset="1" stop-color="#20303a"/>
+</linearGradient>
+<linearGradient id="bevel" x1="0" y1="0" x2="1" y2="1">
+<stop stop-color="#f0fcff"/><stop offset=".25" stop-color="#739bad"/>
+<stop offset=".57" stop-color="#20303a"/><stop offset=".83" stop-color="#c4e2eb"/>
+<stop offset="1" stop-color="#111f28"/>
 </linearGradient>
 </defs>
-<!-- Arc and broad case contour are provided by the original CSS. No second arch. -->
-<g stroke-linecap="round" stroke-linejoin="round">
-<path d="M116 5 L124 11 L116 18 L108 11 Z" fill="#293b44" stroke="#e0eef3" stroke-width="1.1"/><path d="M116 8 L120 11 L116 15 L112 11 Z" fill="#53b9e5"/>
-<path d="M48 28 L58 23 L65 22 M184 28 L174 23 L167 22" stroke="#e0eef3" stroke-width="1.4" fill="none"/><path d="M55 25 L60 23 M177 25 L172 23" stroke="#53b9e5" stroke-width="1.3"/>
-<!-- Rails are attached only to the outermost 5px, away from item text and art. -->
-<path d="M5 112 V142 M227 112 V142 M5 283 V312 M227 283 V312" stroke="#869ead" stroke-width="3.5"/><path d="M5 120 V132 M227 120 V132 M5 289 V305 M227 289 V305" stroke="#53b9e5" stroke-width="1.15"/>
-<path d="M22 410 H51 M181 410 H210" stroke="#e0eef3" stroke-width="1.35" opacity=".77"/><path d="M18 407 L22 410 L18 412 M214 407 L210 410 L214 412" stroke="#53b9e5" stroke-width="1.3" fill="none"/>
-</g>
+<!-- No second arch: CSS housing bevel is replaced by this single hollow forged arch. -->
+<path fill-rule="evenodd" d="M116 2 C166 2 206 16 221 43 C226 51 230 62 230 78 L230 392 Q230 416 207 417 H25 Q2 416 2 392 V78 C2 62 6 51 11 43 C26 16 66 2 116 2 Z M116 12 C158 12 195 23 207 47 C214 56 218 65 218 79 L218 389 Q218 404 205 405 H27 Q14 404 14 389 V79 C14 65 18 56 25 47 C37 23 74 12 116 12 Z" fill="url(#edge)" stroke="#111f28" stroke-width=".9"/>
+<path d="M19 59 C28 31 63 8 116 8 C169 8 204 31 213 59" stroke="#f0fcff" stroke-width="1.25" opacity=".78"/>
+<path d="M23 56 C42 29 74 17 116 17 C158 17 190 29 209 56" stroke="#20303a" stroke-width="2" opacity=".72"/>
+<!-- Rails are attached only to the outermost 5px; the structural rim itself is wider. -->
+<path d="M10 64 L17 49 L26 41 L23 61 L14 75 Z M222 64 L215 49 L206 41 L209 61 L218 75 Z" fill="url(#bevel)" stroke="#20303a" stroke-width=".8"/>
+<path d="m8 94 V369 M224 94 V369" stroke="#f0fcff" stroke-width="1.1" opacity=".63"/>
+<path d="M11 85 V396 M221 85 V396" stroke="#20303a" stroke-width="1.25" opacity=".7"/>
+<path d="M25 50 L32 37 L48 28 L63 22 M207 50 L200 37 L184 28 L169 22" stroke="url(#edge)" stroke-width="2"/><path d="M28 40 L41 30 L51 27 M204 40 L191 30 L181 27" stroke="#69b9d2" stroke-width="1.3" opacity=".8"/><path d="m5 169 L11 175 V192 L5 196 M227 169 L221 175 V192 L227 196" fill="url(#bevel)" stroke="#69b9d2" stroke-width=".7"/><path d="m6 239 L10 247 L6 254 M226 239 L222 247 L226 254" stroke="#69b9d2" stroke-width="1.1"/>
+<path d="m4 255 L10 250 L10 265 L4 271 Z M228 255 L222 250 L222 265 L228 271 Z" fill="url(#bevel)" opacity=".9"/>
+<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" stroke="#20303a" stroke-width=".7"/>
+<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#f0fcff" stroke-width="1.2" opacity=".7"/>
+<path d="M110 14 L116 8 L122 14 L116 19 Z" fill="url(#bevel)" stroke="#20303a" stroke-width=".7"/>
+<path d="M113 14 H119" stroke="#f0fcff" stroke-width=".8"/>
 </svg>
