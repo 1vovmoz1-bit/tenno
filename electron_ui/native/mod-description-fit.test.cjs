@@ -22,8 +22,13 @@ test('fit selects largest actually fitting size and keeps a minimum for scrollin
   const {selectDescriptionSize,FONT_STEPS}=await import(script);
   assert.equal(selectDescriptionSize(size=>size<=15),15);
   assert.equal(selectDescriptionSize(size=>size<=12.5),12.5);
-  assert.equal(selectDescriptionSize(()=>false),11.5);
+  assert.equal(selectDescriptionSize(()=>false),8.5);
   assert.equal(FONT_STEPS[0],16);
+  assert.equal(FONT_STEPS.at(-1),8.5);
+  assert.equal(selectDescriptionSize(size=>size<=10.5),10.5);
+  assert.equal(selectDescriptionSize(size=>size<=9),9);
+  assert.equal(selectDescriptionSize(()=>false),8.5);
+  assert.ok(FONT_STEPS.every((value,i)=>i===0||value<FONT_STEPS[i-1]));
 });
 test('Svelte attaches fit to the real mod card, not a separate preview',()=>{
   assert.match(ui,/import \{descriptionLines, fitModDescription\}/);

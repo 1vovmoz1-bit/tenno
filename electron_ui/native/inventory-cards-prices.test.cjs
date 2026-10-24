@@ -19,7 +19,7 @@ test('single click selects, double click opens full mod-style card',()=>{
   assert.match(css,/tenno-inventory-dialog-250/);
 });
 test('item detail has one unified price and sale section with wiki link',()=>{
-  assert.match(i,/ux-price-pair/);
+  assert.match(i,/ux-inventory-sale-metrics ux-inventory-unified-metrics/);
   assert.match(i,/Выставить на продажу/);
   assert.match(i,/WF WIKI/);
   assert.doesNotMatch(i,/ux-tabs ux-tabs-context|itemMode==='overview'|itemMode==='market'/);
@@ -29,4 +29,12 @@ test('price refresh is queued and cache is served to currently selected item',()
   assert.match(ui,/prices_start/);
   assert.match(ui,/\$effect\(\(\)=>/);
   assert.match(ui,/if\(selected\?\.key===x\.value\.key\)selected=x\.value/);
+});
+
+test('mod inventory thumbnails crop full card illustrations within existing viewport',()=>{
+  assert.match(i,/class:ux-mod-thumb=\{isMod\(row\)\}/);
+  assert.match(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-mod-thumb img\s*\{[^}]*object-fit:cover;object-position:center 33%/);
+  assert.match(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-thumb\{width:100%;height:106px;overflow:hidden/);
+  assert.match(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-mod-thumb\{height:120px/);
+  assert.doesNotMatch(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-mod-thumb img\{object-fit:contain/);
 });
