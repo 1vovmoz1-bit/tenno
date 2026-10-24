@@ -19,7 +19,7 @@ test('single click selects, double click opens full mod-style card',()=>{
   assert.match(css,/tenno-inventory-dialog-250/);
 });
 test('item detail has one unified price and sale section with wiki link',()=>{
-  assert.match(i,/ux-price-pair/);
+  assert.match(i,/ux-inventory-sale-metrics ux-inventory-unified-metrics/);
   assert.match(i,/Выставить на продажу/);
   assert.match(i,/WF WIKI/);
   assert.doesNotMatch(i,/ux-tabs ux-tabs-context|itemMode==='overview'|itemMode==='market'/);
