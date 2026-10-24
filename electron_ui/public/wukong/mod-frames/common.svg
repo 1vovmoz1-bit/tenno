@@ -1,32 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="232" height="418" viewBox="0 0 232 418" fill="none">
-<!-- Transparent ornamental shell. The structural rim replaces the old CSS bevels;
-     the central void belongs to live artwork, Russian text, rank and fusion slots. -->
-<defs>
-<linearGradient id="edge" x1="0" y1="0" x2="232" y2="390" gradientUnits="userSpaceOnUse">
-<stop stop-color="#2b241e"/><stop offset=".11" stop-color="#dfbf83"/>
-<stop offset=".20" stop-color="#846844"/><stop offset=".35" stop-color="#ffe1a6"/>
-<stop offset=".46" stop-color="#846844"/><stop offset=".65" stop-color="#2b241e"/>
-<stop offset=".87" stop-color="#dfbf83"/><stop offset="1" stop-color="#2b241e"/>
-</linearGradient>
-<linearGradient id="bevel" x1="0" y1="0" x2="1" y2="1">
-<stop stop-color="#ffe1a6"/><stop offset=".25" stop-color="#846844"/>
-<stop offset=".57" stop-color="#2b241e"/><stop offset=".83" stop-color="#dfbf83"/>
-<stop offset="1" stop-color="#1b1918"/>
-</linearGradient>
-</defs>
-<!-- No second arch: CSS housing bevel is replaced by this single hollow forged arch. -->
-<path fill-rule="evenodd" d="M116 2 C166 2 206 16 221 43 C226 51 230 62 230 78 L230 392 Q230 416 207 417 H25 Q2 416 2 392 V78 C2 62 6 51 11 43 C26 16 66 2 116 2 Z M116 12 C158 12 195 23 207 47 C214 56 218 65 218 79 L218 389 Q218 404 205 405 H27 Q14 404 14 389 V79 C14 65 18 56 25 47 C37 23 74 12 116 12 Z" fill="url(#edge)" stroke="#1b1918" stroke-width=".9"/>
-<path d="M19 59 C28 31 63 8 116 8 C169 8 204 31 213 59" stroke="#ffe1a6" stroke-width="1.25" opacity=".78"/>
-<path d="M23 56 C42 29 74 17 116 17 C158 17 190 29 209 56" stroke="#2b241e" stroke-width="2" opacity=".72"/>
-<!-- Rails are attached only to the outermost 5px; the structural rim itself is wider. -->
-<path d="M10 64 L17 49 L26 41 L23 61 L14 75 Z M222 64 L215 49 L206 41 L209 61 L218 75 Z" fill="url(#bevel)" stroke="#2b241e" stroke-width=".8"/>
-<path d="m8 94 V369 M224 94 V369" stroke="#ffe1a6" stroke-width="1.1" opacity=".63"/>
-<path d="M11 85 V396 M221 85 V396" stroke="#2b241e" stroke-width="1.25" opacity=".7"/>
-<path d="M24 52 L31 38 L40 32 M208 52 L201 38 L192 32" stroke="url(#edge)" stroke-width="1.9" stroke-linecap="round"/><path d="m5 248 L10 250 L10 268 L5 270 M227 248 L222 250 L222 268 L227 270" fill="url(#bevel)" stroke="#2b241e" stroke-width=".6"/>
-<path d="m4 255 L10 250 L10 265 L4 271 Z M228 255 L222 250 L222 265 L228 271 Z" fill="url(#bevel)" opacity=".9"/>
-<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" opacity=".68" stroke="#2b241e" stroke-width=".7"/>
-<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#ffe1a6" stroke-width=".95" opacity=".34"/>
-<path d="M110 14 L116 8 L122 14 L116 19 Z" fill="url(#bevel)" stroke="#2b241e" stroke-width=".7"/>
-<path d="M113 14 H119" stroke="#ffe1a6" stroke-width=".8"/>
+ <defs>
+  <linearGradient id="metal" x1="0" y1="0" x2="232" y2="418" gradientUnits="userSpaceOnUse"><stop stop-color="#2b241e"/><stop offset=".18" stop-color="#d2ae79"/><stop offset=".38" stop-color="#836745"/><stop offset=".61" stop-color="#2b241e"/><stop offset=".84" stop-color="#d2ae79"/><stop offset="1" stop-color="#2b241e"/></linearGradient>
+  <linearGradient id="inlay" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#d9bf91"/><stop offset=".5" stop-color="#836745"/><stop offset="1" stop-color="#2b241e"/></linearGradient>
+ </defs>
+ <!-- Independent transparent components, composited in place. No gameplay content or rank slots are baked in. -->
+ <g id="arch" stroke-linecap="round">
+  <path d="M3 79 C3 28 50 3 116 3 C182 3 229 28 229 79 L229 93 L219 93 L219 79 C219 38 180 13 116 13 C52 13 13 38 13 79 L13 93 L3 93 Z" fill="url(#metal)" stroke="#191817" stroke-width=".65"/>
+  <path d="M18 62 C30 29 65 9 116 9 C167 9 202 29 214 62" stroke="#d9bf91" stroke-width=".85" opacity=".59"/>
+ </g>
+ <g id="side-rails">
+  <path d="M3 79 H13 V387 Q13 403 28 406 L28 416 Q3 414 3 390 Z M219 79 H229 V390 Q229 414 204 416 V406 Q219 403 219 387 Z" fill="url(#metal)" stroke="#191817" stroke-width=".6"/>
+  <path d="M9 94 V386 M223 94 V386" stroke="#d9bf91" stroke-width=".8" opacity=".46"/>
+ </g>
+ <g id="art-bezel" opacity=".01"><!-- Art boundary intentionally owned by live .tenno-mod-image CSS, avoiding double frames. --></g>
+ <g id="upper-plate">
+  <path d="M24 55 L30 43 L42 34 M208 55 L202 43 L190 34" stroke="url(#inlay)" stroke-width="1.55" stroke-linecap="round"/>
+  <path d="M110 15 L116 9 L122 15 L116 20 Z" fill="url(#inlay)" stroke="#191817" stroke-width=".55"/>
+ </g>
+ <g id="lower-plate">
+  <path d="M28 406 H204 L204 416 H28 Z" fill="url(#metal)"/>
+  <path d="M28 410 H204" stroke="#d9bf91" stroke-width=".75" opacity=".42"/>
+ </g>
+ <g id="rank-hardware"><!-- CSS renders a dynamic rank strip and actual fusion pips; this layer has no fixed slots. --></g>
+ <g id="accents">
+  <path d="M4 251 L10 248 V268 L4 271 Z M228 251 L222 248 V268 L228 271 Z" fill="url(#inlay)" opacity=".68"/>
+  <path d="M4 387 L18 402 L23 408 L18 414 L5 402 Z M228 387 L214 402 L209 408 L214 414 L227 402 Z" fill="url(#inlay)" opacity=".66"/>
+  <path d="M115 15 H117" stroke="#d9bf91" stroke-width=".7"/>
+  
+ </g>
 </svg>
