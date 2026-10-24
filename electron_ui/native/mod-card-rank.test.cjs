@@ -200,3 +200,36 @@ test('recessed footer separates fusion pips from lower metal without changing 23
     assert.doesNotMatch(svg,/<(?:text|image|foreignObject)\b/i);
   }
 });
+
+test('forged card and SVG now share a mirror-symmetric outer clipping contour',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
+  const polygon=css.match(/clip-path:polygon\(([^;]+)\);/);
+  assert.ok(polygon,'The case must clip to its SVG outline rather than a conflicting CSS ellipse');
+  const points=[...polygon[1].matchAll(/([\d.]+)% ([\d.]+)%/g)].map(([,x,y])=>[Number(x),Number(y)]);
+  assert.ok(points.length>=50,'Enough arch samples to avoid angular corners at 232px');
+  assert.equal(points[0][0],50);
+  assert.equal(points.at(-1)[0],50);
+  assert.equal(points[0][1],points.at(-1)[1]);
+  for(const [x,y] of points){
+    assert.ok(x>=0 && x<=100 && y>=0 && y<=100,'No contour vertices outside frame');
+  }
+  assert.match(css,/inset:-3px;border:0;border-radius:0;box-shadow:none/);
+  assert.match(css,/border:3px solid transparent/);
+  assert.doesNotMatch(css,/border-radius:45% 45% 23px/);
+});
+test('rank header fits the forged inner arch without shifting the art down',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
+  assert.match(css,/padding-top:28px/);
+  assert.match(css,/width:calc\(100% - 66px\);height:34px;min-height:34px/);
+  assert.match(css,/grid-template-columns:27px minmax\(0,1fr\) 27px;gap:3px/);
+  assert.match(css,/margin:0 auto 5px;padding:4px 4px/);
+  assert.match(css,/@media\(max-height:620px\)/);
+  assert.match(css,/\{padding-top:23px\}/);
+  assert.match(css,/\{margin-bottom:3px\}/);
+  assert.doesNotMatch(css,/width:calc\(100% - 12px\)/);
+  // Artwork, texts, rarity themes and dynamic rank slots remain live.
+  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
+  assert.match(app,/class="tenno-mod-image"/);
+  assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
+  assert.match(app,/\{#each modCardRankFallback as filled,i \(i\)\}/);
+});
