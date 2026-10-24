@@ -89,7 +89,7 @@ test('wheel respects keyboard zoom modifiers, cancellation and current scroll bo
   assert.equal(root.scrollTop, 275);
   assert.equal(uncancellable.defaultPrevented, false);
   root.scrollTop = 300;
-  const select = createElement(panel); select.closest = () => ({tagName:'SELECT'});
+  const select = createElement(panel); select.closest = selector => selector.includes('select') ? {tagName:'SELECT'} : null;
   const e = wheel(select, -40); root.onWheel(e);
   assert.equal(root.scrollTop, 200); assert.equal(e.defaultPrevented, true);
 });
