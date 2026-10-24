@@ -14,8 +14,15 @@ test('card-only inventory and live WFM publication safety preserved',()=>{
  assert.match(inventory,/WF WIKI/);
  assert.doesNotMatch(inventory,/Режимы инвентаря/);
  assert.match(inventory,/onclick=\{publish\}/);
- assert.match(inventory,/!state\.connected\|\|!\(state\.verified\|\|\(state\.cached_inventory&&confirmCachedStock\)\)\|\|!selected\.market_id/);
- assert.match(ui,/stock_confirmed:confirmCachedStock/);
+ assert.match(ui,/let inventoryPublishReady=\$derived\(/);
+ assert.match(ui,/!!selected\.slug && !!selected\.market_id/);
+ assert.match(inventory,/disabled=\{!inventoryPublishReady\}/);
+ assert.doesNotMatch(inventory,/Старый снимок:|Обмениваемость:|ux-inventory-permissions/);
+ assert.doesNotMatch(ui,/confirmCachedStock|allowUnverified|stock_confirmed:confirmCachedStock/);
+ assert.match(ui,/if\(state\.cached_inventory \|\| selected\.tradable!==true\)remindStock\(\)/);
+ assert.match(ui,/stockToastTimer=setTimeout\(\(\)=>\{stockToast=false;stockToastTimer=null;\},8000\)/);
+ assert.match(ui,/stockToast\}\s*<div class="tenno-stock-toast"/);
+ assert.match(css,/\.tenno-stock-toast\{position:fixed;/);
  assert.match(inventory,/onclick=\{helperSync\}/);
 });
 test('orders modes preserve backend-backed editing and double confirmation',()=>{
