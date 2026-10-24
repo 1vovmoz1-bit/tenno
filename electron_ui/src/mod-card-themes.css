@@ -411,30 +411,30 @@
   background:
     radial-gradient(ellipse 78% 38% at 50% 6%,var(--mod-haze),transparent 91%),
     linear-gradient(90deg,#0c1519,#1d2425 9%,#101a1e 50%,#1d2425 91%,#0c1519);
-  box-shadow:inset 0 0 0 2px #060e12,inset 0 0 0 6px #1a2427,
-             0 10px 24px #000b,0 2px 4px #0009;
+  /* One case bevel only: do not repeat the stroke already painted by the SVG. */
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mod-glint) 42%,#182125),
+             inset 0 0 0 3px #091115,0 10px 24px #000b,0 2px 4px #0009;
 }
-/* Metal art is a transparent overlay above the dark case, not a screenshot
- * replacing live art, ranks or Russian descriptions. */
+/* Decorative side hardware stays BEHIND all live card content.
+ * Previous z-index:2 painted gold across the artwork and Russian description. */
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::before {
   content:"";
-  inset:0;z-index:2;pointer-events:none;
+  inset:0;z-index:0;pointer-events:none;
   border:0;box-shadow:none;
   border-radius:inherit;
   background:var(--mod-metal-frame) center / 100% 100% no-repeat;
-  opacity:.90;
+  opacity:.85;
 }
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::after {
   content:none;
 }
 /* Real metal is subtly brighter when a mod is fused; the shell and geometry
  * never change, and unverified ranks are not presented as max. */
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="ranked"]::before {opacity:.95}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="max"]::before {opacity:1}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="ranked"]::before {opacity:.91}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="max"]::before {opacity:.97}
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="max"] {
-  box-shadow:inset 0 0 0 2px #060e12,
-             inset 0 0 0 6px color-mix(in srgb,var(--mod-edge) 38%,#1a2427),
-             0 10px 24px #000b,0 2px 4px #0009;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mod-glint) 58%,#182125),
+             inset 0 0 0 3px #091115,0 10px 24px #000b,0 2px 4px #0009;
 }
 /* Existing rank header and art bezel remain the actual interactive layout.
  * Only surface machining follows each rarity; no changes to heights/padding. */

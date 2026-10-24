@@ -129,12 +129,15 @@ test('rarity metal shells are real transparent assets, never baked UI screenshot
     assert.doesNotMatch(svg,/<(?:text|image|foreignObject)\b|(?:href|xlink:href)=/i);
     assert.doesNotMatch(svg,/\b(?:РАЗГОН|МОДИФИКАЦИЯ|РАНГ)\b/);
     assert.match(css,new RegExp("--mod-metal-frame:url\\('\\/wukong\\/mod-frames\\/"+rarity+"\\.svg'\\)"));
-    assert.match(svg,/M116 4 C174 4 218 27 227 74/);
+    // No additional full silhouette or horizontal arc: the CSS case owns it.
+    assert.doesNotMatch(svg,/M116 4 C174 4 218 27 227 74|M116 10 C167 10|M20 62 C31 27/);
+    assert.doesNotMatch(svg,/<(?:rect|circle)\\b/);
+    assert.match(svg,/Rails are attached only to the outermost 5px/);
   }
   assert.notEqual(metal.common,metal.uncommon);
   assert.notEqual(metal.uncommon,metal.rare);
-  assert.match(metal.uncommon,/#38a9e0/i);
-  assert.match(metal.rare,/#f5bf47/i);
+  assert.match(metal.uncommon,/#53b9e5/i);
+  assert.match(metal.rare,/#f6c76b/i);
   assert.match(app,/data-mod-theme=\{modCardTheme\(selected\)\}/);
   assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
   assert.match(css,/\[data-mod-rank-stage="max"\]::before/);
@@ -149,4 +152,18 @@ test('new rarity frame CSS preserves fixed and compact mod card dimensions',()=>
   assert.match(theme,/height:418px;min-height:418px/);
   assert.match(theme,/height:390px;min-height:390px/);
   assert.match(section,/pointer-events:none/);
+});
+
+test('metal ornaments cannot cover artwork, descriptions or original arched rim',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
+  const cssPart=css.slice(css.indexOf('/* 2026-10-22 — REAL rarity frame assets'));
+  assert.ok(cssPart.includes('inset:0;z-index:0;pointer-events:none;'));
+  assert.doesNotMatch(cssPart,/inset:0;z-index:2|inset 0 0 0 6px/);
+  for(const rarity of ['common','uncommon','rare']){
+    const svg=fs.readFileSync(path.join(root,'public/wukong/mod-frames',rarity+'.svg'),'utf8');
+    assert.match(svg,/No second arch/);
+    assert.doesNotMatch(svg,/stroke-width="[4-9]/);
+    // New metal hardware never extends beyond the original outline.
+    assert.doesNotMatch(svg,/M(?:[0-4]|22[8-9]|23[0-9])(?: |,)/);
+  }
 });
