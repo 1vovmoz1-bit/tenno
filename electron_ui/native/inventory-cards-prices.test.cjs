@@ -19,7 +19,9 @@ test('single click selects, double click opens full mod-style card',()=>{
   assert.match(css,/tenno-inventory-dialog-250/);
 });
 test('item detail has one unified price and sale section with wiki link',()=>{
-  assert.match(i,/ux-price-pair/);
+  // Prices in the full-screen mod dialog; selling controls in inventory sidebar.
+  assert.match(ui,/ux-price-pair tenno-item-market-strip/);
+  assert.match(i,/ux-inventory-sale-actions/);
   assert.match(i,/Выставить на продажу/);
   assert.match(i,/WF WIKI/);
   assert.doesNotMatch(i,/ux-tabs ux-tabs-context|itemMode==='overview'|itemMode==='market'/);
