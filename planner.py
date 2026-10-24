@@ -25,6 +25,7 @@ class Draft:
     approved: bool = False
     reason: str = ""
     charges: Optional[int] = None
+    manual_price: bool = False  # Explicit user-set price, not an automatic quote.
 
     @property
     def expected_total(self) -> int:
@@ -107,13 +108,17 @@ def suggest_price(item, undercut: bool = False) -> Optional[int]:
 
 def make_draft(item, snapshot_token: str, *, platinum: Optional[int] = None,
                quantity: int = 1, manual_check: bool = False,
-               undercut: bool = False) -> Draft:
+               undercut: bool = False, manual_price: bool = False) -> Draft:
     ok, why = eligible(item, manual_check=manual_check)
     if not ok:
         raise ValueError(why)
     if not isinstance(quantity,int) or not 1 <= quantity <= item.quantity:
         raise ValueError("Количество должно быть в пределах доступного запаса")
-    if item.price_checked is None or time.time()-item.price_checked > MAX_PRICE_AGE:
+    # Auto-priced suggestions still demand fresh WFM data. For an explicitly
+    # priced one-item order, the user's chosen price need not match a live quote.
+    if manual_price and platinum is None:
+        raise ValueError("Для ручного выставления укажи цену")
+    if not manual_price and (item.price_checked is None or time.time()-item.price_checked > MAX_PRICE_AGE):
         raise ValueError("Цена устарела. Обновите цены на рынке перед добавлением")
     suggested = suggest_price(item, undercut=undercut)
     if platinum is None:
@@ -133,6 +138,7 @@ def make_draft(item, snapshot_token: str, *, platinum: Optional[int] = None,
         based_on_price=item.sell_unit, based_on_time=item.price_checked,
         is_manual_tradability=manual_check, reason=why,
         charges=item.charges if is_requiem_mod(item) else None,
+        manual_price=manual_price,
     )
 
 
@@ -155,7 +161,7 @@ def validate_batch(drafts: list[Draft], items_by_key: dict, current_token: str,
         if not ok: problems.append(f"{d.name}: {why}")
         if d.quantity <= 0 or d.platinum <= 0:
             problems.append(f"{d.name}: некорректная цена или количество")
-        if d.based_on_time <= 0 or now - d.based_on_time > MAX_PRICE_AGE:
+        if not d.manual_price and (d.based_on_time <= 0 or now - d.based_on_time > MAX_PRICE_AGE):
             problems.append(f"{d.name}: сравнение с рынком устарело (>15 минут)")
         grouped[d.item_key] = grouped.get(d.item_key, 0)+d.quantity
         listing_key = (d.market_id,d.rank,d.charges)
