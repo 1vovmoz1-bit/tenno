@@ -40,16 +40,31 @@ class CachedPublicationTests(unittest.TestCase):
             self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':12,'stock_confirmed':True})
         self.engine.trade.publish.assert_not_called()
 
-    def test_recovered_inventory_requires_stock_confirmation(self):
+    def test_recovered_inventory_publishes_without_extra_stock_checkbox(self):
         self.engine._restored_inventory=True
         self.assertTrue(self.engine.state()['cached_inventory'])
-        with self.assertRaisesRegex(ValueError, 'Подтверди вручную'):
-            self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':12})
-        self.engine.trade.publish.assert_not_called()
-        result=self.engine.publish({'key':self.item.key, 'quantity':1, 'platinum':12,
-                                    'stock_confirmed':True})
+        result=self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':12})
         self.assertEqual(result['results'][0]['status'],'published')
         self.engine.trade.publish.assert_called_once()
+
+    def test_recovered_unknown_tradability_and_stale_quote_manual_price(self):
+        self.engine._restored_inventory=True
+        self.item.tradable=None
+        self.item.price_checked=None
+        result=self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':17})
+        self.assertEqual(result['results'][0]['status'],'published')
+        self.engine.trade.publish.assert_called_once()
+        draft=self.engine.trade.publish.call_args.args[0]
+        self.assertEqual(draft.platinum,17)
+        self.assertTrue(draft.is_manual_tradability)
+        self.assertTrue(draft.manual_price)
+
+    def test_known_nontradable_remains_rejected(self):
+        self.engine._restored_inventory=True
+        self.item.tradable=False
+        with self.assertRaisesRegex(ValueError, 'tradable=false'):
+            self.engine.publish({'key':self.item.key,'quantity':1,'platinum':12})
+        self.engine.trade.publish.assert_not_called()
 
     def test_cached_quantity_limit_still_enforced(self):
         self.engine._restored_inventory=True
