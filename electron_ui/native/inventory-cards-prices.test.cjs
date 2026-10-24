@@ -30,3 +30,11 @@ test('price refresh is queued and cache is served to currently selected item',()
   assert.match(ui,/\$effect\(\(\)=>/);
   assert.match(ui,/if\(selected\?\.key===x\.value\.key\)selected=x\.value/);
 });
+
+test('mod inventory thumbnails crop full card illustrations within existing viewport',()=>{
+  assert.match(i,/class:ux-mod-thumb=\{isMod\(row\)\}/);
+  assert.match(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-mod-thumb img\s*\{[^}]*object-fit:cover;object-position:center 33%/);
+  assert.match(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-thumb\{width:100%;height:106px;overflow:hidden/);
+  assert.match(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-mod-thumb\{height:120px/);
+  assert.doesNotMatch(css,/\.ux-workspace \.ux-inventory-only-cards \.ux-mod-thumb img\{object-fit:contain/);
+});
