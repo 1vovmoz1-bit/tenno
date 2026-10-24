@@ -1,0 +1,31 @@
+name: Inventory gates regression check
+on:
+  push:
+    branches:
+      - fix/inventory-no-permission-bars-20261024
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Cached orders, planner and trading safety tests
+        run: python -m unittest test_cached_publish_and_autoclose_108 test_auto_synced_mod_trade test_trade032 -v
+      - name: Inventory and mod UI tests
+        run: node --test electron_ui/native/ux-three-pages.test.cjs electron_ui/native/mod-card-rank.test.cjs
+      - name: Svelte compile
+        shell: pwsh
+        run: |
+          npm ci --prefix electron_ui --no-audit --no-fund
+          npm run build --prefix electron_ui
