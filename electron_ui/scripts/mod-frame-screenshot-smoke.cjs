@@ -66,6 +66,21 @@ async function main(){
     fs.writeFileSync(out,(await win.capturePage()).toPNG());
     console.log('WINDOWS CARD GEOMETRY PASS: '+JSON.stringify(results.map(x=>({rarity:x.rarity,width:x.card.width,height:x.card.height,rankInset:Math.round(x.rank.left-x.card.left),artY:Math.round(x.img.top-x.card.top),pips:x.pips}))));
     console.log('SCREENSHOT '+out);
+    win.setContentSize(1090,600);
+    await win.webContents.executeJavaScript('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))');
+    const compact=await win.webContents.executeJavaScript('('+inspect.toString()+')()');
+    for(const x of compact){
+      assert.ok(Math.abs(x.card.width-232)<1,'compact width '+JSON.stringify(x));
+      assert.ok(Math.abs(x.card.height-390)<1,'compact height '+JSON.stringify(x));
+      assert.ok(x.rank.left-x.card.left>=42,'compact rank outside left arch');
+      assert.ok(x.card.right-x.rank.right>=42,'compact rank outside right arch');
+      assert.ok(x.img.top-x.card.top>=58 && x.img.top-x.card.top<=70,'compact art moved');
+      assert.match(x.clip,/^polygon\(/);
+    }
+    const compactOut=path.join(root,'frame-geometry-windows-compact.png');
+    fs.writeFileSync(compactOut,(await win.capturePage()).toPNG());
+    console.log('WINDOWS COMPACT GEOMETRY PASS: '+JSON.stringify(compact.map(x=>({rarity:x.rarity,width:x.card.width,height:x.card.height,rankInset:Math.round(x.rank.left-x.card.left),artY:Math.round(x.img.top-x.card.top)}))));
+    console.log('SCREENSHOT '+compactOut);
   } finally {win.destroy();}
 }
 app.whenReady().then(()=>main().then(()=>app.exit(0)).catch(err=>{console.error(err);app.exit(1)}));
