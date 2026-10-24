@@ -1,0 +1,37 @@
+name: Check modular atlas frames in Windows Electron
+on:
+  push:
+    branches:
+      - feat/mod-frames-atlas-assets-20261024
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install Electron UI
+        run: npm ci --prefix electron_ui --no-audit --no-fund
+      - name: Mod frame asset regression tests
+        run: node --test electron_ui/native/mod-atlas-frames.test.cjs
+      - name: Build Svelte
+        run: npm run build --prefix electron_ui
+      - name: Windows Chromium frame screenshots
+        shell: pwsh
+        working-directory: electron_ui
+        run: .\node_modules\.bin\electron.cmd scripts\mod-atlas-visual-check.cjs
+      - name: Publish frame screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenno-mod-atlas-windows-preview
+          path: electron_ui/mod-atlas-render-*.png
+          if-no-files-found: ignore
+          retention-days: 3
