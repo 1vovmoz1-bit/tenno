@@ -179,6 +179,27 @@ class LayoutTests(unittest.TestCase):
             self.assertIs(got, sentinel)
             self.assertEqual(legacy.call_args.args[2], manual)
 
+    def test_auto_ocr_never_widens_crop_when_names_are_unreadable(self):
+        # Reproduce a reward screen where only one title was confidently read.
+        # The old fallback could pick up usernames from the next row instead.
+        words = captions((370, 611, 852, 1093), 306)[:3]
+        with patch('relic_scanner.recognize_rewards_quick',
+                   side_effect=AssertionError('Unsafe fallback invoked')) as legacy:
+            rows = recognize_rewards_adaptive(
+                FakeScreenshot((1533, 879)), CATALOG, DEFAULT_ROI,
+                word_reader=lambda _: words, allow_fallback=True)
+        legacy.assert_not_called()
+        self.assertEqual(len(rows), 4)
+
+    def test_auto_ocr_engine_error_does_not_invoke_legacy_scan(self):
+        with patch('relic_scanner.recognize_rewards_quick',
+                   side_effect=AssertionError('Unsafe fallback invoked')):
+            with self.assertRaisesRegex(RuntimeError, 'OCR unavailable'):
+                recognize_rewards_adaptive(
+                    FakeScreenshot((1533, 879)), CATALOG, DEFAULT_ROI,
+                    word_reader=lambda _: (_ for _ in ()).throw(
+                        RuntimeError('OCR unavailable')))
+
     def test_background_polling_skips_expensive_legacy_ocr(self):
         # Most frames are gameplay, not reward screens: no repeat OCR storm.
         with patch('relic_scanner.recognize_rewards_quick',
