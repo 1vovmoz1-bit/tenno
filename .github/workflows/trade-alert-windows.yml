@@ -1,0 +1,39 @@
+name: Trade notification Windows regression
+on:
+  pull_request:
+    paths:
+      - 'electron_ui/native/trade-notification*'
+      - 'electron_ui/native/main.cjs'
+      - 'electron_ui/native/overlay.html'
+      - 'electron_ui/src/App.svelte'
+      - '.github/workflows/trade-alert-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  desktop-tests:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: electron_ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Trade notification and log-watcher regression tests
+        run: node --test native/trade-notification.test.cjs native/log-watcher.test.cjs
+      - name: Full existing native suite (informational baseline)
+        continue-on-error: true
+        run: npm test
+      - name: Build Svelte production assets
+        run: npm run build
+      - name: Verify built notification WAV
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/audio/trade_notification.wav")) {
+            throw "WAV missing from packaged frontend assets"
+          }

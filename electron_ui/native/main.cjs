@@ -1,7 +1,8 @@
 'use strict';
-const {app,BrowserWindow,Notification,ipcMain,screen,dialog,session,shell,Menu,protocol,net,globalShortcut} = require('electron');
+const {app,BrowserWindow,ipcMain,screen,dialog,session,shell,Menu,protocol,net,globalShortcut} = require('electron');
 const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
+const {tradeSoundPath,tradeSoundUrl,playTradeAudio}=require('./trade-notification.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -87,15 +88,31 @@ function overlayMessage(payload){
   try{
     if(overlay&&!overlay.isDestroyed())overlay.close();
     const dims=screen.getPrimaryDisplay().workArea;
-    overlay=new BrowserWindow({width:420,height:128,x:dims.x+dims.width-440,y:dims.y+dims.height-156,
+    const win=new BrowserWindow({width:420,height:128,x:dims.x+dims.width-440,y:dims.y+dims.height-156,
       frame:false,resizable:false,skipTaskbar:true,alwaysOnTop:true,focusable:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'overlay-preload.cjs')}});
-    overlay.setAlwaysOnTop(true,'screen-saver');
-    overlay.loadFile(path.join(__dirname,'overlay.html'));
-    overlay.webContents.once('did-finish-load',()=>overlay?.webContents.send('trade',payload));
-    overlay.showInactive();
+    overlay=win;
+    win.setAlwaysOnTop(true,'screen-saver');
+    win.webContents.once('did-finish-load',()=>{
+      // One visual banner and one WAV. Ignore late events from replaced windows.
+      if(overlay!==win||win.isDestroyed())return;
+      win.webContents.send('trade',payload);
+      const audioPath=tradeSoundPath(__dirname,app.isPackaged);
+      void playTradeAudio(win.webContents,tradeSoundUrl(__dirname,app.isPackaged))
+        .then(()=>diag.append('trade_audio',{result:'started',file_exists:fs.existsSync(audioPath)}))
+        .catch(err=>{
+          diag.append('trade_audio',{result:'failed',error_type:String(err?.name||'Error').slice(0,60),
+            file_exists:fs.existsSync(audioPath)});
+          emit('notice','Звук торгового уведомления не воспроизведён. Проверь аудиоустройство и диагностику.');
+        });
+    });
+    win.loadFile(path.join(__dirname,'overlay.html')).catch(err=>{
+      diag.append('trade_audio',{result:'failed',error_type:'overlay_load'});
+      emit('notice','Не удалось открыть торговое уведомление: '+err.message);
+    });
+    win.showInactive();
     if(overlayTimer)clearTimeout(overlayTimer);
-    overlayTimer=setTimeout(()=>{if(overlay&&!overlay.isDestroyed())overlay.close();},8500);
+    overlayTimer=setTimeout(()=>{if(!win.isDestroyed())win.close();},8500);
   }catch(err){emit('health',{state:'Ошибка баннера: '+err.message});}
 }
 // A separate click-through overlay: relic results must never replace WFM notifications.
@@ -136,7 +153,8 @@ function alertTrade(payload,isTest=false){
   const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+' · '+payload.price+' пл.':'Новое торговое обращение'}`;
   const message={...payload,title,body,test:isTest};
   emit('trade',message);overlayMessage(message);
-  try{if(Notification.isSupported())new Notification({title,body,silent:false}).show();}catch{}
+  // The dedicated game banner owns the visual and the sound. Native Windows
+  // notifications are intentionally not emitted: they duplicated the banner.
   if(!isTest){engine.request('inquiry',{sender:payload.sender,item:payload.item,price:payload.price}).catch(err=>emit('notice',err.message));}
 }
 function openWindow(){

@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><style>
 *{box-sizing:border-box}body{margin:0;color:#f1ece0;font:14px 'Segoe UI',sans-serif;background:#0b1622;border:1px solid #daaf69;height:122px;padding:13px 18px}h4{color:#ecc88c;font-size:12px;letter-spacing:.12em;margin:0 0 7px}p{font-size:14px;margin:0;line-height:1.5;word-break:break-word}.bottom{font-size:11px;color:#899aaa;margin-top:8px}
-</style></head><body><h4 id="title">TENNO TRADE</h4><p id="body">Торговое уведомление</p><div class="bottom">WARFRAME MARKET</div><script>
+</style></head><body><audio id="trade-notification-audio" preload="none" aria-hidden="true"></audio><h4 id="title">TENNO TRADE</h4><p id="body">Торговое уведомление</p><div class="bottom">WARFRAME MARKET</div><script>
 window.tradeOverlay.onTrade(x=>{document.getElementById('title').textContent=x.title||'Торговое обращение';document.getElementById('body').textContent=x.body||'';});
 </script></body></html>

@@ -57,7 +57,7 @@
   let prepared=$state([]),skipped=$state([]);
   let relicMatches=$state([]),relicAuto=$state(false),relicAutoStage=$state('off'),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
   let clockNow=$state(Math.floor(Date.now()/1000));
-  let tradeAudio,unsubs=[];
+  let unsubs=[];
   let overviewOrdersLoaded=$state(false);
   let overviewOrderOpen=$state(false);
   let overviewOrderSaveReady=$derived(
@@ -515,7 +515,6 @@
     finally{diagnosticsBusy=false;}
   }
   async function sound(){if(isDesktop())await window.tenno.test();}
-  async function play(){try{tradeAudio.pause();tradeAudio.currentTime=0;await tradeAudio.play();}catch{notice('Звук заблокирован Windows: проверь устройство вывода',true);}}
   onMount(()=>{
     const wheelListener=installWorkspaceWheel(workspaceElement);
     const secondTicker=setInterval(()=>{clockNow=Math.floor(Date.now()/1000);},1000);
@@ -523,9 +522,9 @@
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
-    unsubs.push(window.tenno.onTrade(async x=>{
+    unsubs.push(window.tenno.onTrade(x=>{
       if(!x.test)inquiries=[x,...inquiries].slice(0,80);
-      await play();notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
+      notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
     unsubs.push(window.tenno.onBackend(x=>{
       if(x.event==='ready'){state={...state,...x.value};relicAuto=false;relicAutoStage='off';}
@@ -680,7 +679,6 @@
     </section>
   </div>
 {/if}
-<audio bind:this={tradeAudio} src="./audio/trade_notification.wav" preload="auto"></audio>
 {#if isDesktop()}
   <div class="tenno-window-titlebar" aria-label="Перетаскивание окна Tenno Trade"></div>
 {/if}
@@ -1124,7 +1122,7 @@
         {:else}<tr><td colspan="4" class="empty">Нет подтверждённых свежих данных о разломах</td></tr>{/each}
       </tbody></table></div></section></div>
     {:else if page==='Настройки'}
-      <div class="two-col"><section class="panel"><div class="panelhead"><h2>Уведомления</h2></div><p>Звук — встроенный WAV, уведомления Windows + независимый баннер.</p><button class="primary" onclick={sound}>Проверить уведомление и звук</button><div class="statusline"><span>EE.log</span><strong>{health.exists?'Подключен':'Недоступен'}</strong></div><div class="statusline"><span>Найдено WFM-меток</span><strong>{health.wfm||0}</strong></div><div class="code">{health.file||'Путь определится при запуске'}</div></section>
+      <div class="two-col"><section class="panel"><div class="panelhead"><h2>Уведомления</h2></div><p>Один баннер TENNO TRADE и один встроенный WAV при торговом сообщении.</p><button class="primary" onclick={sound}>Проверить уведомление и звук</button><div class="statusline"><span>EE.log</span><strong>{health.exists?'Подключен':'Недоступен'}</strong></div><div class="statusline"><span>Найдено WFM-меток</span><strong>{health.wfm||0}</strong></div><div class="code">{health.file||'Путь определится при запуске'}</div></section>
       <section class="panel"><div class="panelhead"><h2>Торговля и безопасность</h2></div><div class="toolbar"><label>Статус на WFM</label><select value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div><label class="checkline"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Автоматически списывать только однозначно подтверждённые обмены</label><p class="muted">После перезапуска автоматическое списание выключено. Никаких повторных POST после ошибок WFM.</p><button onclick={logout}>Завершить WFM-сессию</button></section></div>
       <section class="panel"><div class="panelhead"><h2>Диагностика мировых событий</h2></div>
         <p>Запросы API, ответы сервера, причины отсутствия таймеров и ошибки Python записываются автоматически в UTF-8 TXT. Журнал не содержит токенов WFM, cookies или ответов API целиком.</p>
