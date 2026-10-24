@@ -27,17 +27,25 @@
   let modLogBusy=$state(false);
   let selected=$state(null),selectedOrder=$state(null),keyword=$state(''),category=$state('mods'),orderFilter=$state('all');
   let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
-  let quantity=$state(1),platinum=$state(1),confirmed=$state(''),allowUnverified=$state(false);
+  let quantity=$state(1),platinum=$state(1),confirmed=$state('');
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
   let inventoryMarketGeneration=0,inventoryMarketTimer=null;
-  let confirmCachedStock=$state(false),confirmPreparedStock=$state(false);
-  // A fully synced, exact-WFM-owned mod no longer needs a second tradability click.
-  // Cached inventory and uncertain non-mod items still require explicit review.
+  let confirmPreparedStock=$state(false);
+  // Saved inventory is a reminder, not an extra publishing permission.
+  // WFM authentication, exact market ID, positive stock, price and quantity still apply.
+  let stockToast=$state(false),stockToastTimer=null;
+  function dismissStockToast(){
+    stockToast=false;
+    if(stockToastTimer!==null){clearTimeout(stockToastTimer);stockToastTimer=null;}
+  }
+  function remindStock(){
+    dismissStockToast();
+    stockToast=true;
+    stockToastTimer=setTimeout(()=>{stockToast=false;stockToastTimer=null;},8000);
+  }
   let inventoryPublishReady=$derived(
     !!selected && state.connected &&
-    (state.verified || (state.cached_inventory && confirmCachedStock)) &&
-    !!selected.market_id && selected.tradable!==false &&
-    (selected.tradable!=null || selected.auto_mod_tradeable || allowUnverified) &&
+    !!selected.slug && !!selected.market_id &&
     Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
     Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
     Number(quantity)<=Number(selected.quantity) && !busy
@@ -263,7 +271,7 @@
     }catch(e){notice(e.message,true);return null;}
     finally{busy='';}
   }
-  function applyInventory(payload){if(payload){inventory=payload.items||[];state={...state,...payload.state};selected=inventory.find(x=>x.key===selected?.key)||null;confirmCachedStock=false;confirmPreparedStock=false;notice(`Инвентарь: ${inventory.length} предметов`);}}
+  function applyInventory(payload){if(payload){inventory=payload.items||[];state={...state,...payload.state};selected=inventory.find(x=>x.key===selected?.key)||null;confirmPreparedStock=false;notice(`Инвентарь: ${inventory.length} предметов`);}}
   async function loadInventory(){applyInventory(await request('inventory',{},'Читаю инвентарь'));}
   async function helperSync(){
     const result=await request('sync_helper',{},'Синхронизация из игры — может занять до 2 минут');
@@ -273,7 +281,7 @@
   function focusItem(item){
     if(!item)return;
     selected=item;quantity=Math.max(1,Math.min(Number(item.quantity||1),1));
-    salePriceEdited=false;platinum=suggestedSalePrice(item);confirmed='';confirmCachedStock=false;allowUnverified=false;
+    salePriceEdited=false;platinum=suggestedSalePrice(item);confirmed='';
     void loadInventoryPeers(item);
     // Every click prioritizes this exact item; backend skips fresh cached prices.
     if(item.slug||item.market_link_slug)queueInventoryPrices(false,[item.key],true);
@@ -407,10 +415,14 @@
   }
   async function publish(){
     if(!selected)return;
-    if(!inventoryPublishReady){confirmed='';notice('Проверь цену, количество и разрешения публикации над инвентарём.',true);return;}
-    if(confirmed!=='publish'){confirmed='publish';notice('Повтори нажатие «Выставить» для реальной публикации');return;}
+    if(!inventoryPublishReady){confirmed='';notice('Проверь WFM-вход, товар, цену и количество.',true);return;}
+    if(confirmed!=='publish'){
+      confirmed='publish';
+      if(state.cached_inventory || selected.tradable!==true)remindStock();
+      return;
+    }
     confirmed='';
-    const x=await request('publish',{key:selected.key,platinum:Number(platinum),quantity:Number(quantity),manual_check:allowUnverified,stock_confirmed:confirmCachedStock},'Публикация WFM');
+    const x=await request('publish',{key:selected.key,platinum:Number(platinum),quantity:Number(quantity)},'Публикация WFM');
     if(x){notice((x.results||[]).map(r=>`${r.name}: ${r.status} · ${r.note}`).join(' | '));await fetchOrders();}
   }
   async function orderAction(action){
@@ -509,7 +521,7 @@
     const secondTicker=setInterval(()=>{clockNow=Math.floor(Date.now()/1000);},1000);
     const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
-    if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
+    if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
     unsubs.push(window.tenno.onTrade(async x=>{
       if(!x.test)inquiries=[x,...inquiries].slice(0,80);
@@ -567,7 +579,7 @@
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
     request('status',{},'Подключение').then(async x=>{if(x)state={...state,...x};await loadInventory();if(state.connected)await fetchOrders();});
-    return ()=>{wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
+    return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
@@ -837,25 +849,6 @@
           <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
         </div>
-        {#if state.cached_inventory || (selected && selected.tradable==null && !selected.auto_mod_tradeable)}
-          <div class="ux-inventory-permissions" aria-label="Разрешения на публикацию">
-            {#if state.cached_inventory}
-              <button type="button" class:enabled={confirmCachedStock} aria-pressed={confirmCachedStock} disabled={!selected || !!busy || Number(selected.quantity)<1}
-                onclick={()=>{confirmCachedStock=!confirmCachedStock;confirmed='';}}
-                title="Подтверди наличие товара в игре. Разрешение действует только для выбранного предмета и указанного количества.">
-                Старый снимок: {confirmCachedStock?'РАЗРЕШЁН':'ЗАПРЕЩЁН'}
-              </button>
-              <span>{selected?'Подтверди наличие '+quantity+' шт. в игре.':'Выбери предмет для подтверждения наличия.'}</span>
-            {/if}
-            {#if selected && selected.tradable==null && !selected.auto_mod_tradeable}
-              <button type="button" class:enabled={allowUnverified} aria-pressed={allowUnverified} disabled={!!busy}
-                onclick={()=>{allowUnverified=!allowUnverified;confirmed='';}}
-                title="Включай только после самостоятельной проверки, что предмет обмениваемый в игре.">
-                Обмениваемость: {allowUnverified?'ПОДТВЕРЖДЕНА':'НЕ ПРОВЕРЕНА'}
-              </button>
-            {/if}
-          </div>
-        {/if}
         <div class="ux-filter-strip" aria-label="Категории предметов">
           {#each categories as c (c[0])}
             <button
@@ -876,7 +869,7 @@
           <div><span>ВСЕГО ПРЕДМЕТОВ</span><strong>{state.inventory_count||inventory.length}</strong></div>
           <div><span>В ТЕКУЩЕЙ ВЫБОРКЕ</span><strong>{inventoryCandidates.length}</strong></div>
           <div><span>С ДАННЫМИ ЦЕНЫ</span><strong>{inventoryCandidates.filter(hasPrice).length}</strong></div>
-          <div class="ux-stat-note"><span>ДОСТУП К ПУБЛИКАЦИИ</span><strong class:ux-positive={state.connected&&(state.verified||state.cached_inventory)}>{!state.connected?'Нужен вход WFM':state.verified?'Готов':state.cached_inventory?'Ручное подтверждение':'Нужна проверка'}</strong></div>
+          <div class="ux-stat-note"><span>ДОСТУП К ПУБЛИКАЦИИ</span><strong class:ux-positive={state.connected&&inventory.length>0}>{!state.connected?'Нужен вход WFM':!inventory.length?'Нет инвентаря':'Готов'}</strong></div>
         </div>
         {#if prepared.length}
           <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||(state.cached_inventory&&!confirmPreparedStock)}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
@@ -941,7 +934,7 @@
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
                     <div class="ux-inventory-editable-value">
-                      <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{confirmCachedStock=false;confirmed='';}} disabled={!!busy}/>
+                      <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{confirmed='';}} disabled={!!busy}/>
                       <span class="ux-inventory-quantity-unit">шт.</span>
                     </div>
                     <small class="ux-inventory-stock-hint">По снимку: {selected.quantity} шт.</small>
@@ -952,8 +945,6 @@
                   {#if selected.price_reference_only} · справочная{/if}
                 </div>
                 <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/>
-                {#if selected.tradable===false}<p class="ux-warning ux-inventory-sale-warning">По данным WFM предмет необмениваемый — публикация запрещена.</p>{/if}
-                {#if state.cached_inventory && !confirmCachedStock}<p class="ux-warning ux-inventory-sale-warning">Для сохранённого инвентаря включи отдельное разрешение над списком, предварительно проверив наличие в игре.</p>{:else if !state.cached_inventory && !state.verified}<p class="ux-warning ux-inventory-sale-warning">Требуется полная синхронизация инвентаря.</p>{/if}
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
                 <div class="ux-inventory-sale-actions">
                   <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
@@ -1150,4 +1141,14 @@
     <footer>Интеграция с WFM: действия с ордерами проверяются сервером · Объём закрытых ордеров ≠ подтверждённые сделки · История сохраняется локально</footer>
   </main>
 </div>
+{#if stockToast}
+  <div class="tenno-stock-toast" role="status" aria-live="polite">
+    <span class="tenno-stock-toast-symbol" aria-hidden="true">◇</span>
+    <div class="tenno-stock-toast-copy">
+      <strong>ПРОВЕРЬ ПРЕДМЕТ В ИГРЕ</strong>
+      <span>Снимок или обмениваемость могут быть устаревшими. Проверь наличие и доступность предмета перед публикацией.</span>
+    </div>
+    <button class="tenno-stock-toast-close" type="button" onclick={dismissStockToast} aria-label="Закрыть предупреждение">×</button>
+  </div>
+{/if}
 {#if error || busy || info}<div class:error={!!error} class="status-footer"><span>{error||busy||info}</span>{#if error}<button onclick={()=>error=''}>×</button>{/if}</div>{/if}
