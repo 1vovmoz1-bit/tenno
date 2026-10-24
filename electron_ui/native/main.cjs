@@ -136,7 +136,7 @@ function alertTrade(payload,isTest=false){
   const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+' · '+payload.price+' пл.':'Новое торговое обращение'}`;
   const message={...payload,title,body,test:isTest};
   emit('trade',message);overlayMessage(message);
-  try{if(Notification.isSupported())new Notification({title,body,silent:true}).show();}catch{}
+  try{if(Notification.isSupported())new Notification({title,body,silent:false}).show();}catch{}
   if(!isTest){engine.request('inquiry',{sender:payload.sender,item:payload.item,price:payload.price}).catch(err=>emit('notice',err.message));}
 }
 function openWindow(){
