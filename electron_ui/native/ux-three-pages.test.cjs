@@ -14,7 +14,10 @@ test('card-only inventory and live WFM publication safety preserved',()=>{
  assert.match(inventory,/WF WIKI/);
  assert.doesNotMatch(inventory,/Режимы инвентаря/);
  assert.match(inventory,/onclick=\{publish\}/);
- assert.match(inventory,/!state\.connected\|\|!\(state\.verified\|\|\(state\.cached_inventory&&confirmCachedStock\)\)\|\|!selected\.market_id/);
+ assert.match(inventory,/disabled=\{!inventoryPublishReady\}/);
+ assert.match(ui,/let inventoryPublishReady=\$derived\(/);
+ assert.match(ui,/state\.verified \|\| \(state\.cached_inventory && confirmCachedStock\)/);
+ assert.match(ui,/if\(confirmed!=='publish'\)/);
  assert.match(ui,/stock_confirmed:confirmCachedStock/);
  assert.match(inventory,/onclick=\{helperSync\}/);
 });
