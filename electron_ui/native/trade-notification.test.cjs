@@ -31,7 +31,7 @@ test('trusted playback simulates the user gesture exactly once',async()=>{
 
 test('audio failures propagate and filenames cannot inject JavaScript',async()=>{
   const audio={src:'',currentTime:1,play:()=>Promise.reject(new Error('NotAllowedError'))};
-  const dangerous='file:///a.wav\';globalThis.injected=true;//';
+  const dangerous="file:///a.wav';globalThis.injected=true;//";
   await assert.rejects(
     vm.runInNewContext(tradeSoundScript(dangerous),
       {document:{getElementById:()=>audio}}),
