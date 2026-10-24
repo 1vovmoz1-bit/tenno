@@ -70,20 +70,27 @@
 }
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type {
   min-height:23px;margin:5px 4px 0;padding:5px 13px 4px;
-  border:1px solid color-mix(in srgb,var(--mod-glint) 57%,#1c292c);border-radius:5px;
-  background:linear-gradient(180deg,#37352b,#202928 27%,#111c20 62%,#172021);
-  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 47%,transparent),0 2px 3px #0008;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 36%,#1b2629);border-radius:5px;
+  background:linear-gradient(180deg,#1d292c 0%,#131d21 42%,#0b1419 100%);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 22%,transparent),
+             inset 0 -1px 0 #070e12,0 2px 3px #0008;
   color:var(--mod-glint);font-size:9px;letter-spacing:1.8px;
 }
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type::before,
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type::after {font-size:9px}
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion {
-  width:calc(100% - 26px);max-width:none;min-height:14px;
-  margin:5px auto 1px;padding:3px 0 0;gap:4px;
-  border-top:1px solid color-mix(in srgb,var(--mod-glint) 35%,transparent);
+  /* Recess the live fusion pips, leaving air above the structural bottom rim.
+     Never bake a 5-pip track into an asset: fusionLimit still owns its length. */
+  box-sizing:border-box;width:calc(100% - 30px);max-width:none;min-height:17px;
+  margin:5px auto 4px;padding:3px 6px;gap:4px;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 26%,#0b1418);
+  border-radius:5px;
+  background:linear-gradient(180deg,#050c10 0%,#0d171c 54%,#142127 100%);
+  box-shadow:inset 0 2px 3px #000c,inset 0 0 0 1px #010709,
+             0 1px 0 color-mix(in srgb,var(--mod-glint) 16%,transparent);
 }
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion span {
-  height:9px;background:linear-gradient(180deg,#4a595f,#1d2e38 48%,#12212a);
+  height:9px;background:linear-gradient(180deg,#344146,#142128 52%,#0a151b);
   opacity:1;clip-path:polygon(12% 0,88% 0,100% 50%,88% 100%,12% 100%,0 50%);
 }
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion span.filled {
