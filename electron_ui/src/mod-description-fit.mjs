@@ -1,9 +1,10 @@
 /**
  * Fit translated Warframe mod effects against the *rendered* description area.
  * Cyrillic word lengths, explicit line breaks and UI scaling all matter; a
- * character-count heuristic is not reliable. Scroll remains for rare huge mods.
+ * character-count heuristic is not reliable. Shrink text before scrolling;
+ * only genuinely unfit descriptions retain the scroll fallback.
  */
-export const FONT_STEPS = Object.freeze([16, 15.5, 15, 14.5, 14, 13.5, 13, 12.5, 12, 11.5]);
+export const FONT_STEPS = Object.freeze([16, 15.5, 15, 14.5, 14, 13.5, 13, 12.5, 12, 11.5, 11, 10.5, 10, 9.5, 9, 8.5]);
 
 export function descriptionLines(item, status = '', russianReady = null) {
   const stats = Array.isArray(item?.stats) ? item.stats : [];
@@ -36,11 +37,13 @@ export function fitModDescription(node, version) {
     if (disposed || !node.isConnected || node.clientWidth <= 0 || node.clientHeight <= 0) return;
     const chosen = selectDescriptionSize(size => {
       node.style.fontSize = `${size}px`;
-      node.style.lineHeight = '1.22';
+      // Compact line spacing applies only after the standard sizes fail.
+      node.style.lineHeight = size <= 11 ? '1.13' : '1.22';
       // scrollHeight includes all wrapped text even when overflow-y:auto.
       return node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1;
     });
     node.style.fontSize = `${chosen}px`;
+    node.style.lineHeight = chosen <= 11 ? '1.13' : '1.22';
     node.dataset.fitPreset = chosen >= 14.5 ? 'short' : chosen >= 13 ? 'medium' : 'long';
     node.dataset.fitScrollable = String(node.scrollHeight > node.clientHeight + 1);
     node.scrollTop = 0;
