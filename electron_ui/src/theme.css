@@ -1270,3 +1270,15 @@ body{background:#08121b}
 .shell.inventory-story .ux-inventory-context-compact .ux-inventory-sale-actions .ux-full {
   min-height:34px;padding:7px 9px;
 }
+
+
+/* Cached-inventory notice: never blocks clicks, dismisses after 8 seconds. */
+.tenno-stock-toast{position:fixed;top:68px;right:18px;z-index:1300;width:min(350px,calc(100vw - 36px));display:flex;align-items:flex-start;gap:11px;padding:12px;border:1px solid #977341;border-left:3px solid #deb471;border-radius:7px;background:linear-gradient(140deg,#192c34,#0c1b26);color:#dce7e7;box-shadow:0 10px 27px #000a;animation:tenno-stock-enter .22s ease-out;pointer-events:none}
+.tenno-stock-toast-symbol{flex:0 0 28px;height:28px;display:grid;place-items:center;color:#f1c887;border:1px solid #8b6b3f;border-radius:5px;background:#332b22}
+.tenno-stock-toast-copy{display:grid;gap:5px;flex:1;min-width:0}
+.tenno-stock-toast-copy strong{font-size:11px;letter-spacing:.8px;color:#efc17e}
+.tenno-stock-toast-copy span{font-size:12px;line-height:1.45;color:#c6d4da}
+.tenno-stock-toast .tenno-stock-toast-close{pointer-events:auto;border:0;padding:0 4px;background:transparent;color:#9cb1b8;font-size:20px;cursor:pointer}
+.tenno-stock-toast .tenno-stock-toast-close:hover{background:transparent;color:#eac181}
+@keyframes tenno-stock-enter{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.tenno-stock-toast{animation:none}}
