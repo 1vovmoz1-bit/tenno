@@ -35,3 +35,24 @@ jobs:
           path: electron_ui/inventory-mod-fit-*.png
           if-no-files-found: ignore
           retention-days: 3
+      - name: Package minimal source patch
+        shell: pwsh
+        run: |
+          @'
+          from zipfile import ZipFile, ZIP_DEFLATED
+          files = [
+            'electron_ui/src/theme.css',
+            'electron_ui/src/mod-description-fit.mjs',
+            'electron_ui/native/mod-description-fit.test.cjs',
+            'electron_ui/native/inventory-cards-prices.test.cjs',
+          ]
+          with ZipFile('Tenno_Trade_inventory_images_text_fit_patch.zip', 'w', ZIP_DEFLATED) as z:
+              for item in files: z.write(item, arcname=item)
+          '@ | python -
+      - name: Upload ZIP patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenno-inventory-images-text-fit-patch
+          path: Tenno_Trade_inventory_images_text_fit_patch.zip
+          if-no-files-found: error
+          retention-days: 7
