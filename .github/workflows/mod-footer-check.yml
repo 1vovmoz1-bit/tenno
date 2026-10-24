@@ -1,0 +1,25 @@
+name: Mod frame footer Windows check
+on:
+  push:
+    branches:
+      - fix/mod-footer-recess-20261024
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install Electron UI dependencies
+        run: npm ci --prefix electron_ui --no-audit --no-fund
+      - name: Electron native regression tests
+        run: npm test --prefix electron_ui
+      - name: Svelte bundle build
+        run: npm run build --prefix electron_ui
