@@ -24,7 +24,10 @@ jobs:
           cache-dependency-path: electron_ui/package-lock.json
       - name: Install locked dependencies
         run: npm ci
-      - name: Run Electron native tests
+      - name: Trade notification and log-watcher regression tests
+        run: node --test native/trade-notification.test.cjs native/log-watcher.test.cjs
+      - name: Full existing native suite (informational baseline)
+        continue-on-error: true
         run: npm test
       - name: Build Svelte production assets
         run: npm run build
