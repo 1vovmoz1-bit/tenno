@@ -1,0 +1,95 @@
+/* Reference-style forged mod card: one SVG silhouette with live content above it.
+   Scoped to common / uncommon / rare only; other mod families are unchanged. */
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {
+  border:3px solid transparent;
+  border-radius:45% 45% 23px 23px / 17% 17% 23px 23px;
+  padding-top:24px;
+  background:
+    radial-gradient(ellipse 74% 42% at 50% 5%,color-mix(in srgb,var(--mod-glint) 12%,transparent),transparent 80%),
+    linear-gradient(90deg,#10191b 0%,#172125 10%,#10191c 50%,#172125 90%,#10191b 100%);
+  box-shadow:0 15px 29px #000a,0 2px 5px #0009;
+  overflow:hidden;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="max"] {
+  box-shadow:0 15px 29px #000a,0 2px 5px #0009;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::before {
+  inset:0;border:0;border-radius:inherit;box-shadow:none;
+  background:var(--mod-metal-frame) center / 100% 100% no-repeat;
+  opacity:1;z-index:0;pointer-events:none;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::after {content:none}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) > * {position:relative;z-index:1}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank {
+  display:grid;grid-template-columns:29px minmax(0,1fr) 29px;gap:6px;
+  width:calc(100% - 12px);height:34px;min-height:34px;
+  margin:0 auto 9px;padding:4px 6px;
+  border:1px solid color-mix(in srgb,var(--mod-edge) 71%,#283338);
+  border-radius:9px 9px 4px 4px;
+  background:linear-gradient(180deg,#32312a,#1e2626 19%,#0d161a);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 50%,transparent),inset 0 -1px 0 #070e10,0 2px 4px #0007;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank::before,
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank::after {content:none}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-polarity,
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-drain {
+  width:27px;min-width:0;height:25px;box-sizing:border-box;padding:0;
+  display:grid;place-items:center;justify-self:center;
+  border:1px solid color-mix(in srgb,var(--mod-glint) 55%,#344045);
+  border-radius:6px;
+  background:linear-gradient(165deg,#283434,#10191c 63%,#080f14);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 29%,transparent),0 1px 2px #0009;
+  color:var(--mod-glint);
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-polarity {font:700 16px/1 Georgia,serif}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-drain {font-size:12px}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-rank-value {
+  font-size:11px;letter-spacing:1.15px;white-space:nowrap;
+  color:color-mix(in srgb,var(--mod-glint) 92%,#fff3da);
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image {
+  margin:0 3px;
+  border:1px solid color-mix(in srgb,var(--mod-glint) 77%,#354043);
+  border-radius:11px;background:#091319;
+  box-shadow:0 0 0 2px #0a1013,0 0 0 3px color-mix(in srgb,var(--mod-edge) 85%,#384246),inset 0 1px 0 #fff3cc36;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image::before {opacity:.25}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image::after {
+  background:linear-gradient(180deg,rgba(9,15,17,.05),transparent 60%,rgba(6,13,16,.27));
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-name {
+  padding:11px 2px 6px;margin:0 2px;line-height:1.16;background:transparent;
+  color:color-mix(in srgb,var(--mod-glint) 74%,#fff6e7);text-shadow:0 1px 2px #000e;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-name::after {
+  left:10px;right:10px;opacity:.55;
+  background:linear-gradient(90deg,transparent,var(--mod-edge) 17%,var(--mod-glint) 50%,var(--mod-edge) 83%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-stats {
+  margin-top:7px;padding:4px 5px 0;border:0;line-height:1.34;color:#f3e9d9;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type {
+  min-height:23px;margin:5px 4px 0;padding:5px 13px 4px;
+  border:1px solid color-mix(in srgb,var(--mod-glint) 57%,#1c292c);border-radius:5px;
+  background:linear-gradient(180deg,#37352b,#202928 27%,#111c20 62%,#172021);
+  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 47%,transparent),0 2px 3px #0008;
+  color:var(--mod-glint);font-size:9px;letter-spacing:1.8px;
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type::before,
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type::after {font-size:9px}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion {
+  width:calc(100% - 26px);max-width:none;min-height:14px;
+  margin:5px auto 1px;padding:3px 0 0;gap:4px;
+  border-top:1px solid color-mix(in srgb,var(--mod-glint) 35%,transparent);
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion span {
+  height:9px;background:linear-gradient(180deg,#4a595f,#1d2e38 48%,#12212a);
+  opacity:1;clip-path:polygon(12% 0,88% 0,100% 50%,88% 100%,12% 100%,0 50%);
+}
+.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion span.filled {
+  background:linear-gradient(180deg,#fff2cd,var(--mod-glint) 46%,var(--mod-edge));filter:none;
+}
+@media(max-height:620px) {
+ .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {padding-top:17px}
+ .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank {margin-bottom:6px}
+}
