@@ -473,13 +473,12 @@ def apply_item_detail(item: Item, detail: dict) -> bool:
     # A fresh full-item response is authoritative about optional capabilities.
     # Clear stale values from the compact listing when this field is absent.
     item.max_charges = max_charges if type(max_charges) is int else None
-    charges_complex = bool(max_charges) and not (
-        is_requiem_mod(item) and item.charges == 3 and max_charges == 3)
+    # Requiem remaining uses are modeled separately from unsupported
+    # subtypes and Ayatan star variants.
+    charges_complex = bool(max_charges) and not is_requiem_mod(item)
     item.variant_unhandled = (item.set_root
         or bool(detail.get("subtypes")) or charges_complex
         or bool(detail.get("maxAmberStars")) or bool(detail.get("maxCyanStars")))
-    if is_requiem_mod(item) and item.charges != 3:
-        item.variant_unhandled = True
     # Full-item details take precedence over abbreviated catalog fields. In
     # particular, a stale maxRank must not add a forbidden rank to a POST.
     item.max_rank = (detail["maxRank"] if isinstance(detail.get("maxRank"), int)
@@ -617,9 +616,7 @@ def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
         it.max_charges = max_charges if isinstance(max_charges, int) else None
         it.variant_unhandled = (bool(m.get("subtypes")) or bool(m.get("maxAmberStars"))
                                 or bool(m.get("maxCyanStars")) or it.set_root
-                                or (bool(max_charges) and not (is_requiem_mod(it) and it.charges == 3 and max_charges == 3)))
-        if is_requiem_mod(it) and it.charges != 3:
-            it.variant_unhandled = True
+                                or (bool(max_charges) and not is_requiem_mod(it)))
         it.max_rank = max_rank if isinstance(max_rank, int) else None
         cached = detail_cache.get(it.slug)
         if isinstance(cached, dict) and isinstance(cached.get("detail"), dict):
