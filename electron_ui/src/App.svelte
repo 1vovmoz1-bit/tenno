@@ -1,6 +1,7 @@
 <script>
   import {onMount} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
+  import {publishBlockReason} from './inventory-publish-readiness.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
@@ -26,7 +27,7 @@
   let modLogText=$state('Открой мод двойным щелчком, затем нажми «Обновить лог».');
   let modLogBusy=$state(false);
   let selected=$state(null),selectedOrder=$state(null),keyword=$state(''),category=$state('mods'),orderFilter=$state('all');
-  let busy=$state(''),info=$state(''),error=$state(''),feed=$state([]);
+  let busy=$state(''),busyCommand=$state(''),publishing=$state(false),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state('');
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
   let inventoryMarketGeneration=0,inventoryMarketTimer=null;
@@ -43,18 +44,17 @@
     stockToast=true;
     stockToastTimer=setTimeout(()=>{stockToast=false;stockToastTimer=null;},8000);
   }
+  let inventoryPublishReason=$derived(publishBlockReason(
+    selected,state,platinum,quantity,{busy,busyCommand,publishing}));
   let inventoryPublishReady=$derived(
     !!selected && state.connected &&
-    !!selected.slug && !!selected.market_id &&
-    Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
-    Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
-    Number(quantity)<=Number(selected.quantity) && !busy
+    !!selected.slug && !!selected.market_id && !inventoryPublishReason
   );
   let report=$state(null), market=$state([]),scope=$state(''),period=$state('30d');
   let basisName=$state(''),basisValue=$state(''),world=$state({cycles:[],fissures:[]});
   let worldError=$state(''),worldRefreshing=$state(false);
   let diagnosticsBusy=$state(false);
-  let prepared=$state([]),skipped=$state([]);
+  let prepared=$state([]),skipped=$state([]),preparedKind=$state('');
   let relicMatches=$state([]),relicAuto=$state(false),relicAutoStage=$state('off'),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
   let clockNow=$state(Math.floor(Date.now()/1000));
   let unsubs=[];
@@ -262,14 +262,14 @@
   }
   async function request(command,args={},label='Загрузка'){
     if(!isDesktop()){notice('Запусти Electron, веб-превью не подключено к Python',true);return null;}
-    if(busy){notice('Подожди окончания текущей операции');return null;}
-    busy=label;error='';
+    if(busy||publishing){notice('Подожди окончания текущей операции');return null;}
+    busy=label;busyCommand=command;error='';
     try{
       const result=await window.tenno.call(command,args);
       if(!result?.ok)throw new Error(result?.error||'Нет ответа Python');
       return result.data;
     }catch(e){notice(e.message,true);return null;}
-    finally{busy='';}
+    finally{busy='';busyCommand='';}
   }
   function applyInventory(payload){if(payload){inventory=payload.items||[];state={...state,...payload.state};selected=inventory.find(x=>x.key===selected?.key)||null;confirmPreparedStock=false;notice(`Инвентарь: ${inventory.length} предметов`);}}
   async function loadInventory(){applyInventory(await request('inventory',{},'Читаю инвентарь'));}
@@ -376,11 +376,11 @@
   async function login(){if(busy)return;try{const x=await window.tenno.login();if(x?.opened)notice('Открой WFM и войди в аккаунт в отдельном окне');else if(x?.connected)notice('WFM подключён через сохранённую сессию');}catch(e){notice(e.message,true);}}
   async function logout(){
     if(busy||!isDesktop())return;
-    busy='Завершаю сессию WFM';
+    busy='Завершаю сессию WFM';busyCommand='logout';
     try{
       const x=await window.tenno.logout();
       state=x;orders=[];selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
-    }catch(e){notice(e.message,true);}finally{busy='';}
+    }catch(e){notice(e.message,true);}finally{busy='';busyCommand='';}
   }
   async function fetchOrders(){const x=await request('orders',{},'Загружаю объявления WFM');if(x){orders=x.orders||[];overviewOrdersLoaded=true;state={...state,...x.state};selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();notice(`${orders.length} ордеров получено`);}}
   function pickOrder(o){
@@ -406,7 +406,7 @@
   function closeOverviewOrder(){overviewOrderOpen=false;confirmed='';}
   function clickOverviewOrder(order){if(overviewOrderOpen)showOverviewOrder(order);}
 
-  async function plan(kind){const x=await request('plan',{kind},'Подбираю объявления');if(x){prepared=x.drafts||[];skipped=x.skipped||[];confirmed='';confirmPreparedStock=false;notice(`Подготовлено: ${prepared.length}; пропущено: ${skipped.length}`);}}
+  async function plan(kind){const x=await request('plan',{kind},'Подбираю объявления');if(x){prepared=x.drafts||[];skipped=x.skipped||[];preparedKind=kind;confirmed='';confirmPreparedStock=false;notice(`Подготовлено: ${prepared.length}; пропущено: ${skipped.length}`);}}
   async function publishPlan(){
     if(confirmed!=='batch'){confirmed='batch';notice(`Подтверди реальную отправку ${prepared.length} ордеров повторным нажатием`);return;}
     confirmed='';
@@ -415,15 +415,27 @@
   }
   async function publish(){
     if(!selected)return;
-    if(!inventoryPublishReady){confirmed='';notice('Проверь WFM-вход, товар, цену и количество.',true);return;}
+    if(!inventoryPublishReady){confirmed='';notice(inventoryPublishReason||'Публикация сейчас недоступна',true);return;}
     if(confirmed!=='publish'){
       confirmed='publish';
       if(state.cached_inventory || selected.tradable!==true)remindStock();
       return;
     }
     confirmed='';
-    const x=await request('publish',{key:selected.key,platinum:Number(platinum),quantity:Number(quantity)},'Публикация WFM');
-    if(x){notice((x.results||[]).map(r=>`${r.name}: ${r.status} · ${r.note}`).join(' | '));await fetchOrders();}
+    // Independent of read-only WFM queries; guard against duplicate POSTs.
+    const key=selected.key,price=Number(platinum),amount=Number(quantity);
+    publishing=true;
+    let result=null;
+    try{
+      const reply=await window.tenno.call('publish',{key,platinum:price,quantity:amount});
+      if(!reply?.ok)throw new Error(reply?.error||'WFM не подтвердил публикацию');
+      result=reply.data;
+    }catch(err){notice(String(err?.message||err).slice(0,240),true);}
+    finally{publishing=false;}
+    if(result){
+      notice((result.results||[]).map(r=>`${r.name}: ${r.status} · ${r.note}`).join(' | '));
+      await fetchOrders();
+    }
   }
   async function orderAction(action){
     if(!selectedOrder)return;
@@ -872,6 +884,9 @@
         {#if prepared.length}
           <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||(state.cached_inventory&&!confirmPreparedStock)}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
             {#if state.cached_inventory}<label class="ux-verify-line"><input type="checkbox" bind:checked={confirmPreparedStock}/> Подтверждаю, что все товары из подборки есть в указанном количестве.</label>{/if}
+            {#if preparedKind==='requiem' && prepared.some(d=>d.charges==null)}
+              <p class="ux-warning">Заряды некоторых Реквием-модов не определены. WFM может отклонить такие ордера. Это предупреждение для всей подборки, без отдельных подтверждений.</p>
+            {/if}
             <div class="ux-plan-items">{#each prepared as d}<div><span>{d.item}</span><span>{d.quantity} шт.</span><strong><span class="plat-inline">{#if platinumText(d.platinum_total)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(d.platinum_total)}</span>{:else}<span>—</span>{/if}</span></strong></div>{/each}</div>
           </section>
         {/if}
@@ -917,6 +932,9 @@
                     <p class="ux-inventory-product-description" title={itemDescription(selected)}>{itemDescription(selected)}</p>
                   {/if}
                   <small class="ux-inventory-product-stock">В наличии: <b>{selected.quantity}</b> шт.</small>
+                  {#if selected.category==='requiem' && selected.charges==null}
+                    <small class="ux-warning">Заряды Реквием-мода не определены. WFM может потребовать их при создании ордера; 3/3 автоматически не подставляются.</small>
+                  {/if}
                 </div>
               </div>
               <div class="ux-detail-body ux-inventory-sale-detail">
@@ -946,7 +964,8 @@
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
                 <div class="ux-inventory-sale-actions">
                   <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
-                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady}>{confirmed==='publish'?'Подтвердить публикацию':'Выставить на продажу'}</button>
+                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady} title={inventoryPublishReason||'Готово к публикации'}>{confirmed==='publish'?'Подтвердить публикацию':'Выставить на продажу'}</button>
+                  {#if inventoryPublishReason}<small class="ux-warning">{inventoryPublishReason}</small>{/if}
                 </div>
               </div>
             {:else}
