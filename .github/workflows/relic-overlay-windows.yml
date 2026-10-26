@@ -1,0 +1,48 @@
+name: Relic overlay FHD QHD Windows
+on:
+  pull_request:
+    paths:
+      - 'relic_scanner.py'
+      - 'relic_auto.py'
+      - 'electron_bridge.py'
+      - 'test_relic_slot_lifecycle.py'
+      - 'test_relic_dynamic_ocr.py'
+      - 'test_relic_preselection.py'
+      - 'electron_ui/native/relic-overlay.html'
+      - 'electron_ui/native/relic-overlay.test.cjs'
+      - 'electron_ui/native/main.cjs'
+      - '.github/workflows/relic-overlay-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  relic-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python OCR test dependencies
+        run: python -m pip install Pillow pytesseract
+      - name: Test FHD QHD OCR and reward-screen exit
+        run: python -m unittest -v test_relic_slot_lifecycle test_relic_dynamic_ocr test_relic_preselection
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install desktop dependencies
+        working-directory: electron_ui
+        run: npm ci
+      - name: Test reward overlay and Electron event handler
+        working-directory: electron_ui
+        run: node --test native/relic-overlay.test.cjs
+      - name: Build desktop UI
+        working-directory: electron_ui
+        run: npm run build
+      - name: Validate IPC overlay source
+        shell: pwsh
+        run: |
+          $src = Get-Content electron_ui/native/main.cjs -Raw
+          if ($src -notmatch "relic_closed") { throw "Missing close lifecycle handler" }
+          if ($src -notmatch "hideRelicOverlay") { throw "Missing overlay teardown" }
