@@ -523,7 +523,10 @@ def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot):
     """One bounded OCR crop per position. A failed slot cannot shift its neighbor."""
     band = reward_caption_band(image)
     if band is None:
-        return [RewardMatch(raw='', problem='Название награды не прочитано') for _ in range(4)]
+        # Safe fallback INSIDE the title row, never the lower squad-name row.
+        # This covers UI palettes with weak gold text without widening to HUD.
+        height = image.size[1]
+        band = (round(height * .335), round(height * .418))
     crops = [image.crop(bounds) for bounds in reward_slot_bounds(image.size, *band)]
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='relic-slot') as pool:
         futures = [pool.submit(slot_reader, crop) for crop in crops]
