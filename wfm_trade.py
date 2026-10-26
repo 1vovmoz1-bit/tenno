@@ -310,8 +310,7 @@ class WFMTradeClient:
 
     def publish(self, draft:Draft, item, *, existing: list[dict]) -> dict:
         if not self.connected: raise MarketAuthError('Нет соединения с WFM')
-        ok,why=eligible(item,manual_check=draft.is_manual_tradability,
-                        allow_unverified_charges=draft.allow_unverified_charges)
+        ok,why=eligible(item,manual_check=draft.is_manual_tradability)
         if not ok: raise MarketAPIError(f'{item.name}: {why}')
         if item.key != draft.item_key or item.market_id != draft.market_id:
             raise MarketAPIError('Внутренние данные предмета изменились')
@@ -342,27 +341,26 @@ def order_body(draft: Draft, item) -> dict:
     data={'itemId': draft.market_id, 'type':'sell', 'platinum':int(draft.platinum),
           'quantity':int(draft.quantity), 'visible':True}
     if item.bulk: data['perTrade']=1
-    # WFM requires charges/rank only when the *item* supports those fields.
-    # Unknown charges must be supplied by the user, never fabricated as 3/3.
+    # WFM v2 validates variant fields AGAINST PER-ITEM CAPABILITIES, not against
+    # the physical item's game mechanics. Requiem 3/3 is verified from the
+    # *inventory* (RawUpgrades); maxCharges/maxRank in the public WFM item detail
+    # describe WHICH order fields are accepted, not whether the game mod has 3
+    # uses left. Both attributes are optional in the documented Item model.
     if is_requiem_mod(item):
-        if not draft.allow_unverified_charges and (
-            draft.charges != 3 or item.charges != 3 or item.source != 'RawUpgrades'):
-            raise ValueError('Автопубликация: только подтверждённые моды 3/3')
-        if item.charges is not None and draft.charges != item.charges:
-            raise ValueError('Заряды ордера не соответствуют инвентарю')
+        if draft.charges != 3 or item.charges != 3 or item.source != 'RawUpgrades':
+            raise ValueError('Для публикации нужны подтверждённые новые Реквием-моды 3/3')
         if item.max_charges is not None:
-            if type(item.max_charges) is not int or not 1 <= item.max_charges <= 3:
-                raise ValueError('Неизвестная схема зарядов WFM')
-            if type(draft.charges) is not int or not 0 <= draft.charges <= item.max_charges:
-                raise ValueError('Укажи действительное количество зарядов мода')
-            data['charges'] = draft.charges
+            if type(item.max_charges) is not int or item.max_charges != 3:
+                raise ValueError('Неожиданные ограничения зарядов в WFM; ордер не отправлен')
+            data['charges'] = 3
         if item.max_rank is not None:
             if type(item.max_rank) is not int or not 0 <= item.max_rank <= 3:
                 raise ValueError('Неожиданные ограничения ранга Реквием-мода в WFM')
-            if type(item.rank) is not int or not 0 <= item.rank <= item.max_rank:
-                raise ValueError('Ранг Реквием-мода не определён')
-            data['rank'] = item.rank
-        # If WFM lists neither capability, these keys must be omitted.
+            # The untouched RawUpgrades stack has game rank 0 (3 uses left).
+            data['rank'] = 0
+        # If WFM defines neither capability, both variant keys are forbidden.
+        # We still know the *inventory* mod is 3/3; never claim the WFM order
+        # itself contains a charge/rank discriminator when the API lacks one.
     else:
         if isinstance(item.max_rank, int) and item.max_rank >= 0:
             if draft.rank is None:
