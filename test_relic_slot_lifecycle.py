@@ -54,6 +54,21 @@ class FourSlotOCRTests(unittest.TestCase):
                 self.assertTrue(all(m.raw == 'Чертёж Форма' for m in found))
                 self.assertEqual(len(widths), 4)
 
+    def test_low_contrast_uses_a_caption_only_fallback_in_fhd_qhd(self):
+        for size in ((1920, 1080), (2560, 1440)):
+            with self.subTest(size=size):
+                blank = Image.new('RGB', size, (16, 25, 33))
+                self.assertIsNone(reward_caption_band(blank))
+                heights = []
+                def reader(crop):
+                    heights.append(crop.height)
+                    return 'Чертёж Форма'
+                items = recognize_reward_slots(blank, [], slot_reader=reader)
+                self.assertEqual(len(items), 4)
+                self.assertEqual(len(heights), 4)
+                self.assertTrue(all(height < size[1] * .09 for height in heights))
+                self.assertTrue(all(item.raw == 'Чертёж Форма' for item in items))
+
     def test_no_player_nickname_even_if_ocr_returns_it(self):
         frame, *_ = self.screenshot(1920, 1080)
         found = recognize_reward_slots(frame, [], slot_reader=lambda _: 'Newicrem')
