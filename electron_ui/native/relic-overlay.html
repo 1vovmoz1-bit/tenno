@@ -70,6 +70,12 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 const cards=Array.from(document.querySelectorAll('.reward'));
 const status=document.getElementById('status');
 const value=number=>Number.isFinite(number)&&number>=0?String(number):'—';
+// Unverified OCR fragments must never expose squad player names as rewards.
+const safeCaption=item=>{
+  if(item?.slug && item?.name)return item.name;
+  const raw=typeof item?.raw==='string'?item.raw.trim():'';
+  return /черт[её]ж|blueprint|prime|прайм|форма|forma/i.test(raw)?raw:'';
+};
 const marketPrices=new Map();
 function updateRanking(){
   const prices=cards.map(card=>({card,price:marketPrices.get(card.dataset.slug)?.sell}))
@@ -97,12 +103,14 @@ function setArtwork(card,key){
   image.src='tenno-image://asset/item?key='+encodeURIComponent(key)+'&transient=1';
 }
 window.tradeOverlay.onRelic(payload=>{
-  const matches=Array.isArray(payload?.matches)?payload.matches.slice(0,4):[];
+  const source=Array.isArray(payload?.matches)?payload.matches.slice(0,4):[];
+  const indexed=source.length && source.every(item=>Number.isInteger(item?.slot)&&item.slot>=0&&item.slot<4);
+  const matches=indexed?Array.from({length:4},(_,i)=>source.find(item=>item.slot===i)):source;
   marketPrices.clear();
   const recognized=matches.filter(item=>typeof item?.slug==='string'&&item.slug).length;
   status.textContent=recognized?
     recognized+' / 4 НАЙДЕНО В WFM · ЦЕНЫ':
-    matches.some(item=>item?.raw)?
+    matches.some(item=>safeCaption(item))?
       'НАЗВАНИЯ ПРОЧИТАНЫ · НЕТ СОВПАДЕНИЙ WFM':
       'НАГРАДЫ НЕ РАСПОЗНАНЫ · ПРОВЕРЬ OCR';
   cards.forEach((card,i)=>{
@@ -112,7 +120,7 @@ window.tradeOverlay.onRelic(payload=>{
     card.classList.toggle('unresolved',!slug);
     // A readable OCR caption is useful even if WFM does not list the item
     // (e.g. Forma blueprint). Never invent a market price for that caption.
-    card.querySelector('.name').textContent=item?.name||item?.raw||item?.problem||'Не распознано';
+    card.querySelector('.name').textContent=safeCaption(item)||item?.problem||'Не распознано';
     card.querySelector('.ducats').textContent=value(item?.ducats);
     setPrices(card,item?.market);
     setArtwork(card,item?.imageKey);
