@@ -283,8 +283,14 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
             if k not in items:
                 it = Item(key=f"{category}:{game_ref}:{rank}", source=category,
                           game_ref=game_ref, quantity=0, rank=rank)
-                if is_requiem_mod(it) and category == "RawUpgrades":
-                    it.charges = 3
+                if is_requiem_mod(it):
+                    # Requiem "lvl" is the number of used charges: rank 0
+                    # has 3 remaining, ranks 1/2/3 have 2/1/0.
+                    # RawUpgrades are untouched rank-0 stacks.
+                    if category == "RawUpgrades":
+                        it.charges = 3
+                    elif type(rank) is int and 0 <= rank <= 3:
+                        it.charges = 3 - rank
                 items[k] = it
             if reserved:
                 items[k].equipped_quantity += count
