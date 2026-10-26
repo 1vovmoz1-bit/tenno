@@ -454,7 +454,9 @@ def reward_caption_band(image):
     w, h = image.size
     if w < 900 or h < 720:
         raise ValueError('Для автоматических наград требуется игровой экран не меньше 900x720')
-    top, bottom = round(h * .265), round(h * .47)
+    # The squad-name row starts below ~44% height on supported FHD/QHD.
+    # Never pass that row to Tesseract even if it is rendered in gold.
+    top, bottom = round(h * .265), round(h * .435)
     boxes = reward_slot_bounds((w, h), top, bottom)
     image = image.convert('RGB')
     rgb = image.load()
