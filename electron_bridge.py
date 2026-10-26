@@ -25,7 +25,7 @@ from item_metadata import apply_item_metadata, resolve_metadata
 from market_media import market_media
 from inventory_media import build_parent_art_index, inventory_art_candidates
 from categories import item_category, is_requiem_mod
-from planner import make_draft, suggest_price, proposals, clean_export, auto_confirm_synced_mod
+from planner import make_draft, suggest_price, proposals, clean_export, auto_confirm_synced_mod, eligible
 from market_analysis import fetch_history
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, canonical_item, compatible_order
@@ -373,6 +373,9 @@ class Engine:
             self._art_index = index
             self._art_index_source = self.metadata
         art = inventory_art_candidates(item, meta, catalog_row, self._art_index)
+        # Same per-item safety rules as make_draft(manual_check=True):
+        # never infer missing charges, variants, or WFM IDs from a quote.
+        publish_eligible, publish_block_reason = eligible(item, manual_check=True)
         i18n = catalog_row.get('i18n') if isinstance(catalog_row,dict) else None
         localized_en = i18n.get('en') if isinstance(i18n,dict) else None
         english = localized_en.get('name') if isinstance(localized_en,dict) else None
@@ -386,6 +389,8 @@ class Engine:
                 'rank': item.rank, 'charges': item.charges, 'slug': item.slug, 'market_id': item.market_id,
                 'sell': item.sell_unit, 'buy': item.buy_unit, 'price_checked': item.price_checked,
                 'tradable': item.tradable,
+                'publish_eligible': publish_eligible,
+                'publish_block_reason': '' if publish_eligible else publish_block_reason,
                 'auto_mod_tradeable': auto_confirm_synced_mod(
                     item, bool(self.snapshot and self.snapshot.verified_for_trading)),
                 'image': art[0] if art else None, 'images': art,
