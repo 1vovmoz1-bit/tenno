@@ -240,6 +240,8 @@ class RelicAutoMonitor:
         self._next_exit_poll = 0.0
         self._reward_timer_seen = False
         self._timer_misses = 0
+        self._caption_seen = False
+        self._caption_misses = 0
         self._status = None
 
     def _report_status(self, status: str):
@@ -268,6 +270,8 @@ class RelicAutoMonitor:
         self._next_exit_poll = self.now() + .9
         self._reward_timer_seen = False
         self._timer_misses = 0
+        self._caption_seen = False
+        self._caption_misses = 0
 
     def _close_reward(self, reason):
         if not self._reward_active:
@@ -297,6 +301,18 @@ class RelicAutoMonitor:
                 from PIL import ImageGrab
                 grab = lambda: ImageGrab.grab(all_screens=False)
             frame = grab()
+            if self._caption_seen:
+                from relic_scanner import reward_caption_band
+                if reward_caption_band(frame) is None:
+                    self._caption_misses += 1
+                    if self._caption_misses >= 2:
+                        self._close_reward('reward_captions_disappeared')
+                else:
+                    self._caption_misses = 0
+                # Fast screenshot-only check avoids OCR every frame while the
+                # four reward captions remain visible. Unknown scales still
+                # use the slower scene/countdown guards below.
+                return
             if self.scene_guard(frame):
                 self._close_reward('relic_selection_menu')
                 return
@@ -345,6 +361,15 @@ class RelicAutoMonitor:
                     # A countdown alone does not distinguish reward selection
                     # from the earlier relic-choosing phase.
                     return False
+            # Arm fast scene-exit checks only when the gold title band exists;
+            # weak OCR palettes keep the conservative scene/countdown guards.
+            caption_visible = False
+            if self.recognize is None:
+                try:
+                    from relic_scanner import reward_caption_band
+                    caption_visible = reward_caption_band(frame) is not None
+                except (ValueError, AttributeError):
+                    pass
             # The screenshot is local and short-lived, never persisted or sent.
             del frame
             signature = RewardSignature.from_matches(matches)
@@ -357,6 +382,7 @@ class RelicAutoMonitor:
             self._last_signature = signature
             self._last_success = now
             self._mark_reward()
+            self._caption_seen = caption_visible
             self.events.put(('relic_auto_detected', (catalog, matches, origin, round((self.now()-scan_start)*1000),
                                                      round((self.now()-triggered_at)*1000) if triggered_at is not None else None)))
             return True
