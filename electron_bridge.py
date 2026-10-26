@@ -943,6 +943,9 @@ class Engine:
                     # Do not keep the overlay hidden or invent reward names.
                     send({'event':'relic','value':{'matches':[], 'origin':'log',
                                                  'ocr_error':True}})
+                elif name == 'relic_auto_closed':
+                    # Forward lifecycle separately from prices and OCR data.
+                    send({'event':'relic_closed','value':{'reason':str(data)[:40]}})
                 elif name == 'relic_auto_status':
                     send({'event':'relic_auto_status','value':{'state':str(data)[:40]}})
                 elif name == 'relic_auto_error':
