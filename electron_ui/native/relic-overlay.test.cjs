@@ -109,3 +109,26 @@ test('unlisted reward captions stay visible without invented WFM prices',()=>{
   receive({matches:[{raw:'Чертёж Форма'}]});
   assert.match(status.textContent,/НАЗВАНИЯ ПРОЧИТАНЫ/);
 });
+
+test('FHD/QHD reward labels use fixed physical slots; player names are filtered',()=>{
+  const {cards,status,receive}=createHarness();
+  receive({matches:[
+    {slot:3,slug:'part_four',name:'Fourth Prime',market:{sell:30}},
+    {slot:0,slug:'part_one',name:'First Prime',market:{sell:15}},
+    {slot:1,raw:'Newicrem',problem:'Нет совпадений с каталогом'},
+    {slot:2,raw:'Чертёж Форма'},
+  ]});
+  assert.equal(cards[0].querySelector('.name').textContent,'First Prime');
+  assert.equal(cards[1].querySelector('.name').textContent,'Нет совпадений с каталогом');
+  assert.equal(cards[2].querySelector('.name').textContent,'Чертёж Форма');
+  assert.equal(cards[3].querySelector('.name').textContent,'Fourth Prime');
+  assert.match(status.textContent,/WFM/);
+});
+
+test('game reward overlay exposes close-on-scene-exit lifecycle',()=>{
+  const main=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
+  assert.match(main,/function hideRelicOverlay\(\)/);
+  assert.match(main,/event\.event==='relic_closed'/);
+  assert.match(main,/hideRelicOverlay\(\)/);
+  assert.match(main,/area\.height\*\.51/);
+});
