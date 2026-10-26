@@ -111,6 +111,20 @@ class OverlayExitTests(unittest.TestCase):
             monitor._watch_reward_exit()
         self.assertEqual(monitor.events.get_nowait()[0], 'relic_auto_closed')
 
+    def test_fast_reward_title_disappearance_closes_without_ocr(self):
+        clock, scene, timer = [100.], [False], [False]
+        monitor = self.monitor(clock, scene, timer)
+        monitor.capture = lambda: Image.new('RGB', (1920, 1080), (16, 25, 33))
+        monitor.scene_guard = lambda _: self.fail('Slow scene OCR must be skipped')
+        monitor.screen_guard = lambda _: self.fail('Slow timer OCR must be skipped')
+        monitor._mark_reward()
+        monitor._caption_seen = True
+        for _ in range(2):
+            clock[0] += 1.
+            monitor._watch_reward_exit()
+        self.assertEqual(monitor.events.get_nowait()[0], 'relic_auto_closed')
+        self.assertFalse(monitor._reward_active)
+
     def test_initial_failed_timer_ocr_does_not_close_early(self):
         clock, scene, timer = [100.], [False], [False]
         monitor = self.monitor(clock, scene, timer)
