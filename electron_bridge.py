@@ -878,8 +878,9 @@ class Engine:
 
     def _relic_match_rows(self, matches):
         rows=[]
-        for match in matches:
+        for slot, match in enumerate(matches):
             row=asdict(match)
+            row['slot']=slot
             row['market']=self.relic_prices.snapshot(match.slug)
             # Use the already loaded public WFM catalog; never fetch artwork
             # inside OCR or persist inventory images. The overlay loads up to
