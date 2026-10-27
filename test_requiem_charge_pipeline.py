@@ -77,6 +77,15 @@ class RequiemChargeTests(unittest.TestCase):
                                   'subtypes': ['blueprint'], 'maxCharges': 3})
         self.assertTrue(item.variant_unhandled)
 
+    def test_unknown_charges_are_skipped_without_blocking_known_twelve(self):
+        items = [mod('RawUpgrades', rank=0, charges=3, index=i) for i in range(12)]
+        items.append(mod('Upgrades', rank=None, charges=None, index=12))
+        drafted, skipped = requiem_candidates(items, 'snapshot')
+        self.assertEqual(len(drafted), 12)
+        self.assertEqual(len(skipped), 1)
+        self.assertIn('Заряды не удалось', skipped[0][1])
+        self.assertTrue(all(d.charges == 3 for d in drafted))
+
     def test_one_batch_of_twelve_known_charges_needs_no_per_item_prompt(self):
         items = [mod('RawUpgrades', rank=0, charges=3, index=i) for i in range(12)]
         drafted, skipped = requiem_candidates(items, 'snapshot')
