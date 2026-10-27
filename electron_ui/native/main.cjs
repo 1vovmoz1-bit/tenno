@@ -3,6 +3,7 @@ const {app,BrowserWindow,ipcMain,screen,dialog,session,shell,Menu,protocol,net,g
 const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
 const {tradeSoundPath,tradeSoundUrl,playTradeAudio}=require('./trade-notification.cjs');
+const {currencyIconUrls}=require('./relic-currency-assets.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -125,7 +126,8 @@ function hideRelicOverlay(){
 }
 function showRelicOverlay(payload){
   try{
-    const state={...payload,matches:Array.isArray(payload?.matches)?payload.matches.map(item=>({...item})):[]};
+    const state={...payload,matches:Array.isArray(payload?.matches)?payload.matches.map(item=>({...item})):[],
+      currencyIcons:currencyIconUrls(__dirname,app.isPackaged)};
     relicOverlayState=state;
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const area=display.bounds;
