@@ -21,7 +21,7 @@ test('exact market ID, stock and backend eligibility remain mandatory',()=>{
 });
 test('single batch charge warning and dedicated publish gate are wired to UI',()=>{
   const ui=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
-  assert.match(ui,/preparedKind==='requiem' && prepared\.some\(d=>d\.charges==null\)/);
+  assert.match(ui,/preparedKind==='requiem' && skipped\.some\(d=>String\(d\.reason\|\|''\)\.startsWith\('Заряды не удалось'\)/);
   assert.match(ui,/selected\.category==='requiem' && selected\.charges==null/);
   assert.match(ui,/publishing=true/);
   assert.match(ui,/inventoryPublishReason=\$derived\(publishBlockReason/);
