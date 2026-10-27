@@ -32,8 +32,7 @@ jobs:
         run: python -m py_compile core.py planner.py wfm_trade.py electron_bridge.py relic_auto.py relic_scanner.py
       - name: Integrated relic and Requiem regression (required)
         run: python -m unittest -v test_relic_requiem_integration test_requiem_charge_pipeline test_relic_slot_lifecycle test_relic_dynamic_ocr test_relic_preselection
-      - name: Existing Python suite (informational regression)
-        continue-on-error: true
+      - name: Full Python regression suite (required)
         timeout-minutes: 7
         run: python -m unittest discover -v -p 'test_*.py'
       - uses: actions/setup-node@v4
