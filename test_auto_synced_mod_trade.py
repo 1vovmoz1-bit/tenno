@@ -47,14 +47,16 @@ class SyncedModPermissionTests(unittest.TestCase):
         self.assertFalse(auto_confirm_synced_mod(mod_item(quantity=0), True))
         self.assertFalse(auto_confirm_synced_mod(mod_item(rank=2, max_rank=None), True))
 
-    def test_only_full_requiem_stacks_auto_qualify(self):
+    def test_ranked_requiem_instances_with_known_charges_qualify(self):
         ref='/Lotus/Upgrades/Mods/Immortal/ImmortalOneMod'
         self.assertTrue(auto_confirm_synced_mod(mod_item(
             game_ref=ref,charges=3,max_charges=3,max_rank=None), True))
-        self.assertFalse(auto_confirm_synced_mod(mod_item(
+        self.assertTrue(auto_confirm_synced_mod(mod_item(
             game_ref=ref,charges=1,max_rank=None), True))
-        self.assertFalse(auto_confirm_synced_mod(mod_item(
+        self.assertTrue(auto_confirm_synced_mod(mod_item(
             game_ref=ref,source='Upgrades',charges=3,max_rank=None), True))
+        self.assertFalse(auto_confirm_synced_mod(mod_item(
+            game_ref=ref,source='Upgrades',charges=None,max_rank=None), True))
 
 
 if __name__ == '__main__':

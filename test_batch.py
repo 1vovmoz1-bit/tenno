@@ -271,21 +271,24 @@ class RequiemAndOrderTests(unittest.TestCase):
         self.assertFalse(self.requiem.variant_unhandled)
         self.assertTrue(eligible(self.requiem)[0])
         d=make_draft(self.requiem,'snapshot')
-        self.assertIsNone(d.rank)
+        self.assertEqual(d.rank, 0)  # Inventory rank is retained; WFM fields remain capability-gated.
         self.assertEqual(validate_batch([d],{self.requiem.key:self.requiem},'snapshot'),[])
         self.requiem.max_charges=None
         # maxCharges is an optional metadata field: full 3/3 RawUpgrades is known.
         self.assertTrue(eligible(self.requiem)[0])
 
-    def test_used_requiem_is_blocked_despite_market_flag(self):
-        used=Item('partly','Upgrades',self.requiem.game_ref,1,rank=1)
+    def test_used_requiem_with_verified_rank_preserves_actual_charges(self):
+        used=Item('partly','Upgrades',self.requiem.game_ref,1,rank=1,charges=2)
         used.slug=self.requiem.slug
         used.market_id=self.requiem.market_id
         used.tradable=True
         apply_item_detail(used,{'slug':used.slug,'id':used.market_id,
                                 'tradable':True,'maxCharges':3})
-        self.assertTrue(used.variant_unhandled)
-        self.assertFalse(eligible(used)[0])
+        self.assertFalse(used.variant_unhandled)
+        self.assertTrue(eligible(used)[0])
+        from wfm_trade import order_body
+        draft=make_draft(used,'snapshot',platinum=8,manual_price=True)
+        self.assertEqual(order_body(draft,used)['charges'],2)
 
     def test_top_orders_uses_requiem_charges_not_rank(self):
         with patch('core.request_json',return_value={'data':{'sell':[{'platinum':18,'perTrade':1}], 'buy':[]}}) as request:

@@ -51,8 +51,9 @@ def auto_confirm_synced_mod(item, verified_snapshot: bool = False) -> bool:
     if item.variant_unhandled:
         return False
     if is_requiem_mod(item):
-        return (item.source == 'RawUpgrades' and item.charges == 3
-                and item.max_charges in (None, 3))
+        # Verified mod ranks determine remaining uses; unknown uses are
+        # displayed as warnings rather than silently assuming three.
+        return item.source in ('RawUpgrades', 'Upgrades') and item.charges is not None
     # The existing eligible() check also rejects unknown rank limits.
     if item.rank is not None and item.max_rank is None:
         return False
@@ -75,16 +76,15 @@ def eligible(item, manual_check: bool=False) -> tuple[bool,str]:
     if item.source == "FusionTreasures":
         return False, "Скульптуры: требуется отдельная проверка количества звёзд"
     if is_requiem_mod(item):
-        if item.charges != 3:
-            return False, "Расходованный мод Реквиема: заряды в файле не подтверждены"
-        # WFM's maxCharges is an OPTIONAL catalog attribute, not an
-        # authoritative statement that a known virgin mod has missing charges.
-        # AlecaFrame RawUpgrades stack represents a rank-0, full-charge mod;
-        # individual Upgrades and fitted mods still fail closed.
-        if item.source != "RawUpgrades":
-            return False, "Заряды отдельного экземпляра Реквием-мода не подтверждены"
-        if item.max_charges not in (None, 3):
-            return False, "Каталог сообщает неожиданный максимум зарядов Реквием-мода"
+        # Unreserved mod instances and new stacks may both be traded;
+        # missing charge data must not be silently treated as fully charged.
+        if item.source not in ('RawUpgrades', 'Upgrades'):
+            return False, "Неизвестный источник Реквием-мода"
+        if type(item.charges) is int and not 0 <= item.charges <= 3:
+            return False, "Некорректное количество зарядов Реквием-мода"
+        if (type(item.charges) is int and type(item.max_charges) is int
+                and not 0 <= item.charges <= item.max_charges):
+            return False, "Число зарядов не поддерживается текущей версией товара WFM"
     if item.variant_unhandled:
         return False, "Вариант/заряды/звёзды не определены; нельзя выставлять вслепую"
     if item.quantity < 1:
@@ -133,7 +133,7 @@ def make_draft(item, snapshot_token: str, *, platinum: Optional[int] = None,
         raise ValueError("Оптовые позиции: пока создайте отдельное объявление на 1 шт.")
     return Draft(
         item_key=item.key, name=item.name, slug=item.slug, quantity=quantity,
-        platinum=platinum, rank=None if is_requiem_mod(item) else item.rank, market_id=item.market_id,
+        platinum=platinum, rank=item.rank, market_id=item.market_id,
         inventory_qty=item.quantity, snapshot_token=snapshot_token,
         based_on_price=item.sell_unit, based_on_time=item.price_checked,
         is_manual_tradability=manual_check, reason=why,
@@ -170,7 +170,7 @@ def validate_batch(drafts: list[Draft], items_by_key: dict, current_token: str,
         by_listing[listing_key] = d.item_key
         if not (it.slug == d.slug and it.market_id == d.market_id):
             problems.append(f"{d.name}: изменились данные каталога")
-        if (None if is_requiem_mod(it) else it.rank) != d.rank:
+        if it.rank != d.rank:
             problems.append(f"{d.name}: изменился ранг предмета")
         if is_requiem_mod(it) and d.charges != it.charges:
             problems.append(f"{d.name}: изменилось количество зарядов")

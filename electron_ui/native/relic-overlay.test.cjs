@@ -15,7 +15,9 @@ function createHarness(){
     const image={hidden:true,src:'',removeAttribute(name){if(name==='src')this.src='';}};
     const fallback={hidden:false};
     const fields=new Map([
-      ...['.name','.sell','.buy','.ducats'].map(key=>[key,{textContent:''}]),
+      ...['.name','.sell','.ducats'].map(key=>[key,{textContent:''}]),
+      ['.currency-platinum',{hidden:true,src:'',removeAttribute(name){if(name==='src')this.src='';}}],
+      ['.currency-ducats',{hidden:true,src:'',removeAttribute(name){if(name==='src')this.src='';}}],
       ['.art-img',image],['.art-fallback',fallback],
     ]);
     const css=new Set(['unresolved']);
@@ -71,12 +73,12 @@ test('market updates and maximum SELL highlighting ignore missing prices',()=>{
   ]});
   assert.equal(cards[1].classList.contains('best'),true);
   assert.equal(cards[0].classList.contains('best'),false);
-  assert.equal(cards[1].querySelector('.buy').textContent,'—');
+  assert.equal(cards[1].querySelector('.ducats').textContent,'45');
   update({slug:'unrelated',market:{sell:999}});
   assert.equal(cards[1].querySelector('.sell').textContent,'25');
   update({slug:'a',market:{sell:33,buy:18}});
   assert.equal(cards[0].querySelector('.sell').textContent,'33');
-  assert.equal(cards[0].querySelector('.buy').textContent,'18');
+  assert.equal(cards[0].querySelector('.sell').textContent,'33');
   assert.equal(cards[0].classList.contains('best'),true);
   assert.equal(cards[1].classList.contains('best'),false);
   update({slug:'b',market:{sell:33,buy:20}});
@@ -103,9 +105,66 @@ test('unlisted reward captions stay visible without invented WFM prices',()=>{
   ]});
   assert.equal(cards[1].querySelector('.name').textContent,'Чертёж Форма');
   assert.equal(cards[1].querySelector('.sell').textContent,'—');
-  assert.equal(cards[1].querySelector('.buy').textContent,'—');
+  assert.equal(cards[1].querySelector('.ducats').textContent,'—');
   assert.equal(cards[1].classList.contains('unresolved'),true);
   assert.match(status.textContent,/WFM/);
   receive({matches:[{raw:'Чертёж Форма'}]});
   assert.match(status.textContent,/НАЗВАНИЯ ПРОЧИТАНЫ/);
+});
+
+test('FHD/QHD reward labels use fixed physical slots; player names are filtered',()=>{
+  const {cards,status,receive}=createHarness();
+  receive({matches:[
+    {slot:3,slug:'part_four',name:'Fourth Prime',market:{sell:30}},
+    {slot:0,slug:'part_one',name:'First Prime',market:{sell:15}},
+    {slot:1,raw:'Newicrem',problem:'Нет совпадений с каталогом'},
+    {slot:2,raw:'Чертёж Форма'},
+  ]});
+  assert.equal(cards[0].querySelector('.name').textContent,'First Prime');
+  assert.equal(cards[1].querySelector('.name').textContent,'Нет совпадений с каталогом');
+  assert.equal(cards[2].querySelector('.name').textContent,'Чертёж Форма');
+  assert.equal(cards[3].querySelector('.name').textContent,'Fourth Prime');
+  assert.match(status.textContent,/WFM/);
+});
+
+test('game reward overlay exposes close-on-scene-exit lifecycle',()=>{
+  const main=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
+  assert.match(main,/function hideRelicOverlay\(\)/);
+  assert.match(main,/event\.event==='relic_closed'/);
+  assert.match(main,/hideRelicOverlay\(\)/);
+  assert.match(main,/area\.height\*\.51/);
+});
+
+
+// The overlay's four fixed visual slots contain ONLY the two requested values.
+test('two larger icon values, no BUY/number labels and Noto serif styling',()=>{
+  const html=fs.readFileSync(path.join(__dirname,'relic-overlay.html'),'utf8');
+  const cells=html.match(/<article class="reward unresolved">[\s\S]*?<\/article>/g)||[];
+  assert.equal(cells.length,4);
+  for(const cell of cells){
+    assert.match(cell,/class="currency-icon currency-platinum"/);
+    assert.match(cell,/class="currency-icon currency-ducats"/);
+    assert.match(cell,/class="sell"/);
+    assert.match(cell,/class="ducats"/);
+    assert.doesNotMatch(cell,/\bBUY\b|\bSELL\b|ДУКАТЫ|\d\d \/ НАГРАДА|class="number"|class="rank"/);
+  }
+  assert.match(html,/font-family:'Noto Serif Display'/);
+  assert.match(html,/grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\)/);
+});
+
+test('only trusted local PNG currency paths are used',()=>{
+  const {cards,receive}=createHarness();
+  receive({currencyIcons:{
+    platinum:'file:///C:/Tenno%20Trade/resources/app.asar/dist/wukong/ui/platinum.png',
+    ducats:'file:///C:/Tenno%20Trade/resources/app.asar/dist/wukong/ui/ducats.png',
+  },matches:[{slug:'jahu',name:'Джаху',market:{sell:8},ducats:15}]});
+  assert.equal(cards[0].querySelector('.currency-platinum').hidden,false);
+  assert.equal(cards[0].querySelector('.currency-ducats').hidden,false);
+  assert.equal(cards[0].querySelector('.currency-platinum').src,
+    'file:///C:/Tenno%20Trade/resources/app.asar/dist/wukong/ui/platinum.png');
+  assert.equal(cards[0].querySelector('.sell').textContent,'8');
+  assert.equal(cards[0].querySelector('.ducats').textContent,'15');
+  receive({currencyIcons:{platinum:'https://example.com/attack.png',ducats:'file:///C:/fake.png'},matches:[]});
+  assert.equal(cards[0].querySelector('.currency-platinum').hidden,true);
+  assert.equal(cards[0].querySelector('.currency-ducats').hidden,true);
 });

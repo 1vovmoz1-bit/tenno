@@ -21,10 +21,16 @@ class OptionalCharges(unittest.TestCase):
         self.assertTrue(eligible(requiem(max_charges=3))[0])
     def test_wrong_max_is_rejected(self):
         self.assertFalse(eligible(requiem(max_charges=2))[0])
-    def test_unknown_charges_still_blocked(self):
-        self.assertFalse(eligible(requiem(source='Upgrades',charges=None))[0])
-    def test_non_raw_instance_is_not_assumed_clean(self):
-        self.assertFalse(eligible(requiem(source='Upgrades'))[0])
+    def test_unknown_charges_manual_sale_stays_available_with_warning(self):
+        item=requiem(source='Upgrades',charges=None)
+        self.assertTrue(eligible(item,manual_check=True)[0])
+        from planner import make_draft
+        from wfm_trade import order_body
+        draft=make_draft(item,'snapshot',platinum=8,manual_check=True,manual_price=True)
+        self.assertNotIn('charges',order_body(draft,item))
+    def test_known_non_raw_charges_can_be_listed(self):
+        item=requiem(source='Upgrades',charges=3)
+        self.assertTrue(eligible(item)[0])
     def test_installed_without_quantity_is_blocked(self):
         it=requiem();it.quantity=0;it.equipped_quantity=1
         self.assertFalse(eligible(it)[0])

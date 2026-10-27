@@ -127,7 +127,12 @@ def reward_timer_visible(image) -> bool:
     # Warframe's selection countdown in the observed reward screens is about
     # 830 px above the lower edge. Reject out-of-viewport regions instead of
     # interpreting inventory counts or item levels as timers.
-    top, bottom = max(0, h - 900), min(h, h - 770)
+    # Supported 1080p / 1440p reward HUD uses a top-center timer.
+    # Retain the old bottom-relative region on historical narrow test captures.
+    if w >= 1800 and h >= 1000:
+        top, bottom = round(h * .018), round(h * .17)
+    else:
+        top, bottom = max(0, h - 900), min(h, h - 770)
     if bottom - top < 48:
         return False
     left, right = round(w * .41), round(w * .59)
@@ -230,6 +235,13 @@ class RelicAutoMonitor:
         self._last_signature = None
         self._last_success = float('-inf')
         self._next_visual = 0.0
+        self._reward_active = False
+        self._reward_since = 0.0
+        self._next_exit_poll = 0.0
+        self._reward_timer_seen = False
+        self._timer_misses = 0
+        self._caption_seen = False
+        self._caption_misses = 0
         self._status = None
 
     def _report_status(self, status: str):
@@ -246,10 +258,74 @@ class RelicAutoMonitor:
         self._thread.start()
 
     def stop(self):
+        self._close_reward('monitor_stopped')
         self._stop.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.2)
         self._thread = None
+
+    def _mark_reward(self):
+        self._reward_active = True
+        self._reward_since = self.now()
+        self._next_exit_poll = self.now() + .9
+        self._reward_timer_seen = False
+        self._timer_misses = 0
+        self._caption_seen = False
+        self._caption_misses = 0
+
+    def _close_reward(self, reason):
+        if not self._reward_active:
+            return
+        self._reward_active = False
+        self._next_visual = self.now() + 5
+        self.events.put(('relic_auto_closed', reason))
+
+    def _watch_reward_exit(self):
+        """Close on a changed screen, not on the old 11-second overlay timer.
+
+        Missing countdown evidence is only meaningful after it was seen once;
+        that prevents premature closure when OCR cannot read a scaled timer.
+        """
+        if not self._reward_active or self.now() < self._next_exit_poll:
+            return
+        self._next_exit_poll = self.now() + .85
+        if self.now() - self._reward_since > 12:
+            self._close_reward('reward_timeout')
+            return
+        try:
+            if not self.foreground():
+                self._close_reward('game_unfocused')
+                return
+            grab = self.capture
+            if grab is None:
+                from PIL import ImageGrab
+                grab = lambda: ImageGrab.grab(all_screens=False)
+            frame = grab()
+            if self._caption_seen:
+                from relic_scanner import reward_caption_band
+                if reward_caption_band(frame) is None:
+                    self._caption_misses += 1
+                    if self._caption_misses >= 2:
+                        self._close_reward('reward_captions_disappeared')
+                else:
+                    self._caption_misses = 0
+                # Fast screenshot-only check avoids OCR every frame while the
+                # four reward captions remain visible. Unknown scales still
+                # use the slower scene/countdown guards below.
+                return
+            if self.scene_guard(frame):
+                self._close_reward('relic_selection_menu')
+                return
+            if self.screen_guard(frame):
+                self._reward_timer_seen = True
+                self._timer_misses = 0
+            elif self._reward_timer_seen:
+                self._timer_misses += 1
+                if self._timer_misses >= 2:
+                    self._close_reward('countdown_disappeared')
+        except Exception:
+            # A temporary capture failure must not throw away an active reward.
+            pass
 
     def _scan(self, origin: str, triggered_at=None, *, allow_empty=False) -> bool:
         self._selection_menu_visible = False
@@ -285,6 +361,15 @@ class RelicAutoMonitor:
                     # A countdown alone does not distinguish reward selection
                     # from the earlier relic-choosing phase.
                     return False
+            # Arm fast scene-exit checks only when the gold title band exists;
+            # weak OCR palettes keep the conservative scene/countdown guards.
+            caption_visible = False
+            if self.recognize is None:
+                try:
+                    from relic_scanner import reward_caption_band
+                    caption_visible = reward_caption_band(frame) is not None
+                except (ValueError, AttributeError):
+                    pass
             # The screenshot is local and short-lived, never persisted or sent.
             del frame
             signature = RewardSignature.from_matches(matches)
@@ -296,6 +381,8 @@ class RelicAutoMonitor:
                 return False
             self._last_signature = signature
             self._last_success = now
+            self._mark_reward()
+            self._caption_seen = caption_visible
             self.events.put(('relic_auto_detected', (catalog, matches, origin, round((self.now()-scan_start)*1000),
                                                      round((self.now()-triggered_at)*1000) if triggered_at is not None else None)))
             return True
@@ -310,9 +397,13 @@ class RelicAutoMonitor:
         while not self._stop.wait(.35):
             log_trigger = self.tail.check()
             if not self.foreground():
+                self._close_reward('game_unfocused')
                 self._report_status('waiting_game')
                 continue
             self._report_status('watching')
+            if self._reward_active:
+                self._watch_reward_exit()
+                continue
             if log_trigger:
                 self._report_status('log_signal')
                 signal_seen = self.now()
@@ -340,6 +431,7 @@ class RelicAutoMonitor:
                     if attempt == 1:
                         # Even a failed OCR runtime must not silently discard
                         # an EE.log-confirmed reward selection screen.
+                        self._mark_reward()
                         self.events.put(('relic_auto_unreadable', None))
                         self._next_visual = self.now()+16
             elif self.screen_fallback_getter() and self.now() >= self._next_visual:

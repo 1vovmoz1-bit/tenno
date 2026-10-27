@@ -1,0 +1,40 @@
+name: Requiem publishing Windows
+on:
+  pull_request:
+    paths:
+      - 'core.py'
+      - 'planner.py'
+      - 'wfm_trade.py'
+      - 'electron_bridge.py'
+      - 'test_requiem_charge_pipeline.py'
+      - 'electron_ui/src/App.svelte'
+      - 'electron_ui/src/inventory-publish-readiness*'
+      - '.github/workflows/requiem-publish-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  requiem-regression:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend runtime dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Test synced charges, batch listing and marketplace schema
+        run: python -m unittest -v test_requiem_charge_pipeline
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: electron_ui
+        run: npm ci
+      - name: Test one-warning sale readiness
+        working-directory: electron_ui
+        run: node --test src/inventory-publish-readiness.test.mjs native/ux-three-pages.test.cjs
+      - name: Build release frontend
+        working-directory: electron_ui
+        run: npm run build

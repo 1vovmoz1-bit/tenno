@@ -347,20 +347,20 @@ def order_body(draft: Draft, item) -> dict:
     # describe WHICH order fields are accepted, not whether the game mod has 3
     # uses left. Both attributes are optional in the documented Item model.
     if is_requiem_mod(item):
-        if draft.charges != 3 or item.charges != 3 or item.source != 'RawUpgrades':
-            raise ValueError('Для публикации нужны подтверждённые новые Реквием-моды 3/3')
-        if item.max_charges is not None:
-            if type(item.max_charges) is not int or item.max_charges != 3:
-                raise ValueError('Неожиданные ограничения зарядов в WFM; ордер не отправлен')
-            data['charges'] = 3
-        if item.max_rank is not None:
-            if type(item.max_rank) is not int or not 0 <= item.max_rank <= 3:
-                raise ValueError('Неожиданные ограничения ранга Реквием-мода в WFM')
-            # The untouched RawUpgrades stack has game rank 0 (3 uses left).
-            data['rank'] = 0
-        # If WFM defines neither capability, both variant keys are forbidden.
-        # We still know the *inventory* mod is 3/3; never claim the WFM order
-        # itself contains a charge/rank discriminator when the API lacks one.
+        # Remaining uses come from rank in the inventory, not a 3/3 guess.
+        # WFM permits variant keys only when the item advertises them.
+        if type(item.max_charges) is int and item.max_charges >= 0:
+            if type(draft.charges) is int:
+                if not 0 <= draft.charges <= item.max_charges:
+                    raise ValueError('Количество зарядов противоречит каталогу WFM')
+                data['charges'] = draft.charges
+            # Unknown uses: omit the field rather than invent 3. The server
+            # may reject a required missing value; the UI warns beforehand.
+        if type(item.max_rank) is int and item.max_rank >= 0:
+            if type(draft.rank) is int:
+                if not 0 <= draft.rank <= item.max_rank:
+                    raise ValueError('Ранг Реквием-мода противоречит каталогу WFM')
+                data['rank'] = draft.rank
     else:
         if isinstance(item.max_rank, int) and item.max_rank >= 0:
             if draft.rank is None:
@@ -372,13 +372,18 @@ def order_body(draft: Draft, item) -> dict:
 
 
 def requiem_candidates(items, fingerprint, *, min_platinum=5, now=None, insights=None):
-    """All safe free *full-charge* Requiem stacks with comparable SELL > threshold."""
+    """All unreserved Requiem variants with comparable online SELL prices."""
     now=time.time() if now is None else now
     result=[];skipped=[];unique=set()
     insights=insights or {}
     for it in items:
         if not is_requiem_mod(it) or it.quantity<1:continue
-        ok, why=eligible(it)
+        # Automatic batches should not send ambiguous variants that may stop
+        # subsequent valid listings. Manual one-item sales still show a warning.
+        if it.charges is None:
+            skipped.append((it.name,'Заряды не удалось определить из инвентаря'))
+            continue
+        ok, why=eligible(it,manual_check=True)
         if not ok: skipped.append((it.name,why));continue
         if it.price_checked is None or now-it.price_checked>MAX_PRICE_AGE:
             skipped.append((it.name,'Нет актуальной цены'));continue
@@ -390,7 +395,7 @@ def requiem_candidates(items, fingerprint, *, min_platinum=5, now=None, insights
         if recommended<=min_platinum:
             skipped.append((it.name,f'Рекомендуемая цена не выше {min_platinum} пл.'));continue
         try:
-            d=make_draft(it,fingerprint,quantity=it.quantity,platinum=recommended)
+            d=make_draft(it,fingerprint,quantity=it.quantity,platinum=recommended,manual_check=True)
         except ValueError as e:
             skipped.append((it.name,str(e)));continue
         identity=(d.market_id,d.rank,d.charges)

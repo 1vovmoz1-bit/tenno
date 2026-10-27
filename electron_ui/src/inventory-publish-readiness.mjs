@@ -1,0 +1,29 @@
+/** Read-only publication readiness mirroring the Python trade guard. */
+const NON_MUTATING_COMMANDS = new Set([
+  'inventory', 'orders', 'price', 'prices', 'price_urgent',
+  'inventory_market', 'order_market', 'stats', 'market_week',
+]);
+
+export function publishBlockReason(item,state,platinum,quantity,{busy='',busyCommand='',publishing=false}={}){
+  if(!item)return 'Выбери предмет из инвентаря.';
+  if(!state?.connected)return 'Для публикации войди в Warframe Market.';
+  if(!state?.verified && !state?.cached_inventory)
+    return 'Нужен подтверждённый или ранее проверенный полный инвентарь.';
+  if(!item.slug || !item.market_id)
+    return 'У предмета нет точного соответствия и ID Warframe Market. Справочная цена не разрешает публикацию.';
+  if(item.publish_eligible !== true)
+    return item.publish_block_reason || 'Продажа этой версии предмета не подтверждена.';
+  const price=Number(platinum),stock=Number(quantity),available=Number(item.quantity);
+  if(!Number.isInteger(price) || price<1 || price>900000)
+    return 'Укажи целую цену от 1 до 900000 платины.';
+  if(!Number.isInteger(stock) || stock<1 || stock>9999 || stock>available)
+    return 'Количество должно быть целым и не превышать подтверждённый запас.';
+  if(publishing)return 'Публикация уже выполняется.';
+  if(busy && !NON_MUTATING_COMMANDS.has(busyCommand))
+    return 'Заверши текущую операцию: '+busy+'.';
+  return '';
+}
+
+export function canPublishItem(item,state,platinum,quantity,busyState){
+  return publishBlockReason(item,state,platinum,quantity,busyState)==='';
+}

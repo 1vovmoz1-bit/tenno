@@ -1,0 +1,64 @@
+name: Tenno combined Windows integration
+on:
+  pull_request:
+    paths:
+      - 'core.py'
+      - 'planner.py'
+      - 'wfm_trade.py'
+      - 'electron_bridge.py'
+      - 'relic_auto.py'
+      - 'relic_scanner.py'
+      - 'test_relic*.py'
+      - 'test_requiem*.py'
+      - 'electron_ui/native/main.cjs'
+      - 'electron_ui/native/relic-overlay*'
+      - 'electron_ui/src/App.svelte'
+      - 'electron_ui/src/inventory-publish-readiness*'
+      - '.github/workflows/tenno-combined-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  combined-regression:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked-range Python dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile modified Python modules
+        run: python -m py_compile core.py planner.py wfm_trade.py electron_bridge.py relic_auto.py relic_scanner.py
+      - name: Integrated relic and Requiem regression (required)
+        run: python -m unittest -v test_relic_requiem_integration test_requiem_charge_pipeline test_relic_slot_lifecycle test_relic_dynamic_ocr test_relic_preselection
+      - name: Full Python regression suite (required)
+        timeout-minutes: 7
+        run: python -m unittest discover -v -p 'test_*.py'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install Electron dependencies
+        working-directory: electron_ui
+        run: npm ci
+      - name: Combined renderer/IPC checks (required)
+        working-directory: electron_ui
+        run: node --test native/relic-overlay.test.cjs src/inventory-publish-readiness.test.mjs native/ux-three-pages.test.cjs native/trade-notification.test.cjs native/log-watcher.test.cjs
+      - name: All Electron tests (informational regression)
+        working-directory: electron_ui
+        continue-on-error: true
+        run: npm test
+      - name: Build production Svelte assets
+        working-directory: electron_ui
+        run: npm run build
+      - name: Verify bundled WAV and merged UI assets
+        shell: pwsh
+        run: |
+          if (-not (Test-Path electron_ui/dist/audio/trade_notification.wav)) {
+            throw "Bundled trade notification WAV missing"
+          }
+          if (-not (Test-Path electron_ui/native/relic-overlay.html)) {
+            throw "Relic overlay missing"
+          }

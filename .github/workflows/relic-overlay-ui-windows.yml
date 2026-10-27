@@ -1,0 +1,40 @@
+name: Relic overlay typography and currency Windows
+on:
+  pull_request:
+    paths:
+      - 'electron_ui/native/relic-overlay.html'
+      - 'electron_ui/native/relic-overlay.test.cjs'
+      - 'electron_ui/native/relic-currency-assets.*'
+      - 'electron_ui/native/main.cjs'
+      - '.github/workflows/relic-overlay-ui-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  relic-ui:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: electron_ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install locked Electron dependencies
+        run: npm ci
+      - name: Test relic HTML, IPC, both icons and safe URLs
+        run: node --test native/relic-overlay.test.cjs native/relic-currency-assets.test.cjs
+      - name: Check Electron main syntax
+        run: node --check native/main.cjs
+      - name: Build production Svelte assets
+        run: npm run build
+      - name: Verify currency icons copied to packaged assets
+        shell: pwsh
+        run: |
+          foreach ($name in @('platinum.png','ducats.png')) {
+            $asset = Join-Path 'dist/wukong/ui' $name
+            if (-not (Test-Path $asset)) { throw "Currency icon missing: $asset" }
+            if ((Get-Item $asset).Length -lt 100) { throw "Currency icon empty: $asset" }
+          }
