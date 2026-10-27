@@ -426,20 +426,145 @@ def reward_caption_fallback_roi(image_size):
     return validate_roi((left / w, top / h, right / w, bottom / h))
 
 
-def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
-                               word_reader=read_reward_caption_words,
-                               allow_fallback=True):
-    """Use a single layout-aware OCR pass, with existing calibrated OCR fallback.
+def reward_slot_bounds(image_size, top: int, bottom: int):
+    """Four fixed-order cards centered on the Warframe reward row.
 
-    A manually adjusted ROI keeps its prior four-card behavior. The stock ROI
-    uses positional OCR so captions do not disappear when viewport size changes.
+    Layout scales with UI height for the supported FHD (1080) and QHD (1440)
+    displays. Positions never depend on OCR word order or usernames.
+    """
+    w, h = image_size
+    span = min(w * .84, h * 1.09)
+    center = w * .475
+    left = max(0, center - span / 2)
+    right = min(w, center + span / 2)
+    step = (right - left) / 4
+    inset = max(2, round(step * .025))
+    return [(round(left + step * i + inset), top,
+             round(left + step * (i + 1) - inset), bottom)
+            for i in range(4)]
+
+
+def reward_caption_band(image):
+    """Locate gold text rows ABOVE player names using 4-column consensus.
+
+    Only a narrow band containing four horizontally aligned item labels is
+    accepted; background art in one card and the later player row are excluded.
+    No OCR is run over the player-name row or unrelated HUD.
+    """
+    w, h = image.size
+    if w < 900 or h < 720:
+        raise ValueError('Для автоматических наград требуется игровой экран не меньше 900x720')
+    # The squad-name row starts below ~44% height on supported FHD/QHD.
+    # Never pass that row to Tesseract even if it is rendered in gold.
+    top, bottom = round(h * .265), round(h * .435)
+    boxes = reward_slot_bounds((w, h), top, bottom)
+    image = image.convert('RGB')
+    rgb = image.load()
+    step_x = max(3, round(h / 270))
+    step_y = 2
+    hit_rows = []
+    for y in range(top, bottom, step_y):
+        active = 0
+        for x0, _, x1, _ in boxes:
+            hits = 0
+            for x in range(x0, x1, step_x):
+                r, g, b = rgb[x, y]
+                if r > 95 and g > 75 and r > g * 1.05 and g > b * 1.12:
+                    hits += 1
+            if hits >= 3:
+                active += 1
+        if active >= 3:
+            hit_rows.append(y)
+    # Two-line titles may have a narrow gap; separate the distant player row.
+    groups = []
+    join_gap = max(8, round(h * .014))
+    for y in hit_rows:
+        if not groups or y - groups[-1][-1] > join_gap:
+            groups.append([y])
+        else:
+            groups[-1].append(y)
+    groups = [group for group in groups if len(group) >= 3]
+    # Prefer the first four-column text group after the artwork, never the
+    # lower player labels. Fail closed if no candidate can be located.
+    groups = [g for g in groups if g[0] >= round(h * .29)]
+    if not groups:
+        return None
+    group = groups[0]
+    pad = round(h * .012)
+    y0 = max(top, group[0] - pad)
+    y1 = min(bottom, group[-1] + pad)
+    # Protect against accidental vertically stretched background decorations.
+    if y1 - y0 > round(h * .095):
+        return None
+    return y0, y1
+
+
+def read_reward_slot(image):
+    """OCR just one gold title strip, never art, HUD or player names."""
+    from PIL import Image
+    import pytesseract
+    source = image.convert('RGB')
+    prepared = Image.new('L', source.size)
+    prepared.putdata([
+        0 if r > 95 and g > 75 and r > g * 1.05 and g > b * 1.12 else 255
+        for r, g, b in source.getdata()
+    ])
+    prepared = prepared.resize((prepared.width * 2, prepared.height * 2))
+    pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
+    try:
+        value = pytesseract.image_to_string(
+            prepared, lang='rus+eng', config='--psm 6', timeout=2.8)
+    except (pytesseract.TesseractError, RuntimeError) as exc:
+        raise RuntimeError('OCR награды недоступен') from exc
+    return ' '.join(value.split())
+
+
+def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot):
+    """One bounded OCR crop per position. A failed slot cannot shift its neighbor."""
+    band = reward_caption_band(image)
+    if band is None:
+        # Safe fallback INSIDE the title row, never the lower squad-name row.
+        # This covers UI palettes with weak gold text without widening to HUD.
+        height = image.size[1]
+        band = (round(height * .335), round(height * .418))
+    crops = [image.crop(bounds) for bounds in reward_slot_bounds(image.size, *band)]
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix='relic-slot') as pool:
+        futures = [pool.submit(slot_reader, crop) for crop in crops]
+        texts = []
+        failed = 0
+        for future in futures:
+            try:
+                texts.append(future.result())
+            except Exception:
+                failed += 1
+                texts.append('')
+    if failed == 4:
+        raise RuntimeError('OCR недоступен для всех четырёх наград')
+    results = []
+    for raw in texts:
+        match = best_catalog_match([raw], catalog) if raw else RewardMatch(raw='')
+        if not match.slug:
+            # Unknown player names must never appear as reward titles.
+            # A non-market blueprint label may still be useful when clearly
+            # marked as such; the market price remains unresolved.
+            safe = bool(re.search(r'(?i)черт[её]ж|blueprint|prime|прайм|форма|forma', raw))
+            results.append(RewardMatch(raw=raw if safe else '',
+                                       problem='Нет совпадений с каталогом' if raw else 'Не распознано'))
+        else:
+            results.append(match)
+    return results
+
+
+def recognize_rewards_adaptive(image, catalog: list[dict], roi=DEFAULT_ROI, *,
+                               word_reader=None, allow_fallback=True):
+    """Automatic four-slot OCR; optional old positioned reader for test fixtures.
+
+    Explicitly customized ROI retains the manual behavior. Neither automatic
+    branch ever scans or falls back to the player-name row.
     """
     region = validate_roi(roi)
     if region != DEFAULT_ROI:
         return recognize_rewards_quick(image, catalog, region, fallback=True)
-    # The automatic scanner must never widen its OCR crop after a weak match.
-    # The legacy grayscale fallback can classify the player-name row (or HUD)
-    # as rewards when the UI scale differs. Only the gold-caption reader owns
-    # automatic reward labels; uncertain results stay explicitly unresolved.
-    # A user-supplied ROI still uses the manual legacy path above.
-    return match_positioned_rewards(word_reader(image), catalog, image.size)
+    if word_reader is not None:
+        return match_positioned_rewards(word_reader(image), catalog, image.size)
+    return recognize_reward_slots(image, catalog)
