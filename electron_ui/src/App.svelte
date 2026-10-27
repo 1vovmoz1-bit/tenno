@@ -884,8 +884,8 @@
         {#if prepared.length}
           <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||(state.cached_inventory&&!confirmPreparedStock)}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
             {#if state.cached_inventory}<label class="ux-verify-line"><input type="checkbox" bind:checked={confirmPreparedStock}/> Подтверждаю, что все товары из подборки есть в указанном количестве.</label>{/if}
-            {#if preparedKind==='requiem' && prepared.some(d=>d.charges==null)}
-              <p class="ux-warning">Заряды некоторых Реквием-модов не определены. WFM может отклонить такие ордера. Это предупреждение для всей подборки, без отдельных подтверждений.</p>
+            {#if preparedKind==='requiem' && skipped.some(d=>String(d.reason||'').startsWith('Заряды не удалось'))}
+              <p class="ux-warning">Часть Реквием-модов пропущена: заряды не определены из инвентаря. Остальные можно выставить одним подтверждением. Отдельно проверять каждый мод не требуется.</p>
             {/if}
             <div class="ux-plan-items">{#each prepared as d}<div><span>{d.item}</span><span>{d.quantity} шт.</span><strong><span class="plat-inline">{#if platinumText(d.platinum_total)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(d.platinum_total)}</span>{:else}<span>—</span>{/if}</span></strong></div>{/each}</div>
           </section>
