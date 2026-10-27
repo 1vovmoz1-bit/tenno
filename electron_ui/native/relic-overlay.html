@@ -85,62 +85,12 @@ function setPrices(card,market){
   card.querySelector('.sell').textContent=value(market?.sell);
 }
 function setCurrencyIcons(card,icons){
-  // These exact asset URLs are supplied only by trusted Electron main; no
-  // arbitrary remote image URL from catalog, OCR or player text is accepted.
-  for(const [field,name] of [['platinum','platinum'],['ducats','ducats']]){
+  // Only accept the packaged original icon files from the trusted main process.
+  for(const name of ['platinum','ducats']){
     const icon=card.querySelector('.currency-'+name);
-    const url=icons?.[field];
+    const url=icons?.[name];
     const safe=typeof url==='string' && /^file:\/\//i.test(url) &&
-      new RegExp('/wukong/ui/'+name+'\\.png
-function setArtwork(card,key){
-  const image=card.querySelector('.art-img');
-  const fallback=card.querySelector('.art-fallback');
-  image.onload=null;image.onerror=null;image.hidden=true;fallback.hidden=false;
-  image.removeAttribute('src');
-  if(typeof key!=='string'||!/^wfm\/[a-z0-9_\/.-]+\.(png|jpe?g|webp)$/i.test(key)||
-     key.includes('..')||key.length>220)return;
-  image.onload=()=>{image.hidden=false;fallback.hidden=true;};
-  image.onerror=()=>{image.hidden=true;fallback.hidden=false;};
-  // Transient fetch: only four visible reward icons, never the inventory disk cache.
-  image.src='tenno-image://asset/item?key='+encodeURIComponent(key)+'&transient=1';
-}
-window.tradeOverlay.onRelic(payload=>{
-  const source=Array.isArray(payload?.matches)?payload.matches.slice(0,4):[];
-  const indexed=source.length && source.every(item=>Number.isInteger(item?.slot)&&item.slot>=0&&item.slot<4);
-  const matches=indexed?Array.from({length:4},(_,i)=>source.find(item=>item.slot===i)):source;
-  marketPrices.clear();
-  const recognized=matches.filter(item=>typeof item?.slug==='string'&&item.slug).length;
-  status.textContent=recognized?
-    recognized+' / 4 НАЙДЕНО В WFM · ЦЕНЫ':
-    matches.some(item=>safeCaption(item))?
-      'НАЗВАНИЯ ПРОЧИТАНЫ · НЕТ СОВПАДЕНИЙ WFM':
-      'НАГРАДЫ НЕ РАСПОЗНАНЫ · ПРОВЕРЬ OCR';
-  cards.forEach((card,i)=>{
-    const item=matches[i];
-    const slug=typeof item?.slug==='string'?item.slug:'';
-    card.dataset.slug=slug;
-    card.classList.toggle('unresolved',!slug);
-    // A readable OCR caption is useful even if WFM does not list the item
-    // (e.g. Forma blueprint). Never invent a market price for that caption.
-    card.querySelector('.name').textContent=safeCaption(item)||item?.problem||'Не распознано';
-    card.querySelector('.ducats').textContent=value(item?.ducats);
-    setPrices(card,item?.market);
-    setCurrencyIcons(card,payload?.currencyIcons);
-    setArtwork(card,item?.imageKey);
-    if(slug)marketPrices.set(slug,item?.market||{});
-  });
-  updateRanking();
-});
-window.tradeOverlay.onRelicPrice(update=>{
-  if(typeof update?.slug!=='string'||!update.slug)return;
-  marketPrices.set(update.slug,update.market||{});
-  for(const card of cards)if(card.dataset.slug===update.slug)setPrices(card,update.market);
-  updateRanking();
-});
-</script>
-</body>
-</html>
-,'i').test(url);
+      new RegExp('/wukong/ui/'+name+'\\.png$','i').test(url);
     if(safe){icon.src=url;icon.hidden=false;}
     else{icon.hidden=true;icon.removeAttribute('src');}
   }
@@ -178,6 +128,7 @@ window.tradeOverlay.onRelic(payload=>{
     card.querySelector('.name').textContent=safeCaption(item)||item?.problem||'Не распознано';
     card.querySelector('.ducats').textContent=value(item?.ducats);
     setPrices(card,item?.market);
+    setCurrencyIcons(card,payload?.currencyIcons);
     setArtwork(card,item?.imageKey);
     if(slug)marketPrices.set(slug,item?.market||{});
   });
