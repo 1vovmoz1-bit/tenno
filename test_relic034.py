@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from PIL import Image
+from unittest.mock import patch
 from relic_auto import (RewardLogTail, RewardSignature, RelicAutoMonitor,
                         is_reward_line, should_display)
 from relic_scanner import RewardMatch, recognize_rewards_quick
@@ -58,7 +59,11 @@ class AutoRelicTests(unittest.TestCase):
             recognize=lambda frame,catalog,roi,origin: [RewardMatch(raw='Ствол',slug='braton_prime_barrel')]*4
             engine=RelicAutoMonitor(events,catalog_getter=lambda:CAT,roi_getter=lambda:(.1,.3,.9,.6),
                    foreground=lambda:True, log_path=path, screen_fallback_getter=lambda:False,
-                   capture=lambda:Image.new('RGB',(1600,900)), recognize=recognize)
+                   capture=lambda:Image.new('RGB',(1600,900)), recognize=recognize,
+                   scene_guard=lambda _:False, screen_guard=lambda _:True)
+            # Synthetic reader bypasses Tesseract and Warframe scene OCR.
+            tesseract=patch('relic_scanner.locate_tesseract', return_value='synthetic')
+            tesseract.start()
             engine.start()
             try:
                 time.sleep(.55)
@@ -77,6 +82,7 @@ class AutoRelicTests(unittest.TestCase):
                 self.assertFalse(any(isinstance(x,Image.Image) for x in data))
             finally:
                 engine.stop()
+                tesseract.stop()
 
     def test_log_readonly_static_scan(self):
         source=Path(__file__).with_name('relic_auto.py').read_text(encoding='utf-8')
