@@ -82,6 +82,9 @@ def eligible(item, manual_check: bool=False) -> tuple[bool,str]:
             return False, "Неизвестный источник Реквием-мода"
         if type(item.charges) is int and not 0 <= item.charges <= 3:
             return False, "Некорректное количество зарядов Реквием-мода"
+        if (type(item.charges) is int and type(item.max_charges) is int
+                and not 0 <= item.charges <= item.max_charges):
+            return False, "Число зарядов не поддерживается текущей версией товара WFM"
     if item.variant_unhandled:
         return False, "Вариант/заряды/звёзды не определены; нельзя выставлять вслепую"
     if item.quantity < 1:
