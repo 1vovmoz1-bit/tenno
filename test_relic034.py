@@ -63,8 +63,15 @@ class AutoRelicTests(unittest.TestCase):
             try:
                 time.sleep(.55)
                 with path.open('a') as f: f.write('5.4 Script [Info]: Got rewards\n')
-                event,data=events.get(timeout=5)
-                self.assertEqual(event,'relic_auto_detected')
+                # Background monitor legitimately emits state transitions before
+                # the actual reward detection; do not mistake status for a match.
+                deadline=time.monotonic()+5
+                while True:
+                    event,data=events.get(timeout=max(.01,deadline-time.monotonic()))
+                    if event=='relic_auto_detected':
+                        break
+                    self.assertLess(time.monotonic(),deadline,
+                                    'Reward event not received before timeout')
                 self.assertEqual(data[2],'log')
                 self.assertEqual(len(data[1]),4)
                 self.assertFalse(any(isinstance(x,Image.Image) for x in data))
