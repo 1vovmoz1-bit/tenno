@@ -116,26 +116,35 @@ function overlayMessage(payload){
   }catch(err){emit('health',{state:'Ошибка баннера: '+err.message});}
 }
 // A separate click-through overlay: relic results must never replace WFM notifications.
+function hideRelicOverlay(){
+  if(relicOverlayTimer){clearTimeout(relicOverlayTimer);relicOverlayTimer=null;}
+  const win=relicOverlay;
+  relicOverlay=null;
+  relicOverlayState=null;
+  if(win && !win.isDestroyed())win.close();
+}
 function showRelicOverlay(payload){
   try{
     const state={...payload,matches:Array.isArray(payload?.matches)?payload.matches.map(item=>({...item})):[]};
     relicOverlayState=state;
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const area=display.workArea;
-    const width=Math.min(980,Math.max(300,area.width-24));
-    // Four artwork-first cards need space; narrow screens use a 2x2 grid.
-    const height=Math.min(area.height-24,area.width<760?300:216);
+    const area=display.bounds;
+    // FHD and QHD: scale width with the vertical game UI and put the four
+    // cards just beneath the in-game rewards instead of at screen bottom.
+    const width=Math.min(area.width-30,Math.round(area.height*1.11));
+    const height=Math.min(226,Math.round(area.height*.205));
     const win=new BrowserWindow({
       x:area.x+Math.round((area.width-width)/2),
-      y:area.y+Math.max(0,area.height-height-32),
+      y:area.y+Math.round(area.height*.51),
       width,height,
       frame:false,transparent:true,resizable:false,skipTaskbar:true,
       alwaysOnTop:true,focusable:false,show:false,hasShadow:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
         preload:path.join(__dirname,'overlay-preload.cjs')}
     });
-    if(relicOverlay && !relicOverlay.isDestroyed())relicOverlay.close();
+    hideRelicOverlay();
     relicOverlay=win;
+    relicOverlayState=state;
     win.setIgnoreMouseEvents(true,{forward:true});
     win.setAlwaysOnTop(true,'screen-saver');
     win.once('ready-to-show',()=>{if(!win.isDestroyed())win.showInactive();});
@@ -145,7 +154,9 @@ function showRelicOverlay(payload){
     win.loadFile(path.join(__dirname,'relic-overlay.html')).catch(err=>
       emit('health',{state:'Оверлей реликвий: '+err.message}));
     if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
-    relicOverlayTimer=setTimeout(()=>{if(!win.isDestroyed())win.close();},11000);
+    // Safety timeout only. Automatic scans normally close when the selection
+    // screen disappears, before the next relic-choice page is visible.
+    relicOverlayTimer=setTimeout(()=>{if(relicOverlay===win)hideRelicOverlay();},12500);
   }catch(err){emit('health',{state:'Оверлей реликвий: '+err.message});}
 }
 function alertTrade(payload,isTest=false){
@@ -416,6 +427,9 @@ app.whenReady().then(()=>{
     emit('backend',event);
     if(event.event==='relic' && Array.isArray(event.value?.matches)){
       showRelicOverlay(event.value);
+    }
+    if(event.event==='relic_closed'){
+      hideRelicOverlay();
     }
     if(event.event==='relic_prices' && relicOverlay && !relicOverlay.isDestroyed()){
       const update=event.value;
