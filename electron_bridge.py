@@ -883,8 +883,9 @@ class Engine:
 
     def _relic_match_rows(self, matches):
         rows=[]
-        for match in matches:
+        for slot, match in enumerate(matches):
             row=asdict(match)
+            row['slot']=slot
             row['market']=self.relic_prices.snapshot(match.slug)
             # Use the already loaded public WFM catalog; never fetch artwork
             # inside OCR or persist inventory images. The overlay loads up to
@@ -948,6 +949,9 @@ class Engine:
                     # Do not keep the overlay hidden or invent reward names.
                     send({'event':'relic','value':{'matches':[], 'origin':'log',
                                                  'ocr_error':True}})
+                elif name == 'relic_auto_closed':
+                    # Relic lifecycle must not interfere with market publishing.
+                    send({'event':'relic_closed','value':{'reason':str(data)[:40]}})
                 elif name == 'relic_auto_status':
                     send({'event':'relic_auto_status','value':{'state':str(data)[:40]}})
                 elif name == 'relic_auto_error':
