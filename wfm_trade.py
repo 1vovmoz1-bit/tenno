@@ -378,6 +378,11 @@ def requiem_candidates(items, fingerprint, *, min_platinum=5, now=None, insights
     insights=insights or {}
     for it in items:
         if not is_requiem_mod(it) or it.quantity<1:continue
+        # Automatic batches should not send ambiguous variants that may stop
+        # subsequent valid listings. Manual one-item sales still show a warning.
+        if it.charges is None:
+            skipped.append((it.name,'Заряды не удалось определить из инвентаря'))
+            continue
         ok, why=eligible(it,manual_check=True)
         if not ok: skipped.append((it.name,why));continue
         if it.price_checked is None or now-it.price_checked>MAX_PRICE_AGE:
