@@ -89,27 +89,27 @@ test('market updates and maximum SELL highlighting ignore missing prices',()=>{
 test('overlay safely displays unknown rewards and OCR failures',()=>{
   const {cards,status,receive}=createHarness();
   receive({matches:[]});
-  assert.match(status.textContent,/НЕ РАСПОЗНАНЫ/);
+  assert.match(status.textContent,/НЕТ ПОДТВЕРЖДЁННЫХ/);
   assert.equal(cards[0].querySelector('.name').textContent,'Не распознано');
   receive({matches:[{problem:'Нет совпадений с каталогом'}]});
   assert.equal(cards[0].querySelector('.name').textContent,'Нет совпадений с каталогом');
   assert.equal(cards[0].classList.contains('unresolved'),true);
 });
 
-test('unlisted reward captions stay visible without invented WFM prices',()=>{
+test('unverified captions never leak OCR garbage or invented WFM prices',()=>{
   const {cards,status,receive}=createHarness();
   receive({matches:[
     {name:'Парис Прайм: Рукоять',slug:'paris_prime_handle',
      market:{sell:3,buy:3},ducats:45},
     {raw:'Чертёж Форма',problem:'Нет совпадений с каталогом'},
   ]});
-  assert.equal(cards[1].querySelector('.name').textContent,'Чертёж Форма');
+  assert.equal(cards[1].querySelector('.name').textContent,'Нет совпадений с каталогом');
   assert.equal(cards[1].querySelector('.sell').textContent,'—');
   assert.equal(cards[1].querySelector('.ducats').textContent,'—');
   assert.equal(cards[1].classList.contains('unresolved'),true);
   assert.match(status.textContent,/WFM/);
   receive({matches:[{raw:'Чертёж Форма'}]});
-  assert.match(status.textContent,/НАЗВАНИЯ ПРОЧИТАНЫ/);
+  assert.match(status.textContent,/НЕТ ПОДТВЕРЖДЁННЫХ/);
 });
 
 test('FHD/QHD reward labels use fixed physical slots; player names are filtered',()=>{
@@ -122,7 +122,7 @@ test('FHD/QHD reward labels use fixed physical slots; player names are filtered'
   ]});
   assert.equal(cards[0].querySelector('.name').textContent,'First Prime');
   assert.equal(cards[1].querySelector('.name').textContent,'Нет совпадений с каталогом');
-  assert.equal(cards[2].querySelector('.name').textContent,'Чертёж Форма');
+  assert.equal(cards[2].querySelector('.name').textContent,'Не распознано');
   assert.equal(cards[3].querySelector('.name').textContent,'Fourth Prime');
   assert.match(status.textContent,/WFM/);
 });
@@ -167,4 +167,20 @@ test('only trusted local PNG currency paths are used',()=>{
   receive({currencyIcons:{platinum:'https://example.com/attack.png',ducats:'file:///C:/fake.png'},matches:[]});
   assert.equal(cards[0].querySelector('.currency-platinum').hidden,true);
   assert.equal(cards[0].querySelector('.currency-ducats').hidden,true);
+});
+
+test('pending reward screen appears before market/OCR results',()=>{
+  const {cards,status,receive}=createHarness();
+  receive({pending:true,matches:[]});
+  assert.match(status.textContent,/РАСПОЗНАВАНИЕ/);
+  assert.equal(cards[0].querySelector('.name').textContent,'Распознаю награду…');
+  receive({matches:[{slot:0,slug:'verified',name:'Калибан Прайм: Каркас',ducats:45,market:{sell:15}}]});
+  assert.equal(cards[0].querySelector('.name').textContent,'Калибан Прайм: Каркас');
+  assert.equal(cards[0].querySelector('.sell').textContent,'15');
+});
+
+test('pending and recognized events reuse one Electron window',()=>{
+  const main=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
+  assert.match(main,/if\(relicOverlay && !relicOverlay\.isDestroyed\(\)\)/);
+  assert.match(main,/relicOverlay\.webContents\.send\('relic-rewards',state\)/);
 });
