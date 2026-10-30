@@ -42,3 +42,46 @@ jobs:
         run: |
           if (-not (Test-Path dist/audio/trade_notification.wav)) {throw "Missing bundled WAV"}
           if (-not (Test-Path dist/wukong/ui/platinum.png)) {throw "Missing original platinum icon"}
+      - name: Validate WAV with real Windows native decoder (no audio device needed)
+        shell: pwsh
+        run: |
+          $wav = (Resolve-Path 'public/audio/trade_notification.wav').Path
+          & powershell.exe -NoProfile -NonInteractive -Command {
+            param($p)
+            $ErrorActionPreference='Stop'
+            $sound = New-Object System.Media.SoundPlayer($p)
+            $sound.Load()
+            if (-not $sound.IsLoadCompleted) {throw 'WAV could not be loaded'}
+          } -args $wav
+          if ($LASTEXITCODE -ne 0) { throw 'SoundPlayer decoder test failed' }
+      - name: Prepare changed-files-only ZIP patch
+        shell: pwsh
+        run: |
+          $files = @(
+            'electron_ui/native/main.cjs',
+            'electron_ui/native/trade-notification.cjs',
+            'electron_ui/native/trade-notification.test.cjs',
+            'electron_ui/native/overlay.html',
+            'electron_ui/native/overlay-preload.cjs',
+            'electron_ui/native/preload.cjs',
+            'electron_ui/native/game-info-overlay.html',
+            'electron_ui/native/game-info-payload.cjs',
+            'electron_ui/native/game-info-overlay.test.cjs',
+            'electron_ui/src/App.svelte',
+            'electron_ui/src/ItemDatabase.svelte'
+          )
+          New-Item -ItemType Directory -Path '../patch' -Force | Out-Null
+          foreach ($file in $files) {
+            if (-not (Test-Path "../$file")) { throw "Missing changed file: $file" }
+            $dest = Join-Path '..\patch' $file
+            New-Item -ItemType Directory -Path (Split-Path $dest) -Force | Out-Null
+            Copy-Item "../$file" $dest
+          }
+          Compress-Archive -Path '../patch/*' -DestinationPath '../TENNO_PATCH_sound_resources_orders.zip' -Force
+      - name: Upload patch with only modified files
+        uses: actions/upload-artifact@v4
+        with:
+          name: TENNO_PATCH_sound_resources_orders
+          path: TENNO_PATCH_sound_resources_orders.zip
+          if-no-files-found: error
+          retention-days: 30
