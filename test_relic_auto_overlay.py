@@ -36,7 +36,7 @@ class TriggerTests(unittest.TestCase):
         self.assertEqual(info[2], 'log')
         self.assertEqual(len(info[1]), 4)
 
-    def test_failed_final_log_scan_is_not_silently_dropped(self):
+    def test_late_log_signal_never_opens_empty_overlay_on_next_menu(self):
         events=queue.Queue()
         monitor=RelicAutoMonitor(
             events, catalog_getter=lambda: [{'slug':'sample'}],
@@ -44,6 +44,7 @@ class TriggerTests(unittest.TestCase):
         calls=[False, True]
         monitor.tail.check=lambda: calls.pop(0) if calls else False
         monitor._scan=lambda *args, **kwargs: False
+        monitor._visual_reward_frame=lambda:None
         class FakeStop:
             count=0
             def wait(self, _seconds):
@@ -54,7 +55,8 @@ class TriggerTests(unittest.TestCase):
         received=[]
         while not events.empty():
             received.append(events.get_nowait()[0])
-        self.assertIn('relic_auto_unreadable',received)
+        self.assertNotIn('relic_auto_unreadable',received)
+        self.assertFalse(monitor._reward_active)
 
     def test_status_events_emit_only_on_change(self):
         events=queue.Queue()
