@@ -426,17 +426,98 @@ def reward_caption_fallback_roi(image_size):
     return validate_roi((left / w, top / h, right / w, bottom / h))
 
 
-def reward_slot_bounds(image_size, top: int, bottom: int):
+def reward_divider_bounds(image):
+    """Find the FOUR orange horizontal dividers below the actual reward art.
+
+    Their screen position moves with Warframe UI/window scale, unlike a fixed
+    percentage of screenshot height. The row gives both caption baseline and
+    four physical slot centers without reading the squad-name row.
+    Returns (left, right, baseline_y) or None. No OCR or game-memory access.
+    """
+    w, h = image.size
+    if w < 900 or h < 650:
+        return None
+    pixels = image.convert('RGB').load()
+    x_min, x_max = round(w * .13), round(w * .87)
+    best = None
+    score = 0
+    for y in range(round(h * .30), round(h * .59), 3):
+        hits = []
+        for x in range(x_min, x_max, 3):
+            r, g, b = pixels[x, y]
+            if r > 68 and g > 34 and r > g * 1.22 and g > b * 1.15:
+                hits.append(x)
+        if len(hits) * 3 < w * .35:
+            continue
+        left, right = hits[0], hits[-1]
+        span = right - left
+        if span < w * .48:
+            continue
+        quarters = [0, 0, 0, 0]
+        for x in hits:
+            quarters[min(3, int((x-left) * 4 / span))] += 1
+        if min(quarters) * 3 < span * .12:
+            continue
+        if len(hits) > score:
+            best, score = (left, right, y), len(hits)
+    if best is None:
+        return None
+    # Decorative highlights also have the same hue; only extended horizontal
+    # strokes belong to the four reward divider bars.
+    y = best[2]
+    runs = []
+    start = None
+    gap = 0
+    for x in range(x_min, x_max):
+        r, g, b = pixels[x, y]
+        warm = r > 68 and g > 34 and r > g * 1.22 and g > b * 1.15
+        if warm:
+            if start is None:
+                start = x
+            gap = 0
+        elif start is not None:
+            gap += 1
+            if gap > 4:
+                if x-gap+1-start > max(22, w * .022):
+                    runs.append((start, x-gap+1))
+                start = None
+    if start is not None:
+        runs.append((start, x_max))
+    extended = [part for part in runs if part[1]-part[0] > w * .035]
+    if len(extended) < 4:
+        return None
+    return min(p[0] for p in extended), max(p[1] for p in extended), y
+
+
+def reward_countdown_pixels(image):
+    """Lightweight confirmation of a bright top-center relic countdown."""
+    w, h = image.size
+    if w < 900 or h < 650:
+        return False
+    pixels = image.convert('RGB').load()
+    hits = 0
+    for y in range(round(h*.02), round(h*.12), 2):
+        for x in range(round(w*.47), round(w*.53), 2):
+            r, g, b = pixels[x, y]
+            if min(r,g,b) > 170:
+                hits += 1
+    return hits >= max(8, round(w*h*.000025))
+
+
+def reward_slot_bounds(image_size, top: int, bottom: int, layout=None):
     """Four fixed-order cards centered on the Warframe reward row.
 
     Layout scales with UI height for the supported FHD (1080) and QHD (1440)
     displays. Positions never depend on OCR word order or usernames.
     """
     w, h = image_size
-    span = min(w * .84, h * 1.09)
-    center = w * .475
-    left = max(0, center - span / 2)
-    right = min(w, center + span / 2)
+    if layout is not None:
+        left, right = layout[:2]
+    else:
+        span = min(w * .84, h * 1.09)
+        center = w * .475
+        left = max(0, center - span / 2)
+        right = min(w, center + span / 2)
     step = (right - left) / 4
     inset = max(2, round(step * .025))
     return [(round(left + step * i + inset), top,
@@ -452,8 +533,13 @@ def reward_caption_band(image):
     No OCR is run over the player-name row or unrelated HUD.
     """
     w, h = image.size
-    if w < 900 or h < 720:
-        raise ValueError('Для автоматических наград требуется игровой экран не меньше 900x720')
+    if w < 900 or h < 650:
+        raise ValueError('Для автоматических наград требуется игровой экран не меньше 900x650')
+    divider = reward_divider_bounds(image)
+    if divider is not None:
+        # Title lines are immediately above the game divider; never below it.
+        y = divider[2]
+        return max(0, round(y-h*.11)), max(0, round(y-h*.012))
     # The squad-name row starts below ~44% height on supported FHD/QHD.
     # Never pass that row to Tesseract even if it is rendered in gold.
     top, bottom = round(h * .265), round(h * .435)
@@ -521,13 +607,14 @@ def read_reward_slot(image):
 
 def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot):
     """One bounded OCR crop per position. A failed slot cannot shift its neighbor."""
+    divider = reward_divider_bounds(image)
     band = reward_caption_band(image)
     if band is None:
         # Safe fallback INSIDE the title row, never the lower squad-name row.
         # This covers UI palettes with weak gold text without widening to HUD.
         height = image.size[1]
         band = (round(height * .335), round(height * .418))
-    crops = [image.crop(bounds) for bounds in reward_slot_bounds(image.size, *band)]
+    crops = [image.crop(bounds) for bounds in reward_slot_bounds(image.size, *band, layout=divider)]
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='relic-slot') as pool:
         futures = [pool.submit(slot_reader, crop) for crop in crops]
         texts = []
@@ -547,8 +634,7 @@ def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot):
             # Unknown player names must never appear as reward titles.
             # A non-market blueprint label may still be useful when clearly
             # marked as such; the market price remains unresolved.
-            safe = bool(re.search(r'(?i)черт[её]ж|blueprint|prime|прайм|форма|forma', raw))
-            results.append(RewardMatch(raw=raw if safe else '',
+            results.append(RewardMatch(raw='',
                                        problem='Нет совпадений с каталогом' if raw else 'Не распознано'))
         else:
             results.append(match)
