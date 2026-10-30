@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('tenno',Object.freeze({
   diagnosticsCopy:()=>ipcRenderer.invoke('diagnostics-copy'),
   diagnosticsSave:()=>ipcRenderer.invoke('diagnostics-save'),
   diagnosticsOpen:()=>ipcRenderer.invoke('diagnostics-open'),
+  showGameInfo:data=>ipcRenderer.invoke('game-info-show',data),
+  closeGameInfo:()=>ipcRenderer.invoke('game-info-close'),
   onTrade:callback=>listen('trade',callback),
   onHealth:callback=>listen('health',callback),
   onBackend:callback=>listen('backend',callback),
