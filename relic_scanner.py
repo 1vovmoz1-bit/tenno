@@ -441,7 +441,7 @@ def reward_divider_bounds(image):
     x_min, x_max = round(w * .13), round(w * .87)
     best = None
     score = 0
-    for y in range(round(h * .30), round(h * .59), 3):
+    for y in range(round(h * .30), round(h * .50), 3):
         hits = []
         for x in range(x_min, x_max, 3):
             r, g, b = pixels[x, y]
