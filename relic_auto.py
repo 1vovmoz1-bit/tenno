@@ -416,6 +416,20 @@ class RelicAutoMonitor:
                 self.events.put(('relic_auto_unreadable', 'screen'))
             return False
 
+    def _visual_reward_frame(self):
+        """Fast read-only geometry gate, shared by log and visual detection."""
+        try:
+            from PIL import ImageGrab
+            from relic_scanner import reward_divider_bounds, reward_countdown_pixels
+            frame = (self.capture() if self.capture is not None else
+                     ImageGrab.grab(all_screens=False))
+            if (reward_divider_bounds(frame) is not None and
+                    reward_countdown_pixels(frame)):
+                return frame
+        except Exception:
+            pass
+        return None
+
     def _run(self):
         # Attach at EOF immediately to ignore old events from earlier sessions.
         self.tail.check()
@@ -432,9 +446,18 @@ class RelicAutoMonitor:
             if log_trigger:
                 self._report_status('log_signal')
                 signal_seen = self.now()
-                # Let Warframe finish drawing the selection interface.
-                if self._stop.wait(.55):
-                    break
+                # Log callbacks may arrive just after the reward UI appears.
+                # Prefer its proven four-slot geometry, and open pending ASAP.
+                frame = self._visual_reward_frame()
+                if frame is None:
+                    if self._stop.wait(.35):
+                        break
+                    frame = self._visual_reward_frame()
+                if frame is not None and self._scan(
+                        'screen', triggered_at=signal_seen,
+                        frame=frame, visual_confirmed=True):
+                    self._next_visual = self.now()+16
+                    continue
                 if self._scan('log', triggered_at=signal_seen):
                     self._next_visual = self.now()+16
                     continue
@@ -444,36 +467,18 @@ class RelicAutoMonitor:
                 for attempt in range(2):
                     if self._stop.wait(.75):
                         return
-                    # When EE.log confirms a reward screen but OCR still finds
-                    # nothing, show the overlay with unknown slots so failure
-                    # is visible instead of silently swallowing the trigger.
-                    if self._scan('log', triggered_at=signal_seen,
-                                  allow_empty=(attempt == 1)):
+                    # The final EE.log signal can arrive only AFTER selecting
+                    # the item. Never create a new empty overlay on that menu.
+                    if self._scan('log', triggered_at=signal_seen):
                         self._next_visual = self.now()+16
                         break
                     if self._selection_menu_visible:
-                        break  # Never show the unreadable overlay in this menu.
-                    if attempt == 1:
-                        # Even a failed OCR runtime must not silently discard
-                        # an EE.log-confirmed reward selection screen.
-                        self._mark_reward()
-                        self.events.put(('relic_auto_unreadable', None))
-                        self._next_visual = self.now()+16
+                        break
             elif self.screen_fallback_getter() and self.now() >= self._next_visual:
                 self._next_visual = self.now() + .9
                 if self.now() - self._last_success < 14:
                     continue  # Overlay may obscure the capture area.
-                # Checking four horizontal reward dividers plus countdown
-                # pixels avoids expensive OCR on every gameplay frame and
-                # makes the overlay appear before selecting a reward.
-                try:
-                    from PIL import ImageGrab
-                    from relic_scanner import reward_divider_bounds, reward_countdown_pixels
-                    frame = (self.capture() if self.capture is not None else
-                             ImageGrab.grab(all_screens=False))
-                    ready = (reward_divider_bounds(frame) is not None and
-                             reward_countdown_pixels(frame))
-                except Exception:
-                    ready = False
-                if ready and self._scan('screen', frame=frame, visual_confirmed=True):
+                # No Tesseract until four reward bars and countdown are visible.
+                frame = self._visual_reward_frame()
+                if frame is not None and self._scan('screen', frame=frame, visual_confirmed=True):
                     self._next_visual = self.now()+16
