@@ -161,7 +161,7 @@ function showRelicOverlay(payload){
     win.setAlwaysOnTop(true,'screen-saver');
     win.once('ready-to-show',()=>{if(!win.isDestroyed())win.showInactive();});
     win.webContents.once('did-finish-load',()=>{
-      if(!win.isDestroyed() && relicOverlay===win)win.webContents.send('relic-rewards',state);
+      if(!win.isDestroyed() && relicOverlay===win)win.webContents.send('relic-rewards',relicOverlayState||state);
     });
     win.loadFile(path.join(__dirname,'relic-overlay.html')).catch(err=>
       emit('health',{state:'Оверлей реликвий: '+err.message}));
