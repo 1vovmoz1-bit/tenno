@@ -128,6 +128,16 @@ function showRelicOverlay(payload){
   try{
     const state={...payload,matches:Array.isArray(payload?.matches)?payload.matches.map(item=>({...item})):[],
       currencyIcons:currencyIconUrls(__dirname,app.isPackaged)};
+    // The pending event creates the window once. Send OCR results to the SAME
+    // window to prevent flashes and delayed "ready-to-show" races.
+    if(relicOverlay && !relicOverlay.isDestroyed()){
+      relicOverlayState=state;
+      if(!relicOverlay.webContents.isLoading())relicOverlay.webContents.send('relic-rewards',state);
+      if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
+      const current=relicOverlay;
+      relicOverlayTimer=setTimeout(()=>{if(relicOverlay===current)hideRelicOverlay();},12500);
+      return;
+    }
     relicOverlayState=state;
     const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     const area=display.bounds;
