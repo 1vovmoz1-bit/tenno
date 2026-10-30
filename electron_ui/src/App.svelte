@@ -1006,6 +1006,7 @@
               {#key selectedOrder.id}
                 <div class="ux-order-panel-animate">
                   <div class="ux-order-selected"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="ux-status-pill" class:ux-muted-status={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
+                  <div class="ux-order-overlay-actions" style="display:flex;gap:8px;margin:7px 0 10px;"><button style="font-size:12px;padding:9px 12px;border:1px solid #a98451;background:#2e281e;color:#f4ce8d;border-radius:4px;" onclick={async()=>{const r=await window.tenno.showGameInfo({kind:'order',name:orderLabel(selectedOrder),type:selectedOrder.type,price:selectedOrder.platinum,quantity:selectedOrder.quantity,visible:selectedOrder.visible});if(!r?.ok)notice(r?.error||'Не удалось показать ордер',true);}}>◇ Ордер поверх игры</button><button style="font-size:12px;padding:9px;border:1px solid #4c5c63;color:#cbd6da;background:#132631;border-radius:4px;" onclick={()=>window.tenno.closeGameInfo()}>Скрыть</button></div>
                   <WfmQuickQuotes market={orderMarket} loading={orderMarketLoading} error={orderMarketError} itemUrl={wfmItemUrl(selectedOrder)}/>
                   <div class="ux-tabs ux-tabs-context" role="group" aria-label="Продажа или покупка">
                     <button class:active={orderDetailMode==='sell'} onclick={()=>{orderDetailMode='sell';confirmed='';}}>Продажа</button>
