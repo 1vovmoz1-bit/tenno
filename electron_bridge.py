@@ -937,7 +937,10 @@ class Engine:
             except queue.Empty:
                 continue
             try:
-                if name == 'relic_auto_detected':
+                if name == 'relic_auto_started':
+                    send({'event':'relic','value':{'matches':[], 'origin':str(data)[:20],
+                                                 'pending':True}})
+                elif name == 'relic_auto_detected':
                     _catalog, matches, origin, *timing = data
                     # Local price lookup must never block recognition or UI.
                     send({'event':'relic','value':{'matches':self._relic_match_rows(matches),
@@ -947,7 +950,7 @@ class Engine:
                 elif name == 'relic_auto_unreadable':
                     # The log confirmed a reward screen but OCR failed.
                     # Do not keep the overlay hidden or invent reward names.
-                    send({'event':'relic','value':{'matches':[], 'origin':'log',
+                    send({'event':'relic','value':{'matches':[], 'origin':data or 'log',
                                                  'ocr_error':True}})
                 elif name == 'relic_auto_closed':
                     # Relic lifecycle must not interfere with market publishing.

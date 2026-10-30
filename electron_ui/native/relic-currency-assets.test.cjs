@@ -29,5 +29,5 @@ test('packaged overlay points into dist, not the source public folder',()=>{
 test('native relic alert supplies icons in the existing payload',()=>{
   const main=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
   assert.match(main,/currencyIcons:currencyIconUrls\(__dirname,app\.isPackaged\)/);
-  assert.match(main,/win\.webContents\.send\('relic-rewards',state\)/);
+  assert.match(main,/win\.webContents\.send\('relic-rewards',relicOverlayState\|\|state\)/);
 });
