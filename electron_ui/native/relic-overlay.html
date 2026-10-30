@@ -67,9 +67,9 @@ const status=document.getElementById('status');
 const value=number=>Number.isFinite(number)&&number>=0?String(number):'—';
 // Unverified OCR fragments must never expose squad player names as rewards.
 const safeCaption=item=>{
-  if(item?.slug && item?.name)return item.name;
-  const raw=typeof item?.raw==='string'?item.raw.trim():'';
-  return /черт[её]ж|blueprint|prime|прайм|форма|forma/i.test(raw)?raw:'';
+  // Display only catalog-verified item names. OCR fragments can include
+  // background decorations or a partially occluded title.
+  return item?.slug && item?.name ? item.name : '';
 };
 const marketPrices=new Map();
 function updateRanking(){
@@ -113,11 +113,9 @@ window.tradeOverlay.onRelic(payload=>{
   const matches=indexed?Array.from({length:4},(_,i)=>source.find(item=>item.slot===i)):source;
   marketPrices.clear();
   const recognized=matches.filter(item=>typeof item?.slug==='string'&&item.slug).length;
-  status.textContent=recognized?
-    recognized+' / 4 НАЙДЕНО В WFM · ЦЕНЫ':
-    matches.some(item=>safeCaption(item))?
-      'НАЗВАНИЯ ПРОЧИТАНЫ · НЕТ СОВПАДЕНИЙ WFM':
-      'НАГРАДЫ НЕ РАСПОЗНАНЫ · ПРОВЕРЬ OCR';
+  status.textContent=payload?.pending?'РАСПОЗНАВАНИЕ НАГРАД…':
+    recognized?recognized+' / 4 НАЙДЕНО В WFM · ЦЕНЫ':
+      'НЕТ ПОДТВЕРЖДЁННЫХ НАЗВАНИЙ WFM';
   cards.forEach((card,i)=>{
     const item=matches[i];
     const slug=typeof item?.slug==='string'?item.slug:'';
@@ -125,7 +123,8 @@ window.tradeOverlay.onRelic(payload=>{
     card.classList.toggle('unresolved',!slug);
     // A readable OCR caption is useful even if WFM does not list the item
     // (e.g. Forma blueprint). Never invent a market price for that caption.
-    card.querySelector('.name').textContent=safeCaption(item)||item?.problem||'Не распознано';
+    card.querySelector('.name').textContent=payload?.pending?'Распознаю награду…':
+      safeCaption(item)||item?.problem||'Не распознано';
     card.querySelector('.ducats').textContent=value(item?.ducats);
     setPrices(card,item?.market);
     setCurrencyIcons(card,payload?.currencyIcons);
