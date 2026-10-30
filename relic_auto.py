@@ -384,8 +384,8 @@ class RelicAutoMonitor:
                     pass
             # Arm fast scene-exit checks only when the gold title band exists;
             # weak OCR palettes keep the conservative scene/countdown guards.
-            caption_visible = False
-            if self.recognize is None:
+            caption_visible = visual_confirmed
+            if self.recognize is None and not visual_confirmed:
                 try:
                     from relic_scanner import reward_caption_band
                     caption_visible = reward_caption_band(frame) is not None
