@@ -602,7 +602,9 @@ def read_reward_slot(image):
             prepared, lang='rus+eng', config='--psm 6', timeout=2.8)
     except (pytesseract.TesseractError, RuntimeError) as exc:
         raise RuntimeError('OCR награды недоступен') from exc
-    return ' '.join(value.split())
+    # Keep separate lines: OCR sometimes sees a decorative character above
+    # the genuine two-line title. The matcher tries adjacent title lines too.
+    return '\n'.join(line.strip() for line in value.splitlines() if line.strip())
 
 
 def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot):
