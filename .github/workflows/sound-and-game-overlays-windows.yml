@@ -1,0 +1,44 @@
+name: Sound and game overlays Windows
+on:
+  pull_request:
+    paths:
+      - 'electron_ui/native/main.cjs'
+      - 'electron_ui/native/overlay.html'
+      - 'electron_ui/native/game-info-*'
+      - 'electron_ui/native/trade-notification.*'
+      - 'electron_ui/native/*preload.cjs'
+      - 'electron_ui/src/App.svelte'
+      - 'electron_ui/src/ItemDatabase.svelte'
+      - '.github/workflows/sound-and-game-overlays-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  overlays-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: electron_ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install pinned desktop dependencies
+        run: npm ci
+      - name: Verify JavaScript syntax
+        run: |
+          node --check native/main.cjs
+          node --check native/trade-notification.cjs
+          node --check native/game-info-payload.cjs
+      - name: Test native WAV, resource guides, order preview, and notifications
+        run: node --test native/trade-notification.test.cjs native/game-info-overlay.test.cjs native/log-watcher.test.cjs native/relic-overlay.test.cjs
+      - name: Build production UI
+        run: npm run build
+      - name: Ensure WAV and original platinum art reach Windows package
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/audio/trade_notification.wav)) {throw "Missing bundled WAV"}
+          if (-not (Test-Path dist/wukong/ui/platinum.png)) {throw "Missing original platinum icon"}
