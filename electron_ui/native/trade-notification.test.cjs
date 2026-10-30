@@ -56,5 +56,5 @@ test('one native WAV owner; no browser autoplay or duplicate notification',()=>{
   assert.doesNotMatch(ui,/tradeAudio\.play\(/);
   assert.match(html,/id="sender"/);
   assert.match(html,/id="platinum"/);
-  assert.match(html,/file:\\/\\//);
+  assert.ok(html.includes('platinum.png'));
 });
