@@ -46,13 +46,8 @@ jobs:
         shell: pwsh
         run: |
           $wav = (Resolve-Path 'public/audio/trade_notification.wav').Path
-          & powershell.exe -NoProfile -NonInteractive -Command {
-            param($p)
-            $ErrorActionPreference='Stop'
-            $sound = New-Object System.Media.SoundPlayer($p)
-            $sound.Load()
-            if (-not $sound.IsLoadCompleted) {throw 'WAV could not be loaded'}
-          } -args $wav
+          $env:TENNO_AUDIO_PATH = $wav
+          & powershell.exe -NoProfile -NonInteractive -Command '$ErrorActionPreference="Stop"; $sound=New-Object System.Media.SoundPlayer($env:TENNO_AUDIO_PATH); $sound.Load(); if (-not $sound.IsLoadCompleted) {throw "WAV could not be loaded"}'
           if ($LASTEXITCODE -ne 0) { throw 'SoundPlayer decoder test failed' }
       - name: Prepare changed-files-only ZIP patch
         shell: pwsh
