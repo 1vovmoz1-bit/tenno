@@ -4,6 +4,7 @@ const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
 const {tradeSoundPath,playTradeAudio}=require('./trade-notification.cjs');
 const {currencyIconUrls}=require('./relic-currency-assets.cjs');
+const {gameInfoPayload}=require('./game-info-payload.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -15,7 +16,7 @@ const {clipboard}=require('electron');
 const diag=require('./worldstate-logs.cjs');
 const DEV_WINDOW_ICON=path.join(__dirname,'..','build','tenno_trade.ico');
 protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
-let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, loginWindow, authSession, loginTimer, lastMarketState;
+let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, gameInfoOverlay, gameInfoTimer, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
 let tradeSoundActive=false;
@@ -90,7 +91,7 @@ function overlayMessage(payload){
   try{
     if(overlay&&!overlay.isDestroyed())overlay.close();
     const dims=screen.getPrimaryDisplay().workArea;
-    const win=new BrowserWindow({width:420,height:128,x:dims.x+dims.width-440,y:dims.y+dims.height-156,
+    const win=new BrowserWindow({width:444,height:150,x:dims.x+dims.width-464,y:dims.y+dims.height-178,
       frame:false,resizable:false,skipTaskbar:true,alwaysOnTop:true,focusable:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'overlay-preload.cjs')}});
     overlay=win;
@@ -108,6 +109,41 @@ function overlayMessage(payload){
     if(overlayTimer)clearTimeout(overlayTimer);
     overlayTimer=setTimeout(()=>{if(!win.isDestroyed())win.close();},8500);
   }catch(err){emit('health',{state:'Ошибка баннера: '+err.message});}
+}
+function hideGameInfoOverlay(){
+  if(gameInfoTimer){clearTimeout(gameInfoTimer);gameInfoTimer=null;}
+  const win=gameInfoOverlay;gameInfoOverlay=null;
+  if(win&&!win.isDestroyed())win.close();
+}
+function showGameInfoOverlay(input){
+  const safe=gameInfoPayload(input);
+  if(!safe)return {ok:false,error:'Недопустимые данные справки или ордера'};
+  try{
+    hideGameInfoOverlay();
+    const bounds=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const width=Math.min(470,bounds.width-24),height=Math.min(280,bounds.height-24);
+    const win=new BrowserWindow({
+      x:bounds.x+bounds.width-width-20,y:bounds.y+Math.min(90,Math.max(0,bounds.height-height)),width,height,
+      frame:false,transparent:true,resizable:false,show:false,skipTaskbar:true,
+      focusable:false,alwaysOnTop:true,hasShadow:false,
+      webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
+        preload:path.join(__dirname,'overlay-preload.cjs')}
+    });
+    gameInfoOverlay=win;
+    win.setIgnoreMouseEvents(true,{forward:true});
+    win.setAlwaysOnTop(true,'screen-saver');
+    win.webContents.once('did-finish-load',()=>{
+      if(gameInfoOverlay===win&&!win.isDestroyed())win.webContents.send('game-info',{
+        ...safe,currencyIcons:currencyIconUrls(__dirname,app.isPackaged)});
+    });
+    win.once('ready-to-show',()=>{if(gameInfoOverlay===win&&!win.isDestroyed())win.showInactive();});
+    void win.loadFile(path.join(__dirname,'game-info-overlay.html')).catch(err=>{
+      emit('notice','Не удалось открыть оверлей: '+err.message);
+      if(gameInfoOverlay===win)hideGameInfoOverlay();
+    });
+    gameInfoTimer=setTimeout(()=>{if(gameInfoOverlay===win)hideGameInfoOverlay();},30000);
+    return {ok:true};
+  }catch(err){return {ok:false,error:String(err.message||err).slice(0,120)};}
 }
 // A separate click-through overlay: relic results must never replace WFM notifications.
 function hideRelicOverlay(){
@@ -395,6 +431,12 @@ app.whenReady().then(()=>{
   initMarketAuth();
   ipcMain.handle('health',()=>watcher.status());
   ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
+  ipcMain.handle('game-info-show',(event,data)=>event.sender===mainWindow?.webContents?
+    showGameInfoOverlay(data):{ok:false,error:'Оверлей недоступен'});
+  ipcMain.handle('game-info-close',event=>{
+    if(event.sender!==mainWindow?.webContents)return false;
+    hideGameInfoOverlay();return true;
+  });
   ipcMain.handle('api-call',async(_event,command,args)=>{
     const started=Date.now();
     const result=await forwardApiCall(engine,command,args);
