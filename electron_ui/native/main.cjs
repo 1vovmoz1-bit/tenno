@@ -2,7 +2,7 @@
 const {app,BrowserWindow,ipcMain,screen,dialog,session,shell,Menu,protocol,net,globalShortcut} = require('electron');
 const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
-const {tradeSoundPath,tradeSoundUrl,playTradeAudio}=require('./trade-notification.cjs');
+const {tradeSoundPath,playTradeAudio}=require('./trade-notification.cjs');
 const {currencyIconUrls}=require('./relic-currency-assets.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
@@ -18,6 +18,7 @@ protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard
 let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
+let tradeSoundActive=false;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
 function setLegacyBlocked(block){
@@ -97,15 +98,7 @@ function overlayMessage(payload){
     win.webContents.once('did-finish-load',()=>{
       // One visual banner and one WAV. Ignore late events from replaced windows.
       if(overlay!==win||win.isDestroyed())return;
-      win.webContents.send('trade',payload);
-      const audioPath=tradeSoundPath(__dirname,app.isPackaged);
-      void playTradeAudio(win.webContents,tradeSoundUrl(__dirname,app.isPackaged))
-        .then(()=>diag.append('trade_audio',{result:'started',file_exists:fs.existsSync(audioPath)}))
-        .catch(err=>{
-          diag.append('trade_audio',{result:'failed',error_type:String(err?.name||'Error').slice(0,60),
-            file_exists:fs.existsSync(audioPath)});
-          emit('notice','Звук торгового уведомления не воспроизведён. Проверь аудиоустройство и диагностику.');
-        });
+      win.webContents.send('trade',{...payload,currencyIcons:currencyIconUrls(__dirname,app.isPackaged)});
     });
     win.loadFile(path.join(__dirname,'overlay.html')).catch(err=>{
       diag.append('trade_audio',{result:'failed',error_type:'overlay_load'});
@@ -176,6 +169,22 @@ function alertTrade(payload,isTest=false){
   const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+' · '+payload.price+' пл.':'Новое торговое обращение'}`;
   const message={...payload,title,body,test:isTest};
   emit('trade',message);overlayMessage(message);
+  // Exactly one OS-level WAV, independent of Chromium's background autoplay.
+  // Consecutive WFM messages never layer sounds over each other.
+  if(!tradeSoundActive){
+    tradeSoundActive=true;
+    const audioPath=tradeSoundPath(__dirname,app.isPackaged);
+    void playTradeAudio(audioPath)
+      .then(()=>diag.append('trade_audio',{result:'completed',file_exists:true}))
+      .catch(err=>{
+        diag.append('trade_audio',{result:'failed',error_type:String(err?.message||'Error').slice(0,75),
+          file_exists:fs.existsSync(audioPath)});
+        emit('notice','Windows не воспроизвёл уведомление. Открой диагностику для причины.');
+      })
+      .finally(()=>{tradeSoundActive=false;});
+  }else{
+    diag.append('trade_audio',{result:'skipped_while_playing'});
+  }
   // The dedicated game banner owns the visual and the sound. Native Windows
   // notifications are intentionally not emitted: they duplicated the banner.
   if(!isTest){engine.request('inquiry',{sender:payload.sender,item:payload.item,price:payload.price}).catch(err=>emit('notice',err.message));}
