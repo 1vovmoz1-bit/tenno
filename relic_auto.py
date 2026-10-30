@@ -367,6 +367,21 @@ class RelicAutoMonitor:
                     # A countdown alone does not distinguish reward selection
                     # from the earlier relic-choosing phase.
                     return False
+            if visual_confirmed:
+                # The user may have picked a reward while OCR was running.
+                # Discard the old OCR result rather than showing it over the
+                # next menu; the pending banner closes immediately.
+                try:
+                    from relic_scanner import reward_divider_bounds, reward_countdown_pixels
+                    from PIL import ImageGrab
+                    latest = (self.capture() if self.capture is not None else
+                              ImageGrab.grab(all_screens=False))
+                    if (reward_divider_bounds(latest) is None or
+                            not reward_countdown_pixels(latest)):
+                        self.events.put(('relic_auto_closed', 'selection_finished_during_ocr'))
+                        return False
+                except Exception:
+                    pass
             # Arm fast scene-exit checks only when the gold title band exists;
             # weak OCR palettes keep the conservative scene/countdown guards.
             caption_visible = False
@@ -381,7 +396,7 @@ class RelicAutoMonitor:
             signature = RewardSignature.from_matches(matches)
             now = self.now()
             # Don't show the same 4 items repeatedly while the reward screen stays up.
-            if origin != 'log' and signature == self._last_signature and now-self._last_success < 24:
+            if origin != 'log' and not visual_confirmed and signature == self._last_signature and now-self._last_success < 24:
                 return False
             if origin == 'log' and signature == self._last_signature and now-self._last_success < 8:
                 return False
