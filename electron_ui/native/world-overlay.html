@@ -1,0 +1,45 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}html,body{margin:0;background:transparent;color:#f4e7d3;width:100%;height:100%;overflow:hidden}body{padding:6px;font:13px/1.25 'Segoe UI',sans-serif}
+.panel{height:100%;border:1px solid #ba9359;border-radius:8px;background:linear-gradient(145deg,#142934f6,#091823f9);box-shadow:0 8px 26px #0008; padding:13px 17px;display:flex;flex-direction:column;gap:9px}
+h1{margin:0;font:700 17px/1.3 'Noto Serif Display',Georgia,serif;color:#e5be7b;border-bottom:1px solid #96734d75;padding-bottom:8px;letter-spacing:.04em}
+h2{margin:0 0 6px;color:#ddb782;font-size:11px;letter-spacing:.06em}
+.cycles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.cycle{border:1px solid #445b60;padding:7px;background:#112936;border-radius:4px;min-width:0}
+.cycle strong{display:block;font-size:13px;color:#e8cf9e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cycle span{display:block;color:#b4c7cc;margin-top:2px;font-size:11px;overflow:hidden;text-overflow:ellipsis}
+.cycle time{display:block;font-size:12px;color:#b9dbea;margin-top:4px;font-variant-numeric:tabular-nums}
+.section{min-height:0}
+.rows{display:flex;flex-direction:column;gap:4px}
+.fissure{display:grid;grid-template-columns:76px 1fr 67px;gap:7px;align-items:center;min-width:0;background:#122937;border:1px solid #36525f;border-radius:4px;padding:5px 8px;font-size:11px}
+.fissure b{font-size:12px;color:#e5bd81}.fissure .place{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fissure small{color:#9bb3c0;font-size:10px}.fissure time{text-align:right;white-space:nowrap;color:#c3e2ee;font-variant-numeric:tabular-nums}
+.empty{color:#9fb6be;font-size:12px;padding:9px 0}
+footer{margin-top:auto;color:#8fa6b1;font-size:10px}
+</style></head><body><main class="panel"><h1>✧ TENNO TRADE · ЦИКЛЫ И РАЗЛОМЫ</h1><div class="cycles" id="cycles"></div><section class="section"><h2>РЕКВИЕМ · ОМНИЯ</h2><div class="rows" id="fissures"></div></section><footer>Свежие данные мирового состояния · окно закроется через 5 секунд</footer></main>
+<script>
+const safe=(v,max=80)=>String(v??'—').slice(0,max);
+const time=(expiry,now)=>{if(!expiry||expiry<=now)return '—';const s=Math.max(0,Math.floor(expiry-now));return s>=3600?Math.floor(s/3600)+' ч '+Math.floor(s%3600/60)+' мин':Math.floor(s/60)+' мин '+String(s%60).padStart(2,'0')+' с'};
+window.tradeOverlay.onGameInfo(data=>{
+ if(data?.kind!=='world')return;
+ const now=Number(data.now)||Math.floor(Date.now()/1000);
+ const cycles=document.getElementById('cycles');cycles.replaceChildren();
+ for(const key of ['earth','cetus','vallis','cambion']){
+   const c=(data.cycles||[]).find(v=>v.key===key);
+   const root=document.createElement('div');root.className='cycle';
+   const title=document.createElement('strong');title.textContent=({earth:'Земля',cetus:'Цетус',vallis:'Долина Сфер',cambion:'Деймос'})[key];
+   const state=document.createElement('span');state.textContent=c?.state||'Нет данных';
+   const clock=document.createElement('time');clock.textContent=time(c?.expiry,now);
+   root.append(title,state,clock);cycles.append(root);
+ }
+ const rows=document.getElementById('fissures');rows.replaceChildren();
+ if(!data.fissures?.length){const msg=document.createElement('div');msg.className='empty';msg.textContent='Нет подтверждённых активных разломов';rows.append(msg);return}
+ for(const f of data.fissures.slice(0,6)){
+   const row=document.createElement('div');row.className='fissure';
+   const tier=document.createElement('b');tier.textContent=safe(f.tier,20);
+   const where=document.createElement('div');where.className='place';where.textContent=safe(f.mission,40)+' · '+safe(f.node,70);
+   where.title=where.textContent;
+   const tm=document.createElement('time');tm.textContent=time(f.expiry,now);
+   const mode=document.createElement('small');mode.textContent=safe(f.mode,12);mode.style.gridColumn='2';
+   row.append(tier,where,tm,mode);rows.append(row);
+ }
+});
+</script></body></html>
