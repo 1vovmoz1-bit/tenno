@@ -1,5 +1,40 @@
-<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><style>
-*{box-sizing:border-box}body{margin:0;color:#f1ece0;font:14px 'Segoe UI',sans-serif;background:#0b1622;border:1px solid #daaf69;height:122px;padding:13px 18px}h4{color:#ecc88c;font-size:12px;letter-spacing:.12em;margin:0 0 7px}p{font-size:14px;margin:0;line-height:1.5;word-break:break-word}.bottom{font-size:11px;color:#899aaa;margin-top:8px}
-</style></head><body><audio id="trade-notification-audio" preload="none" aria-hidden="true"></audio><h4 id="title">TENNO TRADE</h4><p id="body">Торговое уведомление</p><div class="bottom">WARFRAME MARKET</div><script>
-window.tradeOverlay.onTrade(x=>{document.getElementById('title').textContent=x.title||'Торговое обращение';document.getElementById('body').textContent=x.body||'';});
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--gold:#d9b47c;--line:#735836;--blue:#9cb5c1}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
+body{padding:5px;color:#e9e6dd;font:13px/1.3 'Segoe UI Variable','Segoe UI',sans-serif}
+.panel{width:100%;height:100%;padding:10px 16px 11px;background:linear-gradient(125deg,#142b36f7,#091620f8 82%);border:1px solid var(--line);border-radius:7px;box-shadow:inset 0 0 0 1px #4b5a5870,0 8px 25px #000a;display:flex;flex-direction:column;gap:5px}
+.header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #92714965;padding-bottom:7px}
+.brand{font:700 14px/1 'Noto Serif Display',Georgia,serif;letter-spacing:.07em;color:var(--gold)}
+.source{font:10px/1.1 'Segoe UI',sans-serif;color:var(--blue);letter-spacing:.07em}
+.mid{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px}
+.sender{font:600 19px/1.2 'Noto Serif Display',Georgia,serif;color:#ffe4b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.price{display:flex;align-items:center;gap:5px;flex:0 0 auto;color:#e9c288;font-weight:700;font-size:21px;font-variant-numeric:tabular-nums}
+.price img{width:23px;height:23px;object-fit:contain}
+.item{margin:0;font-size:13px;color:#c4d3d9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.footer{color:#899fa9;font-size:10px;letter-spacing:.04em}
+[hidden]{display:none!important}
+</style></head>
+<body><div class="panel">
+<div class="header"><span class="brand">✧ TENNO TRADE</span><span class="source">WARFRAME MARKET</span></div>
+<div class="mid"><strong class="sender" id="sender">Торговое обращение</strong><span class="price" id="price" hidden><img id="platinum" alt=""><span id="amount"></span></span></div>
+<p class="item" id="item">Новое сообщение</p><small class="footer" id="status">Новое торговое обращение</small>
+</div><script>
+window.tradeOverlay.onTrade(data=>{
+  const sender=String(data?.sender||'Торговое обращение').slice(0,70);
+  const item=String(data?.item||'Новое сообщение WFM').slice(0,150);
+  document.getElementById('sender').textContent=sender;
+  document.getElementById('item').textContent=data?.test?'Проверка звукового уведомления':item;
+  document.getElementById('status').textContent=data?.test?'ТЕСТ · без отправки ордера':'ВХОДЯЩИЙ ЗАПРОС · проверь WFM';
+  const price=Number(data?.price);
+  const valid=!data?.test && data?.price!==null && data?.price!==undefined &&
+    Number.isFinite(price)&&price>=0;
+  document.getElementById('price').hidden=!valid;
+  if(valid)document.getElementById('amount').textContent=String(price);
+  const url=data?.currencyIcons?.platinum;
+  if(typeof url==='string' && /^file:\/\//.test(url) &&
+     /\/wukong\/ui\/platinum\.png$/i.test(url))document.getElementById('platinum').src=url;
+});
 </script></body></html>

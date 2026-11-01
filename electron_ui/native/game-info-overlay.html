@@ -1,0 +1,58 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<style>
+:root{--gold:#d9b37a;--line:#84643c;--muted:#9eb1bb}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;color:#e9e4dc}
+body{padding:6px;font:13px/1.3 'Segoe UI Variable','Segoe UI',sans-serif}
+main{height:100%;padding:15px 18px;background:linear-gradient(130deg,#172b35f7,#0a1722f9 90%);border:1px solid var(--line);border-radius:8px;box-shadow:inset 0 0 0 1px #384f5580,0 10px 23px #0009;display:flex;flex-direction:column;gap:10px}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid #8b6e445c;padding-bottom:9px}
+.brand{font:700 14px/1 'Noto Serif Display',Georgia,serif;letter-spacing:.06em;color:var(--gold)}
+.badge{font-size:10px;color:#c4cbd0;letter-spacing:.08em}
+h1{font:600 21px/1.15 'Noto Serif Display',Georgia,serif;color:#f6dfb7;margin:0;overflow-wrap:anywhere;max-height:50px;overflow:hidden}
+.summary{color:var(--muted);font-size:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:0;flex:1}
+.cell{border:1px solid #40515a8c;background:#0d202a96;padding:8px 10px;border-radius:4px;overflow:hidden}
+.cell small{display:block;color:#aa9b7e;letter-spacing:.06em;font-size:10px;margin-bottom:4px}
+.cell strong{display:block;color:#dee9e9;font-size:14px;line-height:1.24;overflow-wrap:anywhere;max-height:44px;overflow:hidden}
+.highlight{display:flex;align-items:center;gap:7px}
+.highlight img{width:25px;height:25px;object-fit:contain}
+.highlight strong{color:#eec386;font:700 25px/1 'Segoe UI',sans-serif}
+footer{color:#90a7ae;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style></head><body><main>
+<header><span class="brand">✧ TENNO TRADE · СПРАВОЧНИК</span><span id="kind" class="badge"></span></header>
+<h1 id="name"></h1><div class="summary" id="summary"></div>
+<div class="grid">
+ <div class="cell"><small id="label-a">ЛОКАЦИЯ</small><strong id="field-a">—</strong></div>
+ <div class="cell"><small id="label-b">ГДЕ ИСКАТЬ</small><strong id="field-b">—</strong></div>
+ <div class="cell"><small id="label-c">УСЛОВИЯ</small><strong id="field-c">—</strong></div>
+ <div class="cell"><small id="label-d">ИНСТРУМЕНТ</small><strong id="field-d">—</strong><div class="highlight" id="money" hidden><img id="icon" alt=""><strong id="price">—</strong></div></div>
+</div><footer id="footer">Справочные данные WFCD · проверь игровую локацию</footer>
+</main><script>
+const t=(id,value)=>{document.getElementById(id).textContent=String(value||'Не указано').slice(0,130)};
+window.tradeOverlay.onGameInfo(data=>{
+ if(data?.kind==='resource'){
+   t('kind',data.category==='Fish'?'РЫБАЛКА':'ДОБЫЧА');
+   t('name',data.name);t('summary',data.category==='Fish'?'Рыба · условия ловли':'Руда и минералы · место добычи');
+   t('label-a','ЛОКАЦИЯ');t('field-a',data.zone);
+   t('label-b','МЕСТО');t('field-b',data.habitat);
+   t('label-c',data.category==='Fish'?'ВРЕМЯ / ПОГОДА':'УСЛОВИЯ');t('field-c',data.phase);
+   t('label-d',data.category==='Fish'?'ПРИМАНКА · ИНСТРУМЕНТ':'ИНСТРУМЕНТ');
+   t('field-d',[data.bait,data.equipment].filter(Boolean).join(' · '));
+   t('footer','Только справочник · без OCR и отслеживания ресурсов');
+   document.getElementById('money').hidden=true;
+ }else if(data?.kind==='order'){
+   t('kind',data.visible===false?'СКРЫТЫЙ':'WFM ОРДЕР');
+   t('name',data.name);t('summary',data.type==='buy'?'Твой ордер покупки':'Твой ордер продажи');
+   t('label-a','ТИП');t('field-a',data.type==='buy'?'ПОКУПКА':'ПРОДАЖА');
+   t('label-b','КОЛИЧЕСТВО');t('field-b',data.quantity);
+   t('label-c','СТАТУС');t('field-c',data.visible===false?'Скрыт':'Активен');
+   t('label-d','ТВОЯ ЦЕНА');document.getElementById('field-d').textContent='';
+   const money=document.getElementById('money');money.hidden=false;
+   t('price',data.price);
+   const url=data?.currencyIcons?.platinum;
+   if(typeof url==='string' && /^file:\/\//.test(url) &&
+     /\/wukong\/ui\/platinum\.png$/i.test(url))document.getElementById('icon').src=url;
+   t('footer','Цена объявления WFM, не подтверждённая сделка');
+ }
+});
+</script></body></html>

@@ -2,8 +2,9 @@
 const {app,BrowserWindow,ipcMain,screen,dialog,session,shell,Menu,protocol,net,globalShortcut} = require('electron');
 const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
-const {tradeSoundPath,tradeSoundUrl,playTradeAudio}=require('./trade-notification.cjs');
+const {tradeSoundPath,playTradeAudio}=require('./trade-notification.cjs');
 const {currencyIconUrls}=require('./relic-currency-assets.cjs');
+const {gameInfoPayload}=require('./game-info-payload.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -15,9 +16,10 @@ const {clipboard}=require('electron');
 const diag=require('./worldstate-logs.cjs');
 const DEV_WINDOW_ICON=path.join(__dirname,'..','build','tenno_trade.ico');
 protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
-let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, loginWindow, authSession, loginTimer, lastMarketState;
+let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, gameInfoOverlay, gameInfoTimer, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
+let tradeSoundActive=false;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
 function setLegacyBlocked(block){
@@ -89,7 +91,7 @@ function overlayMessage(payload){
   try{
     if(overlay&&!overlay.isDestroyed())overlay.close();
     const dims=screen.getPrimaryDisplay().workArea;
-    const win=new BrowserWindow({width:420,height:128,x:dims.x+dims.width-440,y:dims.y+dims.height-156,
+    const win=new BrowserWindow({width:444,height:150,x:dims.x+dims.width-464,y:dims.y+dims.height-178,
       frame:false,resizable:false,skipTaskbar:true,alwaysOnTop:true,focusable:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'overlay-preload.cjs')}});
     overlay=win;
@@ -97,15 +99,7 @@ function overlayMessage(payload){
     win.webContents.once('did-finish-load',()=>{
       // One visual banner and one WAV. Ignore late events from replaced windows.
       if(overlay!==win||win.isDestroyed())return;
-      win.webContents.send('trade',payload);
-      const audioPath=tradeSoundPath(__dirname,app.isPackaged);
-      void playTradeAudio(win.webContents,tradeSoundUrl(__dirname,app.isPackaged))
-        .then(()=>diag.append('trade_audio',{result:'started',file_exists:fs.existsSync(audioPath)}))
-        .catch(err=>{
-          diag.append('trade_audio',{result:'failed',error_type:String(err?.name||'Error').slice(0,60),
-            file_exists:fs.existsSync(audioPath)});
-          emit('notice','Звук торгового уведомления не воспроизведён. Проверь аудиоустройство и диагностику.');
-        });
+      win.webContents.send('trade',{...payload,currencyIcons:currencyIconUrls(__dirname,app.isPackaged)});
     });
     win.loadFile(path.join(__dirname,'overlay.html')).catch(err=>{
       diag.append('trade_audio',{result:'failed',error_type:'overlay_load'});
@@ -115,6 +109,41 @@ function overlayMessage(payload){
     if(overlayTimer)clearTimeout(overlayTimer);
     overlayTimer=setTimeout(()=>{if(!win.isDestroyed())win.close();},8500);
   }catch(err){emit('health',{state:'Ошибка баннера: '+err.message});}
+}
+function hideGameInfoOverlay(){
+  if(gameInfoTimer){clearTimeout(gameInfoTimer);gameInfoTimer=null;}
+  const win=gameInfoOverlay;gameInfoOverlay=null;
+  if(win&&!win.isDestroyed())win.close();
+}
+function showGameInfoOverlay(input){
+  const safe=gameInfoPayload(input);
+  if(!safe)return {ok:false,error:'Недопустимые данные справки или ордера'};
+  try{
+    hideGameInfoOverlay();
+    const bounds=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const width=Math.min(470,bounds.width-24),height=Math.min(280,bounds.height-24);
+    const win=new BrowserWindow({
+      x:bounds.x+bounds.width-width-20,y:bounds.y+Math.min(90,Math.max(0,bounds.height-height)),width,height,
+      frame:false,transparent:true,resizable:false,show:false,skipTaskbar:true,
+      focusable:false,alwaysOnTop:true,hasShadow:false,
+      webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
+        preload:path.join(__dirname,'overlay-preload.cjs')}
+    });
+    gameInfoOverlay=win;
+    win.setIgnoreMouseEvents(true,{forward:true});
+    win.setAlwaysOnTop(true,'screen-saver');
+    win.webContents.once('did-finish-load',()=>{
+      if(gameInfoOverlay===win&&!win.isDestroyed())win.webContents.send('game-info',{
+        ...safe,currencyIcons:currencyIconUrls(__dirname,app.isPackaged)});
+    });
+    win.once('ready-to-show',()=>{if(gameInfoOverlay===win&&!win.isDestroyed())win.showInactive();});
+    void win.loadFile(path.join(__dirname,'game-info-overlay.html')).catch(err=>{
+      emit('notice','Не удалось открыть оверлей: '+err.message);
+      if(gameInfoOverlay===win)hideGameInfoOverlay();
+    });
+    gameInfoTimer=setTimeout(()=>{if(gameInfoOverlay===win)hideGameInfoOverlay();},30000);
+    return {ok:true};
+  }catch(err){return {ok:false,error:String(err.message||err).slice(0,120)};}
 }
 // A separate click-through overlay: relic results must never replace WFM notifications.
 function hideRelicOverlay(){
@@ -176,6 +205,22 @@ function alertTrade(payload,isTest=false){
   const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+' · '+payload.price+' пл.':'Новое торговое обращение'}`;
   const message={...payload,title,body,test:isTest};
   emit('trade',message);overlayMessage(message);
+  // Exactly one OS-level WAV, independent of Chromium's background autoplay.
+  // Consecutive WFM messages never layer sounds over each other.
+  if(!tradeSoundActive){
+    tradeSoundActive=true;
+    const audioPath=tradeSoundPath(__dirname,app.isPackaged);
+    void playTradeAudio(audioPath)
+      .then(()=>diag.append('trade_audio',{result:'completed',file_exists:true}))
+      .catch(err=>{
+        diag.append('trade_audio',{result:'failed',error_type:String(err?.message||'Error').slice(0,75),
+          file_exists:fs.existsSync(audioPath)});
+        emit('notice','Windows не воспроизвёл уведомление. Открой диагностику для причины.');
+      })
+      .finally(()=>{tradeSoundActive=false;});
+  }else{
+    diag.append('trade_audio',{result:'skipped_while_playing'});
+  }
   // The dedicated game banner owns the visual and the sound. Native Windows
   // notifications are intentionally not emitted: they duplicated the banner.
   if(!isTest){engine.request('inquiry',{sender:payload.sender,item:payload.item,price:payload.price}).catch(err=>emit('notice',err.message));}
@@ -386,6 +431,12 @@ app.whenReady().then(()=>{
   initMarketAuth();
   ipcMain.handle('health',()=>watcher.status());
   ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
+  ipcMain.handle('game-info-show',(event,data)=>event.sender===mainWindow?.webContents?
+    showGameInfoOverlay(data):{ok:false,error:'Оверлей недоступен'});
+  ipcMain.handle('game-info-close',event=>{
+    if(event.sender!==mainWindow?.webContents)return false;
+    hideGameInfoOverlay();return true;
+  });
   ipcMain.handle('api-call',async(_event,command,args)=>{
     const started=Date.now();
     const result=await forwardApiCall(engine,command,args);

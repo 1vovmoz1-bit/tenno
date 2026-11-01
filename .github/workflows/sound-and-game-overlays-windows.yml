@@ -1,0 +1,81 @@
+name: Sound and game overlays Windows
+on:
+  pull_request:
+    paths:
+      - 'electron_ui/native/main.cjs'
+      - 'electron_ui/native/overlay.html'
+      - 'electron_ui/native/game-info-*'
+      - 'electron_ui/native/trade-notification.*'
+      - 'electron_ui/native/*preload.cjs'
+      - 'electron_ui/src/App.svelte'
+      - 'electron_ui/src/ItemDatabase.svelte'
+      - '.github/workflows/sound-and-game-overlays-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  overlays-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: electron_ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install pinned desktop dependencies
+        run: npm ci
+      - name: Verify JavaScript syntax
+        run: |
+          node --check native/main.cjs
+          node --check native/trade-notification.cjs
+          node --check native/game-info-payload.cjs
+      - name: Test native WAV, resource guides, order preview, and notifications
+        run: node --test native/trade-notification.test.cjs native/game-info-overlay.test.cjs native/log-watcher.test.cjs native/relic-overlay.test.cjs
+      - name: Build production UI
+        run: npm run build
+      - name: Ensure WAV and original platinum art reach Windows package
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist/audio/trade_notification.wav)) {throw "Missing bundled WAV"}
+          if (-not (Test-Path dist/wukong/ui/platinum.png)) {throw "Missing original platinum icon"}
+      - name: Validate WAV with real Windows native decoder (no audio device needed)
+        shell: pwsh
+        run: |
+          $wav = (Resolve-Path 'public/audio/trade_notification.wav').Path
+          $env:TENNO_AUDIO_PATH = $wav
+          & powershell.exe -NoProfile -NonInteractive -Command '$ErrorActionPreference="Stop"; $sound=New-Object System.Media.SoundPlayer($env:TENNO_AUDIO_PATH); $sound.Load(); if (-not $sound.IsLoadCompleted) {throw "WAV could not be loaded"}'
+          if ($LASTEXITCODE -ne 0) { throw 'SoundPlayer decoder test failed' }
+      - name: Prepare changed-files-only ZIP patch
+        shell: pwsh
+        run: |
+          $files = @(
+            'electron_ui/native/main.cjs',
+            'electron_ui/native/trade-notification.cjs',
+            'electron_ui/native/trade-notification.test.cjs',
+            'electron_ui/native/overlay.html',
+            'electron_ui/native/overlay-preload.cjs',
+            'electron_ui/native/preload.cjs',
+            'electron_ui/native/game-info-overlay.html',
+            'electron_ui/native/game-info-payload.cjs',
+            'electron_ui/native/game-info-overlay.test.cjs',
+            'electron_ui/src/App.svelte',
+            'electron_ui/src/ItemDatabase.svelte'
+          )
+          New-Item -ItemType Directory -Path '../patch' -Force | Out-Null
+          foreach ($file in $files) {
+            if (-not (Test-Path "../$file")) { throw "Missing changed file: $file" }
+            $dest = Join-Path '..\patch' $file
+            New-Item -ItemType Directory -Path (Split-Path $dest) -Force | Out-Null
+            Copy-Item "../$file" $dest
+          }
+      - name: Upload patch with only modified files
+        uses: actions/upload-artifact@v4
+        with:
+          name: TENNO_PATCH_sound_resources_orders
+          path: patch/
+          if-no-files-found: error
+          retention-days: 30
