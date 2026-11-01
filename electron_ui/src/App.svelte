@@ -1046,7 +1046,36 @@
         <label class="ux-auto-setting"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Автоучёт только подтверждённых игровых обменов <span>При совпадении с ордером: последняя шт. — закрытие, иначе списание проданного количества. Неоднозначные сделки не списываются.</span></label>
       </div>
     {:else if page==='Аналитика'}
-      <div class="ux-page" aria-label="Аналитика торговли">
+      <div class="ux-page" aria-label="Аналитика инвентаря и торговых операций">
+        <div class="ux-tabs tenno-analytics-switch" role="group" aria-label="Режим аналитики">
+          <button class:active={analyticsFocus==='inventory'} onclick={()=>analyticsFocus='inventory'}>Мой инвентарь</button>
+          <button class:active={analyticsFocus==='trade'} onclick={()=>{analyticsFocus='trade';fetchStats();}}>История торговли</button>
+        </div>
+        {#if analyticsFocus==='inventory'}
+          <div class="ux-mini-stats tenno-inventory-valuation-stats">
+            <div><span>ПРЕДМЕТОВ</span><strong>{inventoryStats.totalItems}</strong></div>
+            <div><span>С ЦЕНОЙ WFM</span><strong>{inventoryStats.pricedItems}</strong></div>
+            <div><span>БЕЗ ЦЕНЫ</span><strong>{inventoryStats.unpricedItems}</strong></div>
+            <div><span>ОЦЕНКА В ПЛАТИНЕ</span><strong><span class="plat-inline"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt=""/>{inventoryStats.value.toLocaleString('ru-RU')}</span></strong></div>
+          </div>
+          <section class="ux-feature-panel tenno-inventory-valuation">
+            <div class="ux-section-head"><div><span class="ux-heading-symbol">◈</span><h2>Стоимость инвентаря</h2></div>
+              <button onclick={()=>choosePage('Инвентарь')}>Открыть инвентарь →</button>
+            </div>
+            <p class="ux-analytics-note">Приблизительная стоимость по сохранённым ценам продажи WFM. Не прибыль, не завершённые сделки и не гарантированная цена продажи. Без цены предметы не учитываются.</p>
+            <div class="tenno-valuation-groups">
+              {#each inventoryStats.byCategory as group}
+                <div><span>{group.category} · {group.items} предметов</span><strong>{group.value.toLocaleString('ru-RU')} пл.</strong></div>
+              {:else}<p class="ux-empty-compact">Инвентарь без проверенных цен. Синхронизируй инвентарь и обнови цены WFM.</p>{/each}
+            </div>
+            <h3>Самые ценные позиции</h3>
+            <div class="tenno-valuation-rows">
+              {#each inventoryStats.top as item}
+                <div><span title={item.name}>{item.name}</span><small>{item.quantity} шт. × {item.price} пл.</small><strong>{item.value.toLocaleString('ru-RU')} пл.</strong></div>
+              {/each}
+            </div>
+          </section>
+        {:else}
         <div class="ux-actionbar ux-analytics-toolbar"><label class="ux-period">Период <select bind:value={period} onchange={fetchStats}><option value="1d">За день</option><option value="7d">7 дней</option><option value="30d">30 дней</option><option value="all">Всё время</option></select></label><button class="ux-gold-button" onclick={fetchStats} disabled={!!busy}>↻ Обновить историю</button><button onclick={marketStats} disabled={!!busy}>Изучить 10 предметов рынка</button><span class="ux-analytics-note">Только подтверждённые игровые обмены</span></div>
         <div class="ux-mini-stats ux-analytics-stats"><div><span>ВЫРУЧКА</span><strong><span class="plat-inline">{#if platinumText(report?.revenue)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.revenue)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>РАСХОДЫ</span><strong><span class="plat-inline">{#if platinumText(report?.expenses)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.expenses)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>ДЕНЕЖНЫЙ ПОТОК</span><strong><span class="plat-inline">{#if platinumText(report?.cash_flow)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.cash_flow)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>ПРИБЫЛЬ С ИЗВЕСТНОЙ СЕБЕСТОИМОСТЬЮ</span><strong><span class="plat-inline">{#if platinumText(report?.known_profit)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.known_profit)}</span>{:else}<span>—</span>{/if}</span></strong><small>{report?.unknown_sales||0} продаж без себестоимости</small></div></div>
         <div class="ux-dual-layout ux-analytics-layout">
@@ -1086,6 +1115,7 @@
             <div class="ux-market-grid">{#each (marketMode==='volume'?[...market].sort((a,b)=>Number(b.volume||0)-Number(a.volume||0)):market) as row}<div class="ux-market-item"><strong>{row.name}</strong><span>Медиана <b><span class="plat-inline plat-inline-compact">{#if platinumText(row.median)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.median)}</span>{:else}<span>—</span>{/if}</span></b></span><span>Закрытых ордеров <b>{fmt(row.volume)}</b></span><span>Расчётный оборот <b><span class="plat-inline plat-inline-compact">{#if platinumText(row.turnover)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.turnover)}</span>{:else}<span>—</span>{/if}</span></b></span></div>{/each}</div>
           {:else}<div class="ux-market-empty"><span>◇</span><strong>Рыночная выборка не загружена</strong><p>Изучи 10 предметов, чтобы увидеть медиану, объём закрытых объявлений и расчётный оборот. Это не подтверждённые сделки.</p><button class="ux-gold-button" onclick={marketStats} disabled={!!busy}>Изучить рынок</button></div>{/if}
         </section>
+        {/if}
       </div>
     {:else if page==='База предметов'}
       <ItemDatabase/>
@@ -1120,7 +1150,13 @@
         {:else}<tr><td colspan="4" class="empty">Нет подтверждённых свежих данных о разломах</td></tr>{/each}
       </tbody></table></div></section></div>
     {:else if page==='Настройки'}
-      <div class="two-col"><section class="panel"><div class="panelhead"><h2>Уведомления</h2></div><p>Один баннер TENNO TRADE и один встроенный WAV при торговом сообщении.</p><button class="primary" onclick={sound}>Проверить уведомление и звук</button><div class="statusline"><span>EE.log</span><strong>{health.exists?'Подключен':'Недоступен'}</strong></div><div class="statusline"><span>Найдено WFM-меток</span><strong>{health.wfm||0}</strong></div><div class="code">{health.file||'Путь определится при запуске'}</div></section>
+      <div class="two-col"><section class="panel"><div class="panelhead"><h2>Уведомления</h2></div><p>Один баннер TENNO TRADE и один встроенный WAV при торговом сообщении.</p><button class="primary" onclick={sound}>Проверить уведомление и звук</button>
+          <div class="tenno-hotkey-settings">
+            <label for="world-overlay-key">Горячая клавиша циклов и разломов</label>
+            <input id="world-overlay-key" value={worldOverlayHotkey} placeholder="Control+Shift+O" onchange={e=>saveOverlayHotkey(e.currentTarget.value.trim())}/>
+            <button class="outline" onclick={showWorldOverlay}>Показать оверлей на 5 секунд</button>
+            <small>Нажми сочетание поверх игры. Не перехватывает мышь и клавиатуру. Пример: Control+Shift+O.</small>
+          </div><div class="statusline"><span>EE.log</span><strong>{health.exists?'Подключен':'Недоступен'}</strong></div><div class="statusline"><span>Найдено WFM-меток</span><strong>{health.wfm||0}</strong></div><div class="code">{health.file||'Путь определится при запуске'}</div></section>
       <section class="panel"><div class="panelhead"><h2>Торговля и безопасность</h2></div><div class="toolbar"><label>Статус на WFM</label><select value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div><label class="checkline"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Автоматически списывать только однозначно подтверждённые обмены</label><p class="muted">После перезапуска автоматическое списание выключено. Никаких повторных POST после ошибок WFM.</p><button onclick={logout}>Завершить WFM-сессию</button></section></div>
       <section class="panel"><div class="panelhead"><h2>Диагностика мировых событий</h2></div>
         <p>Запросы API, ответы сервера, причины отсутствия таймеров и ошибки Python записываются автоматически в UTF-8 TXT. Журнал не содержит токенов WFM, cookies или ответов API целиком.</p>
