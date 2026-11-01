@@ -2,6 +2,7 @@
   import {onMount} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import {publishBlockReason} from './inventory-publish-readiness.mjs';
+  import {inventoryValuation} from './inventory-analytics.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
@@ -13,7 +14,7 @@
 
   const nav=[
     {name:'Обзор',label:'Главная',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
-    {name:'Мои ордера',icon:'⇄'}, {name:'Торговые обращения',icon:'◉'},
+    {name:'Мои ордера',icon:'⇄'},
     {name:'Аналитика',icon:'▥'}, {name:'Реликвии и события',icon:'◇'}, {name:'Настройки',icon:'⚙'}
   ];
   let page=$state('Обзор');
@@ -72,7 +73,10 @@
   let orderMode=$state('table'), orderDetailMode=$state('sell'), orderSort=$state('name');
   let orderMarket=$state(null),orderMarketLoading=$state(false),orderMarketError=$state('');
   let orderMarketGeneration=0,urgentItemGeneration=0;
-  let analyticsMode=$state('summary'), marketMode=$state('top'), costExpanded=$state(false);
+  let analyticsMode=$state('summary'), analyticsFocus=$state('inventory'), marketMode=$state('top'), costExpanded=$state(false);
+  let worldOverlayHotkey=$state('Control+Shift+O');
+  const worldHotkeys=['Control+Shift+O','Control+Shift+P','Control+Shift+U','Control+Shift+Y','Control+Shift+F9','Control+Shift+F10','Control+Shift+F11','Control+Shift+F12'];
+  let inventoryStats=$derived(inventoryValuation(inventory));
 
   const isDesktop=()=>typeof window!=='undefined' && !!window.tenno;
   const fmt=v=>v===null||v===undefined||v===''?'—':String(v);
@@ -527,12 +531,20 @@
     finally{diagnosticsBusy=false;}
   }
   async function sound(){if(isDesktop())await window.tenno.test();}
+  async function saveOverlayHotkey(value){
+    if(!isDesktop())return;
+    const r=await window.tenno.overlayHotkeySet(value);
+    if(r?.ok){worldOverlayHotkey=r.hotkey;notice('Горячая клавиша сохранена: '+r.hotkey);}
+    else{notice(r?.error||'Невозможно зарегистрировать сочетание',true);const old=await window.tenno.overlayHotkeyGet();if(old?.ok)worldOverlayHotkey=old.hotkey;}
+  }
+  async function showWorldOverlay(){const r=await window.tenno.showWorldOverlay();if(!r?.ok)notice(r?.error||'Оверлей недоступен',true);}
   onMount(()=>{
     const wheelListener=installWorkspaceWheel(workspaceElement);
     const secondTicker=setInterval(()=>{clockNow=Math.floor(Date.now()/1000);},1000);
     const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
+    window.tenno.overlayHotkeyGet().then(r=>{if(r?.ok)worldOverlayHotkey=r.hotkey;}).catch(()=>{});
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
     unsubs.push(window.tenno.onTrade(x=>{
       if(!x.test)inquiries=[x,...inquiries].slice(0,80);
@@ -741,9 +753,9 @@
           <span class="stat-copy"><span class="stat-label">АКТИВНЫЕ ОРДЕРА</span><strong>{overviewOrdersLoaded?orders.filter(o=>o.visible!==false).length:(state.orders_count||0)}</strong><small>Warframe Market <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
-        <button class="command-stat stat-inquiries" onclick={()=>choosePage('Торговые обращения')} title="Открыть торговые обращения">
+        <button class="command-stat stat-inquiries" onclick={()=>choosePage('Аналитика')} title="Открыть аналитику инвентаря">
           <span class="stat-icon-wrap" aria-hidden="true"><img src="./wukong/ui/stat-inquiries.svg" alt=""/></span>
-          <span class="stat-copy"><span class="stat-label">ОБРАЩЕНИЯ</span><strong>{inquiries.length}</strong><small>В текущем сеансе <span aria-hidden="true">↗</span></small></span>
+          <span class="stat-copy"><span class="stat-label">ОЦЕНКА ИНВЕНТАРЯ</span><strong>{inventoryStats.pricedItems}</strong><small>Предметов с ценой WFM <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
         <div class="command-stat connection-stat" class:stat-online={state.connected}>
@@ -1001,72 +1013,38 @@
             {/if}
           </section>
           <aside class="ux-feature-panel ux-context-panel ux-order-market-context">
-            <div class="ux-section-head"><div><span class="ux-heading-symbol">✎</span><h2>{selectedOrder?'Ордер WFM':'Выбери ордер'}</h2></div></div>
+            <div class="ux-section-head ux-order-compact-head"><div><h2>{selectedOrder?'':'Выбери ордер'}</h2></div></div>
             {#if selectedOrder}
               {#key selectedOrder.id}
                 <div class="ux-order-panel-animate">
                   <div class="ux-order-selected"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="ux-status-pill" class:ux-muted-status={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
-                  <div class="ux-order-overlay-actions" style="display:flex;gap:8px;margin:7px 0 10px;"><button style="font-size:12px;padding:9px 12px;border:1px solid #a98451;background:#2e281e;color:#f4ce8d;border-radius:4px;" onclick={async()=>{const r=await window.tenno.showGameInfo({kind:'order',name:orderLabel(selectedOrder),type:selectedOrder.type,price:selectedOrder.platinum,quantity:selectedOrder.quantity,visible:selectedOrder.visible});if(!r?.ok)notice(r?.error||'Не удалось показать ордер',true);}}>◇ Ордер поверх игры</button><button style="font-size:12px;padding:9px;border:1px solid #4c5c63;color:#cbd6da;background:#132631;border-radius:4px;" onclick={()=>window.tenno.closeGameInfo()}>Скрыть</button></div>
-                  <WfmQuickQuotes market={orderMarket} loading={orderMarketLoading} error={orderMarketError} itemUrl={wfmItemUrl(selectedOrder)}/>
-                  <div class="ux-tabs ux-tabs-context" role="group" aria-label="Продажа или покупка">
-                    <button class:active={orderDetailMode==='sell'} onclick={()=>{orderDetailMode='sell';confirmed='';}}>Продажа</button>
-                    <button class:active={orderDetailMode==='buy'} onclick={()=>{orderDetailMode='buy';confirmed='';}}>Покупка</button>
+                  <div class="tenno-order-compact-market" aria-label="Три нижних цены продажи WFM">
+                    <div class="tenno-compact-market-label"><span>Продают онлайн · за 1 шт.</span><a href={wfmItemUrl(selectedOrder)} target="_blank" rel="noreferrer">WFM ↗</a></div>
+                    {#if orderMarketLoading}<p class="ux-empty-compact">Получаю предложения…</p>
+                    {:else if orderMarket?.sell_orders?.length}
+                      {#each orderMarket.sell_orders.slice(0,3) as seller,i}
+                        <div class="tenno-compact-seller" title={seller.name}>
+                          <span class="tenno-compact-seller-name">{i+1}. {seller.name}</span>
+                          <span class="tenno-compact-seller-stock">{seller.quantity} шт.</span>
+                          <strong><img src={platinumIcon} alt=""/>{seller.unit_price}</strong>
+                        </div>
+                      {/each}
+                    {:else}<p class="ux-empty-compact">{orderMarketError||'Нет предложений онлайн'}</p>{/if}
                   </div>
-                  {#if orderDetailMode==='sell'}
-                    <div class="ux-detail-body">
-                      <div class="ux-order-average ux-order-market-brief" aria-live="polite">
-                        <div class="ux-order-market-metrics">
-                          <div><span>Средняя SELL · онлайн</span><strong><span class="plat-inline">{#if platinumText(orderMarket?.average_sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(orderMarket.average_sell)}</span>{:else}<span>—</span>{/if}</span></strong></div>
-                          <div><span>Мин. SELL · онлайн</span><strong><span class="plat-inline">{#if platinumText(orderMarket?.best_sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(orderMarket.best_sell)}</span>{:else}<span>—</span>{/if}</span></strong></div>
-                        </div>
-                        <div class="ux-order-market-recent-heading">{orderMarket?.recent_sell_type==='recent'?'Последние изменения SELL':'Нижние цены SELL'} <small>· за шт.</small></div>
-                        <div class="ux-order-market-recent">
-                          {#each (orderMarket?.recent_sells||[]) as quote,i}
-                            <span title={quote.updated_at?`Обновлён ${new Date(quote.updated_at*1000).toLocaleString('ru-RU')}`:'Сопоставимое предложение онлайн'}><small>{i+1}</small><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>{quote.price}</span>
-                          {:else}<span class="ux-order-market-no-data">{orderMarketLoading?'Проверяем WFM…':orderMarketError?'Нет ответа WFM':'Недостаточно SELL онлайн'}</span>{/each}
-                        </div>
-                        <div class="ux-order-market-signal" class:ux-signal-raise={orderMarket?.price_guidance?.action==='raise'} class:ux-signal-lower={orderMarket?.price_guidance?.action==='lower'}>
-                          <strong>{orderMarket?.price_guidance?.action==='raise'?'↑ Можно повысить':orderMarket?.price_guidance?.action==='lower'?'↓ Стоит снизить':orderMarket?.price_guidance?.action==='hold'?'✓ Оставить цену':'◌ Нет надёжного сигнала'}</strong>
-                          {#if orderMarket?.price_guidance?.target!=null}<span>Ориентир: <span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{orderMarket.price_guidance.target}</span></span></span>{/if}
-                          <small>{orderMarket?.price_guidance?.message||(orderMarketLoading?'Сравниваем объявления…':orderMarketError?'Не удалось проверить цены':'Результат появится после получения данных.')}</small>
-                        </div>
-                        <small class="ux-order-market-disclaimer">{orderMarket?.sell_online_count!=null?`Сравнимых SELL: ${orderMarket.sell_online_count}. `:''}Это цены объявлений, не подтверждённые сделки. Совет справочный.</small>
-                      </div>
-                      <div class="ux-form-grid"><label>Твоя цена, пл.<input type="number" min="1" bind:value={platinum}/></label><label>Количество<input type="number" min="1" bind:value={quantity}/></label></div>
-                      {#if selectedOrder.type==='sell'}
-                        <button class="ux-gold-button ux-full" onclick={()=>orderAction('update')} disabled={!!busy}>{confirmed==='update'?'Подтвердить изменение':'Сохранить изменения'}</button>
-                      {:else}<p class="ux-warning">Это твой BUY-ордер. Изменить его как продажу нельзя.</p>{/if}
-                      {#if orderMarketError}<p class="ux-warning">{orderMarketError}</p>{/if}
-                    </div>
-                  {:else}
-                    <div class="ux-detail-body ux-buy-orders-body">
-                      <div class="ux-market-side-label">Покупатели этого предмета · WFM</div>
-                      {#if orderMarketLoading}<p class="ux-empty-compact">Получаем предложения…</p>
-                      {:else if orderMarket?.buy_orders?.length}
-                        <div class="ux-buyer-list">
-                          {#each orderMarket.buy_orders as buyer,i}
-                            <div class="ux-buyer-row">
-                              <div><strong>{buyer.name}</strong><small>{buyer.status==='offline'?'Не в сети':'Онлайн'} · {buyer.quantity} шт.</small></div>
-                              <strong><span class="plat-inline">{#if platinumText(buyer.unit_price)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(buyer.unit_price)}</span>{:else}<span>—</span>{/if}</span></strong>
-                            </div>
-                          {/each}
-                        </div>
-                        <p class="ux-order-footnote">Показаны {orderMarket.buy_orders.length} из {orderMarket.buy_total} публичных BUY-ордеров. Цены указаны за штуку.</p>
-                      {:else}<p class="ux-empty-compact">{orderMarketError||'Предложений на покупку пока нет.'}</p>{/if}
-                    </div>
-                  {/if}
+                  <div class="tenno-order-compact-edit">
+                    <label>Твоя цена, пл.<input type="number" min="1" bind:value={platinum}/></label>
+                    <label>Количество<input type="number" min="1" bind:value={quantity}/></label>
+                  </div>
+                  {#if selectedOrder.type==='sell'}
+                    <button class="ux-gold-button ux-full tenno-compact-update" onclick={()=>orderAction('update')} disabled={!!busy}>{confirmed==='update'?'Подтвердить изменение':'Сохранить изменения'}</button>
+                  {:else}<p class="ux-warning">BUY-ордер редактируется через WFM.</p>{/if}
                 </div>
               {/key}
             {:else}<div class="ux-context-empty"><div class="ux-empty-emblem">⇄</div><h3>Выбери ордер</h3><p>Одно нажатие покажет продажу и предложения покупателей справа.</p><span>{orders.length} ордеров загружено</span></div>{/if}
           </aside>
         </div>
-        <section class="ux-feature-panel ux-inquiries-strip"><div class="ux-section-head"><div><span class="ux-heading-symbol">◎</span><h2>Торговые обращения</h2><span class="ux-counter">{inquiries.length}</span></div><button class="ux-text-link" onclick={()=>choosePage('Торговые обращения')}>Перейти к обращениям →</button></div>
-          {#if inquiries.length}<div class="ux-inquiry-preview">{#each inquiries.slice(0,3) as e}<div><strong>{e.sender}</strong><span>{fmt(e.item)} · <span class="plat-inline plat-inline-compact">{#if platinumText(e.price)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(e.price)}</span>{:else}<span>—</span>{/if}</span></span><button onclick={()=>copyReply(e)}>Копировать ответ</button></div>{/each}</div>{:else}<p class="ux-empty-compact">Новых обращений нет. Этот блок не мешает управлению ордерами.</p>{/if}
-        </section>
         <label class="ux-auto-setting"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Автоучёт только подтверждённых игровых обменов <span>При совпадении с ордером: последняя шт. — закрытие, иначе списание проданного количества. Неоднозначные сделки не списываются.</span></label>
       </div>
-    {:else if page==='Торговые обращения'}
-      <section class="panel"><div class="panelhead"><h2>Входящие WFM</h2><span class="muted">Только торговые сообщения</span></div><div class="table-scroll"><table><thead><tr><th>ВРЕМЯ</th><th>ИГРОК</th><th>ПРЕДМЕТ</th><th>ЦЕНА</th><th>ДЕЙСТВИЕ</th></tr></thead><tbody>{#each inquiries as e}<tr><td>{e.timestamp?new Date(e.timestamp).toLocaleTimeString('ru-RU'):'—'}</td><td>{e.sender}</td><td>{fmt(e.item)}</td><td><span class="plat-inline">{#if platinumText(e.price)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(e.price)}</span>{:else}<span>—</span>{/if}</span></td><td><button onclick={()=>copyReply(e)}>Копировать ответ</button></td></tr>{:else}<tr><td colspan="5" class="empty">Пока нет торговых обращений</td></tr>{/each}</tbody></table></div></section>
     {:else if page==='Аналитика'}
       <div class="ux-page" aria-label="Аналитика торговли">
         <div class="ux-actionbar ux-analytics-toolbar"><label class="ux-period">Период <select bind:value={period} onchange={fetchStats}><option value="1d">За день</option><option value="7d">7 дней</option><option value="30d">30 дней</option><option value="all">Всё время</option></select></label><button class="ux-gold-button" onclick={fetchStats} disabled={!!busy}>↻ Обновить историю</button><button onclick={marketStats} disabled={!!busy}>Изучить 10 предметов рынка</button><span class="ux-analytics-note">Только подтверждённые игровые обмены</span></div>
