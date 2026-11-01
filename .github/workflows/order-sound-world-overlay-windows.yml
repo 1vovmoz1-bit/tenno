@@ -1,0 +1,83 @@
+name: Order sound analytics and world overlay Windows
+on:
+  pull_request:
+    paths:
+      - 'electron_ui/native/main.cjs'
+      - 'electron_ui/native/log-watcher*'
+      - 'electron_ui/native/game-info-*'
+      - 'electron_ui/native/world-overlay*'
+      - 'electron_ui/native/preload.cjs'
+      - 'electron_ui/native/ux-three-pages.test.cjs'
+      - 'electron_ui/native/order-compact-ui.test.cjs'
+      - 'electron_ui/src/App.svelte'
+      - 'electron_ui/src/theme.css'
+      - 'electron_ui/src/inventory-analytics*'
+      - '.github/workflows/order-sound-world-overlay-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  desktop-regression:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install pinned dependencies
+        working-directory: electron_ui
+        run: npm ci
+      - name: Check syntax and no extra dependencies
+        working-directory: electron_ui
+        run: |
+          node --check native/main.cjs
+          node --check native/world-overlay-utils.cjs
+          node --check native/log-watcher.cjs
+          node --check native/game-info-payload.cjs
+      - name: Test WFM Russian whispers, one sound, compact orders, world hotkey, analytics
+        working-directory: electron_ui
+        run: node --test native/log-watcher.test.cjs native/trade-whisper-ru.test.cjs native/trade-notification.test.cjs native/world-overlay-utils.test.cjs native/order-compact-ui.test.cjs native/game-info-overlay.test.cjs native/ux-three-pages.test.cjs native/worldstate-view.test.cjs src/inventory-analytics.test.mjs
+      - name: Production Vite build
+        working-directory: electron_ui
+        run: npm run build
+      - name: Verify packaged world overlay HTML and sound
+        shell: pwsh
+        run: |
+          foreach ($path in @('electron_ui/native/world-overlay.html','electron_ui/dist/audio/trade_notification.wav')) {
+            if (-not (Test-Path $path)) { throw "Missing build resource: $path" }
+          }
+      - name: Prepare changed files only
+        shell: pwsh
+        run: |
+          $paths = @(
+            'electron_ui/native/main.cjs',
+            'electron_ui/native/preload.cjs',
+            'electron_ui/native/log-watcher.cjs',
+            'electron_ui/native/game-info-payload.cjs',
+            'electron_ui/native/game-info-overlay.html',
+            'electron_ui/native/game-info-overlay.test.cjs',
+            'electron_ui/native/world-overlay.html',
+            'electron_ui/native/world-overlay-utils.cjs',
+            'electron_ui/native/world-overlay-utils.test.cjs',
+            'electron_ui/native/order-compact-ui.test.cjs',
+            'electron_ui/native/trade-whisper-ru.test.cjs',
+            'electron_ui/native/ux-three-pages.test.cjs',
+            'electron_ui/src/App.svelte',
+            'electron_ui/src/theme.css',
+            'electron_ui/src/inventory-analytics.mjs',
+            'electron_ui/src/inventory-analytics.test.mjs'
+          )
+          foreach ($file in $paths) {
+            if (-not (Test-Path $file)) { throw "Missing patch file: $file" }
+            $target = Join-Path 'patch' $file
+            New-Item -ItemType Directory -Path (Split-Path $target) -Force | Out-Null
+            Copy-Item $file $target
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TENNO_PATCH_orders_sound_analytics_world_hotkey
+          path: patch/
+          if-no-files-found: error
+          retention-days: 30
