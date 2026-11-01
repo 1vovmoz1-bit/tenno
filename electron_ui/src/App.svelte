@@ -9,7 +9,7 @@
   import {modCardTheme, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
   import './mod-frame-reforged.css';
-  import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus} from './worldstate-view.mjs';
+  import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureMode} from './worldstate-view.mjs';
 
   const nav=[
     {name:'Обзор',label:'Главная',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
@@ -226,7 +226,7 @@
     });
   });
   let extraWorldCycles=$derived((world.cycles||[]).filter(e=>!cycleLocations.some(x=>x.key===e.key)));
-  let freshFissures=$derived((world.fissures||[]).filter(e=>Number.isFinite(Number(e.expiry)) && Number(e.expiry)>clockNow));
+  let freshFissures=$derived(sortFissures((world.fissures||[]).filter(e=>Number.isFinite(Number(e.expiry)) && Number(e.expiry)>clockNow)));
   let hasCycleData=$derived(overviewCycles.some(c=>c.available));
 
   function cycleRemaining(expiry){
@@ -1138,7 +1138,7 @@
         {/each}
       </section><section class="panel"><div class="panelhead"><h2>Разломы Бездны</h2></div><div class="table-scroll fissures"><table><thead><tr><th>УРОВЕНЬ</th><th>МИССИЯ</th><th>МЕСТО</th><th>ДО КОНЦА</th></tr></thead><tbody>
         {#each freshFissures as e (e.identity)}
-          <tr><td>{e.tier||e.name||'—'}</td><td>{e.mission||e.state||'—'}</td><td>{e.node||'—'}</td><td>{cycleRemaining(e.expiry)}</td></tr>
+          <tr class:fissure-featured={['Реквием','Омния'].includes(e.tier||e.name)}><td class="fissure-tier-cell"><span class="fissure-tier">{e.tier||e.name||'—'}</span><span class="fissure-mode" class:fissure-steel={e.is_hard===true} class:fissure-mode-unknown={e.is_hard==null} title={fissureMode(e.is_hard)}>{fissureMode(e.is_hard)}</span></td><td>{e.mission||e.state||'—'}</td><td>{e.node||'—'}</td><td>{cycleRemaining(e.expiry)}</td></tr>
         {:else}<tr><td colspan="4" class="empty">Нет подтверждённых свежих данных о разломах</td></tr>{/each}
       </tbody></table></div></section></div>
     {:else if page==='Настройки'}
