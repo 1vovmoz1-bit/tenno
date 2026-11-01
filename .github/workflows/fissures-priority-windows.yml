@@ -1,0 +1,71 @@
+name: Fissure priority and Steel Path Windows
+on:
+  pull_request:
+    paths:
+      - 'world_events.py'
+      - 'test_fissure_priority_modes.py'
+      - 'test_fissure_localization_116.py'
+      - 'electron_ui/src/App.svelte'
+      - 'electron_ui/src/worldstate-view.mjs'
+      - 'electron_ui/src/theme.css'
+      - 'electron_ui/native/worldstate-view.test.cjs'
+      - '.github/workflows/fissures-priority-windows.yml'
+  workflow_dispatch:
+
+jobs:
+  fissure-regression:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Python runtime requirements
+        run: python -m pip install -r requirements.txt
+      - name: Compile worldstate parser
+        run: python -m py_compile world_events.py
+      - name: Priority and difficulty coverage
+        run: python -m unittest -v test_fissure_priority_modes test_fissure_localization_116 test_world_events_073 test_worldstate_official_fallback_115 test_worldstate_fallback_107 test_worldstate_crosspanel_113
+      - name: Python regression suite
+        run: python -m unittest discover -p 'test_*.py' -q
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: electron_ui/package-lock.json
+      - name: Install locked frontend dependencies
+        working-directory: electron_ui
+        run: npm ci
+      - name: Fissure table and worldstate fallback tests
+        working-directory: electron_ui
+        run: node --test native/worldstate-view.test.cjs native/worldstate-logs.test.cjs native/cycle-worldstate-retry.test.cjs
+      - name: Production Svelte build
+        working-directory: electron_ui
+        run: npm run build
+      - name: Prepare changed files only
+        shell: pwsh
+        run: |
+          $paths = @(
+            'world_events.py',
+            'test_fissure_priority_modes.py',
+            'test_fissure_localization_116.py',
+            'electron_ui/src/App.svelte',
+            'electron_ui/src/worldstate-view.mjs',
+            'electron_ui/src/theme.css',
+            'electron_ui/native/worldstate-view.test.cjs'
+          )
+          New-Item -ItemType Directory -Path patch -Force | Out-Null
+          foreach ($path in $paths) {
+            if (-not (Test-Path $path)) { throw "Patch source missing: $path" }
+            $destination = Join-Path patch $path
+            New-Item -ItemType Directory -Path (Split-Path $destination) -Force | Out-Null
+            Copy-Item $path $destination
+          }
+      - name: Upload small ZIP patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: TENNO_PATCH_fissures_priority_steel_path
+          path: patch/
+          if-no-files-found: error
+          retention-days: 30

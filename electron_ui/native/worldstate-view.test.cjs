@@ -41,3 +41,42 @@ test('events table renders explicit fissure schema and verified time',()=>{
   assert.match(component,/cycleRemaining\(e\.expiry\)/);
   assert.match(component,/page==='Реликвии и события'\) && isDesktop\(\)\)fetchWorld/);
 });
+
+
+test('Requiem/Omnia remain at top regardless of timer and stable within tier',async()=>{
+  const {sortFissures}=await view;
+  const input=[
+    {identity:'l',tier:'Лит',expiry:1001},
+    {identity:'om2',tier:'Омния',expiry:1700},
+    {identity:'r2',tier:'Реквием',expiry:1900},
+    {identity:'om1',tier:'Омния',expiry:1500},
+    {identity:'r1',tier:'Реквием',expiry:1800},
+    {identity:'a',tier:'Акси',expiry:1000},
+    {identity:'n',tier:'Нео',expiry:1200},
+    {identity:'m',tier:'Мезо',expiry:1300}
+  ];
+  const snapshot=JSON.stringify(input);
+  assert.deepEqual(sortFissures(input).map(x=>x.identity),
+    ['r1','r2','om1','om2','l','m','n','a']);
+  assert.equal(JSON.stringify(input),snapshot,'Do not mutate live worldstate');
+  assert.deepEqual(sortFissures(null),[]);
+});
+
+test('mode says Steel Path only when API explicitly supplies true',async()=>{
+  const {fissureMode}=await view;
+  assert.equal(fissureMode(true),'Стальной путь');
+  assert.equal(fissureMode(false),'Обычная');
+  for(const other of [undefined,null,0,1,'true','false']) {
+    assert.equal(fissureMode(other),'Неизвестно');
+  }
+});
+
+test('fissure layout uses compact second line, not an extra table column',()=>{
+  const css=fs.readFileSync(path.join(__dirname,'../src/theme.css'),'utf8');
+  assert.match(component,/freshFissures=\$derived\(sortFissures\(/);
+  assert.match(component,/class="fissure-tier-cell"/);
+  assert.match(component,/class="fissure-mode"/);
+  assert.match(component,/fissureMode\(e\.is_hard\)/);
+  assert.match(css,/\.fissures \.fissure-mode/);
+  assert.match(component,/<th>УРОВЕНЬ<\/th><th>МИССИЯ<\/th><th>МЕСТО<\/th><th>ДО КОНЦА<\/th>/);
+});
