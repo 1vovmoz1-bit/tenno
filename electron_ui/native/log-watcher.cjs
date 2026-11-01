@@ -6,7 +6,7 @@ const path = require('node:path');
 const {EventEmitter} = require('node:events');
 
 const EE_LOG = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),'AppData','Local'), 'Warframe', 'EE.log');
-const FROM = /@From\s+\[?([A-Za-z0-9_.#-]{2,40})\]?[\ue000-\uf8ff]*\s*(?:\[[^\]\n]{1,24}\]\s*)?:/i;
+const FROM = /@From\s+\[?([A-Za-z0-9_.#-]{2,40})\]?[^\r\n:]{0,28}:/i;
 const TRADE = /\bwant\s+to\s+(?:buy|sell)\s*:?\s*(.+?)\s+for\s+(\d{1,7})\s+platinum\b/i;
 const TRADE_RU = /(?:хочу\s+купить|хочу\s+продать)\s*:\s*(.+?)\s+за\s+(\d{1,7})\s+платин(?:ы|у)?/i;
 const IRC_FROM = /\bIRC\s+in:\s*\[?([A-Za-z0-9_.#-]{2,40})\]?\s*:/i;
