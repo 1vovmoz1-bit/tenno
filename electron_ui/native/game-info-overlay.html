@@ -40,19 +40,7 @@ window.tradeOverlay.onGameInfo(data=>{
    t('field-d',[data.bait,data.equipment].filter(Boolean).join(' · '));
    t('footer','Только справочник · без OCR и отслеживания ресурсов');
    document.getElementById('money').hidden=true;
- }else if(data?.kind==='order'){
-   t('kind',data.visible===false?'СКРЫТЫЙ':'WFM ОРДЕР');
-   t('name',data.name);t('summary',data.type==='buy'?'Твой ордер покупки':'Твой ордер продажи');
-   t('label-a','ТИП');t('field-a',data.type==='buy'?'ПОКУПКА':'ПРОДАЖА');
-   t('label-b','КОЛИЧЕСТВО');t('field-b',data.quantity);
-   t('label-c','СТАТУС');t('field-c',data.visible===false?'Скрыт':'Активен');
-   t('label-d','ТВОЯ ЦЕНА');document.getElementById('field-d').textContent='';
-   const money=document.getElementById('money');money.hidden=false;
-   t('price',data.price);
-   const url=data?.currencyIcons?.platinum;
-   if(typeof url==='string' && /^file:\/\//.test(url) &&
-     /\/wukong\/ui\/platinum\.png$/i.test(url))document.getElementById('icon').src=url;
-   t('footer','Цена объявления WFM, не подтверждённая сделка');
+
  }
 });
 </script></body></html>

@@ -5,6 +5,7 @@ const {TradeLogWatcher}=require('./log-watcher.cjs');
 const {tradeSoundPath,playTradeAudio}=require('./trade-notification.cjs');
 const {currencyIconUrls}=require('./relic-currency-assets.cjs');
 const {gameInfoPayload}=require('./game-info-payload.cjs');
+const {DEFAULT,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -20,6 +21,8 @@ let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOve
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
 let tradeSoundActive=false;
+let worldOverlayWindow=null,worldOverlayTimer=null,worldOverlayKey=DEFAULT,worldOverlayBusy=false;
+let lastWorldState=null,lastWorldReceived=0;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
 function setLegacyBlocked(block){
@@ -141,9 +144,65 @@ function showGameInfoOverlay(input){
       emit('notice','Не удалось открыть оверлей: '+err.message);
       if(gameInfoOverlay===win)hideGameInfoOverlay();
     });
-    gameInfoTimer=setTimeout(()=>{if(gameInfoOverlay===win)hideGameInfoOverlay();},30000);
+    gameInfoTimer=setTimeout(()=>{if(gameInfoOverlay===win)hideGameInfoOverlay();},5000);
     return {ok:true};
   }catch(err){return {ok:false,error:String(err.message||err).slice(0,120)};}
+}
+function hideWorldOverlay(){
+  if(worldOverlayTimer){clearTimeout(worldOverlayTimer);worldOverlayTimer=null;}
+  const win=worldOverlayWindow;worldOverlayWindow=null;
+  if(win&&!win.isDestroyed())win.close();
+}
+async function triggerWorldOverlay(){
+  if(worldOverlayBusy)return {ok:false,error:'События уже загружаются'};
+  worldOverlayBusy=true;
+  try{
+    // Worldstate is refreshed by the app already. Reuse that verified snapshot
+    // on a hotkey, instead of delaying the game overlay behind an HTTP request.
+    let reply={ok:false,data:null};
+    if(lastWorldState && Date.now()-lastWorldReceived<120000){
+      reply={ok:true,data:lastWorldState};
+    }else{
+      try{reply=await forwardApiCall(engine,'world',{});}
+      catch(err){diag.append('world_overlay',{result:'unavailable',error_type:String(err?.name||'Error').slice(0,35)});}
+      if(reply.ok){lastWorldState=reply.data;lastWorldReceived=Date.now();}
+    }
+    const data=safeWorldOverlay(reply.ok?reply.data:{});
+    hideWorldOverlay();
+    const bounds=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const width=Math.min(610,bounds.width-22),height=Math.min(450,bounds.height-22);
+    const win=new BrowserWindow({
+      x:bounds.x+bounds.width-width-12,y:bounds.y+Math.min(70,Math.max(0,bounds.height-height)),
+      width,height,frame:false,transparent:true,show:false,focusable:false,
+      resizable:false,skipTaskbar:true,alwaysOnTop:true,hasShadow:false,
+      webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
+        preload:path.join(__dirname,'overlay-preload.cjs')}
+    });
+    worldOverlayWindow=win;
+    win.setIgnoreMouseEvents(true,{forward:true});
+    win.setAlwaysOnTop(true,'screen-saver');
+    win.webContents.once('did-finish-load',()=>{
+      if(worldOverlayWindow===win&&!win.isDestroyed())win.webContents.send('game-info',{kind:'world',...data});
+    });
+    win.once('ready-to-show',()=>{
+      if(worldOverlayWindow!==win||win.isDestroyed())return;
+      win.showInactive();
+      // Exactly five seconds from actual visibility, not from file loading.
+      worldOverlayTimer=setTimeout(()=>{if(worldOverlayWindow===win)hideWorldOverlay();},5000);
+    });
+    void win.loadFile(path.join(__dirname,'world-overlay.html')).catch(err=>{
+      diag.append('world_overlay',{result:'failed',reason:String(err?.name||'Error').slice(0,40)});
+      if(worldOverlayWindow===win)hideWorldOverlay();
+    });
+    return {ok:true,hotkey:worldOverlayKey,source:reply.ok?'live':'unavailable'};
+  }finally{worldOverlayBusy=false;}
+}
+function registerWorldHotkey(){
+  if(process.platform!=='win32')return;
+  worldOverlayKey=loadHotkey(app.getPath('userData'));
+  if(!globalShortcut.register(worldOverlayKey,()=>{void triggerWorldOverlay();})){
+    emit('notice',worldOverlayKey+' занят — выбери другую клавишу в настройках');
+  }
 }
 // A separate click-through overlay: relic results must never replace WFM notifications.
 function hideRelicOverlay(){
@@ -431,6 +490,21 @@ app.whenReady().then(()=>{
   initMarketAuth();
   ipcMain.handle('health',()=>watcher.status());
   ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
+  ipcMain.handle('overlay-hotkey-get',()=>({ok:true,hotkey:worldOverlayKey}));
+  ipcMain.handle('overlay-hotkey-set',(event,value)=>{
+    if(event.sender!==mainWindow?.webContents)return {ok:false,error:'Нет доступа'};
+    if(!validHotkey(value))return {ok:false,error:'Используй Ctrl+Shift и букву или F1–F12 (кроме Ctrl+Shift+R)'};
+    if(value===worldOverlayKey)return {ok:true,hotkey:value};
+    if(!globalShortcut.register(value,()=>{void triggerWorldOverlay();}))
+      return {ok:false,error:'Сочетание занято другой программой'};
+    const old=worldOverlayKey;worldOverlayKey=value;
+    try{saveHotkey(app.getPath('userData'),value);}
+    catch(e){globalShortcut.unregister(value);worldOverlayKey=old;return {ok:false,error:'Не удалось сохранить клавишу'};}
+    globalShortcut.unregister(old);
+    return {ok:true,hotkey:value};
+  });
+  ipcMain.handle('world-overlay-show',event=>event.sender===mainWindow?.webContents?
+    triggerWorldOverlay():{ok:false,error:'Нет доступа'});
   ipcMain.handle('game-info-show',(event,data)=>event.sender===mainWindow?.webContents?
     showGameInfoOverlay(data):{ok:false,error:'Оверлей недоступен'});
   ipcMain.handle('game-info-close',event=>{
@@ -441,6 +515,9 @@ app.whenReady().then(()=>{
     const started=Date.now();
     const result=await forwardApiCall(engine,command,args);
     if(command==='relic_scan' && result.ok)showRelicOverlay(result.data);
+    if(command==='world' && result.ok){
+      lastWorldState=result.data;lastWorldReceived=Date.now();
+    }
     if(command==='world')diag.append('world_ipc',{
       result:result.ok?'ok':'failed',
       elapsed_ms:Date.now()-started,
@@ -524,6 +601,7 @@ app.whenReady().then(()=>{
     engine_found:!app.isPackaged||fs.existsSync(path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe')),
   });
   engine.start();openWindow();watcher.start();
+  registerWorldHotkey();
   // Allows manual OCR while Warframe stays focused. Python checks the foreground
   // process before capturing; this shortcut never injects any game input.
   if(process.platform==='win32'){
@@ -543,7 +621,11 @@ app.whenReady().then(()=>{
 });
 app.on('before-quit',()=>{
   nativeGeneration++;nativeController?.abort();
-  if(process.platform==='win32')globalShortcut.unregister('Control+Shift+R');
+  if(process.platform==='win32'){
+    globalShortcut.unregister('Control+Shift+R');
+    globalShortcut.unregister(worldOverlayKey);
+  }
+  hideWorldOverlay();
   watcher.stop();engine.stop();
   if(overlayTimer)clearTimeout(overlayTimer);
   if(relicOverlayTimer)clearTimeout(relicOverlayTimer);

@@ -17,14 +17,8 @@ test('ore/fish cards preserve only source-backed guide fields',()=>{
  assert.equal(gameInfoPayload({...source,name:''}),null);
 });
 
-test('order overlay validates type, price and stock without allowing actions',()=>{
- const original={kind:'order',name:'Джаху',type:'sell',price:8,quantity:4,visible:false,id:'secret'};
- const clean=gameInfoPayload(original);
- assert.deepEqual(clean,{kind:'order',name:'Джаху',type:'sell',price:8,quantity:4,visible:false});
- for(const invalid of [{...original,price:0},{...original,price:NaN},
-   {...original,quantity:0},{...original,type:'delete'}, {...original,name:''}]){
-   assert.equal(gameInfoPayload(invalid),null);
- }
+test('deprecated order overlay is rejected',()=>{
+ assert.equal(gameInfoPayload({kind:'order',name:'Джаху',type:'sell',price:8,quantity:4}),null);
 });
 
 test('game overlay uses trusted textContent and icon path, never order POSTs',()=>{
@@ -40,12 +34,7 @@ test('game overlay uses trusted textContent and icon path, never order POSTs',()
  callback.receive(gameInfoPayload({kind:'resource',category:'Fish',name:'<script>alert(1)</script>',zone:'Цетус',habitat:'Море',bait:'',equipment:'Копьё'}));
  assert.match(element('name').textContent,/script/);
  assert.equal(element('money').hidden,true);
- callback.receive({...gameInfoPayload({kind:'order',name:'Мод',type:'buy',price:12,quantity:2}),
-   currencyIcons:{platinum:'file:///C:/Tenno/dist/wukong/ui/platinum.png'}});
- assert.equal(element('name').textContent,'Мод');
- assert.equal(element('price').textContent,'12');
- assert.equal(element('money').hidden,false);
- assert.match(element('icon').src,/platinum\.png$/);
+ assert.doesNotMatch(html,/kind==='order'/);
  assert.doesNotMatch(html,/window\.tenno\.call\(|fetch\(/);
 });
 
@@ -59,5 +48,5 @@ test('game preview is IPC read-only and separate from trade and relic windows',(
  assert.match(main,/setIgnoreMouseEvents\(true/);
  assert.match(preload,/showGameInfo/);
  assert.match(db,/kind:'resource'/);
- assert.match(ui,/kind:'order'/);
+ assert.doesNotMatch(ui,/showGameInfo\(\{kind:'order'/);
 });
