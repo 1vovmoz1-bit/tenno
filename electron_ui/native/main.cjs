@@ -174,12 +174,16 @@ async function triggerWorldOverlay(){
     win.webContents.once('did-finish-load',()=>{
       if(worldOverlayWindow===win&&!win.isDestroyed())win.webContents.send('game-info',{kind:'world',...data});
     });
-    win.once('ready-to-show',()=>{if(worldOverlayWindow===win&&!win.isDestroyed())win.showInactive();});
+    win.once('ready-to-show',()=>{
+      if(worldOverlayWindow!==win||win.isDestroyed())return;
+      win.showInactive();
+      // Exactly five seconds from actual visibility, not from file loading.
+      worldOverlayTimer=setTimeout(()=>{if(worldOverlayWindow===win)hideWorldOverlay();},5000);
+    });
     void win.loadFile(path.join(__dirname,'world-overlay.html')).catch(err=>{
       diag.append('world_overlay',{result:'failed',reason:String(err?.name||'Error').slice(0,40)});
       if(worldOverlayWindow===win)hideWorldOverlay();
     });
-    worldOverlayTimer=setTimeout(()=>{if(worldOverlayWindow===win)hideWorldOverlay();},5000);
     return {ok:true,hotkey:worldOverlayKey,source:reply.ok?'live':'unavailable'};
   }finally{worldOverlayBusy=false;}
 }
