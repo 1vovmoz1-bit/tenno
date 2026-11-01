@@ -9,6 +9,7 @@ on:
       - 'electron_ui/native/preload.cjs'
       - 'electron_ui/native/ux-three-pages.test.cjs'
       - 'electron_ui/native/order-compact-ui.test.cjs'
+      - 'electron_ui/native/order-market-tabs-500.test.cjs'
       - 'electron_ui/src/App.svelte'
       - 'electron_ui/src/theme.css'
       - 'electron_ui/src/inventory-analytics*'
@@ -38,7 +39,7 @@ jobs:
           node --check native/game-info-payload.cjs
       - name: Test WFM Russian whispers, one sound, compact orders, world hotkey, analytics
         working-directory: electron_ui
-        run: node --test native/log-watcher.test.cjs native/trade-whisper-ru.test.cjs native/trade-notification.test.cjs native/world-overlay-utils.test.cjs native/order-compact-ui.test.cjs native/game-info-overlay.test.cjs native/ux-three-pages.test.cjs native/worldstate-view.test.cjs src/inventory-analytics.test.mjs
+        run: node --test native/log-watcher.test.cjs native/trade-whisper-ru.test.cjs native/trade-notification.test.cjs native/world-overlay-utils.test.cjs native/order-compact-ui.test.cjs native/order-market-tabs-500.test.cjs native/game-info-overlay.test.cjs native/ux-three-pages.test.cjs native/worldstate-view.test.cjs src/inventory-analytics.test.mjs
       - name: Production Vite build
         working-directory: electron_ui
         run: npm run build
@@ -62,6 +63,7 @@ jobs:
             'electron_ui/native/world-overlay-utils.cjs',
             'electron_ui/native/world-overlay-utils.test.cjs',
             'electron_ui/native/order-compact-ui.test.cjs',
+            'electron_ui/native/order-market-tabs-500.test.cjs',
             'electron_ui/native/trade-whisper-ru.test.cjs',
             'electron_ui/native/ux-three-pages.test.cjs',
             'electron_ui/src/App.svelte',
