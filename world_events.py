@@ -56,6 +56,8 @@ class Event:
     tier: str = ''
     mission: str = ''
     node: str = ''
+    # Exact WFCD isHard / official Hard flag; None means API did not say.
+    is_hard: bool | None = None
 
 
 def utc_timestamp(value):
@@ -345,12 +347,18 @@ def normalize(payload):
         subtitle=f'{mission} · {node}'
         if raw.get('isStorm'):
             subtitle='Буря Бездны · '+subtitle
-        if raw.get('isHard'):
+        is_hard=raw.get('isHard') if type(raw.get('isHard')) is bool else None
+        if is_hard is True:
             subtitle='Стальной путь · '+subtitle
         ident=str(raw.get('id') or f'{node}|{tier}|{expiry}')
         fissures.append(Event('fissure',tier,mission,expiry,ident,kind='fissure',subtitle=subtitle,
-                              tier=tier,mission=mission,node=node))
-    fissures.sort(key=lambda item: (item.expiry is None,item.expiry or 0,item.name))
+                              tier=tier,mission=mission,node=node,is_hard=is_hard))
+    # Most-used relic types always appear first, regardless of expiry.
+    # Expiry still determines the order within each tier.
+    priority={'Реквием':0,'Омния':1,'Лит':2,'Мезо':3,'Нео':4,'Акси':5}
+    fissures.sort(key=lambda item: (priority.get(item.tier,6),
+                                    item.expiry is None,item.expiry or 0,
+                                    item.mission,item.node,item.identity))
     return cycles, fissures
 
 
@@ -495,7 +503,8 @@ def _official_to_wfcd(raw, now):
         fissures.append({
             'id': str((mission.get('_id') or {}).get('$oid','')) or f'{node}|{tier}|{expiry}',
             'tier':tier, 'missionType':mission_name, 'node':node,
-            'expiry':expiry, 'isHard':mission.get('Hard') is True,
+            'expiry':expiry, 'isHard':(mission.get('Hard')
+                                      if type(mission.get('Hard')) is bool else None),
         })
     payload['fissures']=fissures
     log_world('official_fissures', result='parsed',count=len(fissures))
