@@ -721,6 +721,14 @@
 .world-cycle-line strong{text-align:right;font-size:11px;color:#e6c395}
 .world-cycle-line time{font-size:11px;color:#b5d2db;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .fissures td:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+/* Keep the existing four-column fissure grid: mode sits below the tier. */
+.fissures .fissure-tier-cell{min-width:95px;vertical-align:middle;line-height:1.25}
+.fissures .fissure-tier{display:block;font-weight:600;color:#e8e7e2}
+.fissures .fissure-mode{display:block;margin-top:4px;font-size:10px;line-height:1.2;color:#a8b9c2;white-space:nowrap}
+.fissures .fissure-mode.fissure-steel{color:#eac185;font-weight:650}
+.fissures .fissure-mode.fissure-mode-unknown{color:#8b9da7}
+.fissures tr.fissure-featured td:first-child{box-shadow:inset 2px 0 #c49a61}
+.fissures tr.fissure-featured .fissure-tier{color:#f0c78c}
 @media(max-width:600px){.world-cycle-line{grid-template-columns:minmax(65px,1fr) minmax(50px,auto);}.world-cycle-line time{grid-column:2;grid-row:2;}.world-cycle-line span{grid-row:1 / span 2}}
 
 /* My Orders: fixed-size context with internal scroll and read-only price analysis. */
