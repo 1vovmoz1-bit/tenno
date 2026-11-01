@@ -1296,3 +1296,43 @@ body{background:#08121b}
 .tenno-stock-toast .tenno-stock-toast-close:hover{background:transparent;color:#eac181}
 @keyframes tenno-stock-enter{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){.tenno-stock-toast{animation:none}}
+
+
+/* Order detail: three verified SELL quotes and edit controls inside a fixed panel. */
+.ux-order-market-context{height:438px;max-height:calc(100vh - 95px);overflow:hidden}
+.ux-order-market-context>.ux-order-compact-head{display:none}
+.ux-order-market-context>.ux-order-panel-animate{overflow:hidden!important;max-height:100%;padding:0!important;display:flex;flex-direction:column;gap:10px}
+.ux-order-market-context .ux-order-selected{flex:0 0 auto;margin:0;padding:4px 0 8px;border-bottom:1px solid #7157375e}
+.ux-order-market-context .ux-order-selected strong{font:650 15px/1.25 'Noto Serif Display',Georgia,serif;max-height:39px;overflow:hidden}
+.ux-order-market-context .ux-status-pill{font-size:10px;padding:4px 6px}
+.tenno-order-compact-market{flex:0 0 auto;min-width:0;padding:8px 9px;border:1px solid #456063;border-radius:5px;background:#0d222c}
+.tenno-compact-market-label{display:flex;align-items:center;justify-content:space-between;gap:5px;color:#edc27e;font-size:11px;font-weight:700;margin-bottom:5px}
+.tenno-compact-market-label a{color:#edc27e;font-size:10px;text-decoration:underline;white-space:nowrap}
+.tenno-compact-seller{height:30px;display:flex;align-items:center;gap:6px;padding:2px 7px;border:1px solid #37505b;background:#152e3b;border-radius:3px;margin-bottom:3px;min-width:0}
+.tenno-compact-seller:last-child{margin-bottom:0}
+.tenno-compact-seller-name{font-weight:600;font-size:11px;color:#dbe4e5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.tenno-compact-seller-stock{font-size:9px;color:#94b3bd;white-space:nowrap}
+.tenno-compact-seller strong{display:inline-flex;align-items:center;gap:4px;color:#f5cf91;font-size:15px;white-space:nowrap}
+.tenno-compact-seller strong img{width:15px;height:15px;object-fit:contain}
+.tenno-order-compact-edit{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
+.tenno-order-compact-edit label{color:#cbb58c;display:flex;flex-direction:column;font-size:10px;gap:4px;min-width:0}
+.tenno-order-compact-edit input{width:100%;min-height:34px;height:34px;border-radius:4px;padding:5px 8px}
+.ux-order-market-context .tenno-compact-update{min-height:36px;padding:8px 10px;font-size:12px}
+@media(max-width:1050px){.ux-order-market-context{height:438px;max-height:calc(100vh - 95px);overflow:hidden}.ux-order-market-context>.ux-order-panel-animate{overflow:hidden;max-height:100%}}
+/* Inventory analytics: separate portfolio valuation from audited trade history. */
+.tenno-analytics-switch{margin-bottom:12px}
+.tenno-inventory-valuation-stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}
+.tenno-inventory-valuation .ux-section-head{flex-wrap:wrap;gap:8px}
+.tenno-inventory-valuation .ux-analytics-note{font-size:11px;line-height:1.5;margin:8px 0 13px}
+.tenno-inventory-valuation h3{font-size:13px;color:#e8bf7a;margin:15px 0 6px}
+.tenno-valuation-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.tenno-valuation-groups>div,.tenno-valuation-rows>div{background:#142b34;border:1px solid #39525a;border-radius:5px;padding:9px;display:flex;justify-content:space-between;gap:10px;min-width:0}
+.tenno-valuation-groups span,.tenno-valuation-rows span{font-size:12px;color:#d7e0e2;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tenno-valuation-groups strong,.tenno-valuation-rows strong{font-size:12px;color:#f2ca87;white-space:nowrap}
+.tenno-valuation-rows{display:flex;flex-direction:column;gap:5px}
+.tenno-valuation-rows>div small{color:#9eb6c0;font-size:10px;white-space:nowrap}
+.tenno-hotkey-settings{margin-top:13px;display:flex;flex-direction:column;gap:9px;max-width:420px;border-top:1px solid #555040;padding-top:12px}
+.tenno-hotkey-settings label{font-size:12px;font-weight:600;color:#e5be84}
+.tenno-hotkey-settings input{min-height:37px;padding:8px;border:1px solid #4f646a;background:#102531;color:#f1ddb6}
+.tenno-hotkey-settings small{font-size:10px;color:#9daeba;line-height:1.45}
+@media(max-width:760px){.tenno-inventory-valuation-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tenno-valuation-groups{grid-template-columns:1fr}.tenno-valuation-rows>div{flex-wrap:wrap}}
