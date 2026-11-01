@@ -43,11 +43,11 @@ class FissureLocalizationTests(unittest.TestCase):
         }
         cycles, fissures = normalize(sample)
         self.assertEqual(cycles, [])
-        self.assertEqual(fissures[0].node, 'Tuvul Commons (Зариман)')
-        self.assertEqual(fissures[0].mission, 'Каскад Бездны')
-        self.assertEqual(fissures[1].node, 'Nabuk (Крепость Кувы)')
-        self.assertEqual(fissures[1].mission, 'Поток Бездны')
-        self.assertEqual(fissures[0].expiry, 1860000000)
+        self.assertEqual(fissures[1].node, 'Tuvul Commons (Зариман)')
+        self.assertEqual(fissures[1].mission, 'Каскад Бездны')
+        self.assertEqual(fissures[0].node, 'Nabuk (Крепость Кувы)')
+        self.assertEqual(fissures[0].mission, 'Поток Бездны')
+        self.assertEqual(fissures[1].expiry, 1860000000)
 
     def test_unknown_id_uses_cached_valid_catalog_or_clear_message(self):
         with mock.patch('world_events._catalog_nodes', return_value={
