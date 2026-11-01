@@ -4,6 +4,32 @@ export const mainCycleNames = [
   {key:'vallis',name:'Долина Сфер'}, {key:'cambion',name:'Камбионский дрейф'}
 ];
 
+
+const fissureTierOrder = new Map([
+  ['реквием',0],['requiem',0],['омния',1],['omnia',1],
+  ['лит',2],['lith',2],['мезо',3],['meso',3],
+  ['нео',4],['neo',4],['акси',5],['axi',5]
+]);
+
+// Do not reorder the state array in place: Svelte receives fresh snapshots
+// each refresh, and already-known fissures can be reused during API outages.
+export function sortFissures(fissures) {
+  return [...(Array.isArray(fissures)?fissures:[])].sort((a,b)=>{
+    const tier=x=>fissureTierOrder.get(String(x?.tier||x?.name||'').trim().toLowerCase())??6;
+    const priority=tier(a)-tier(b);
+    if(priority)return priority;
+    const expiry=x=>Number.isFinite(Number(x?.expiry))&&x?.expiry!=null
+      ?Number(x.expiry):Number.POSITIVE_INFINITY;
+    return expiry(a)-expiry(b) ||
+      String(a?.identity||'').localeCompare(String(b?.identity||''));
+  });
+}
+
+// Unknown upstream isHard must not be silently labeled "ordinary".
+export function fissureMode(isHard) {
+  return isHard===true?'Стальной путь':isHard===false?'Обычная':'Неизвестно';
+}
+
 export function isFreshCycle(cycle, now) {
   return Boolean(cycle && cycle.state && cycle.state !== 'Нет данных' &&
     Number.isFinite(Number(cycle.expiry)) && Number(cycle.expiry)>now);
