@@ -22,6 +22,7 @@ let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nat
 let relicHotkeyBusy=false;
 let tradeSoundActive=false;
 let worldOverlayWindow=null,worldOverlayTimer=null,worldOverlayKey=DEFAULT,worldOverlayBusy=false;
+let lastWorldState=null,lastWorldReceived=0;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
 function setLegacyBlocked(block){
@@ -156,7 +157,16 @@ async function triggerWorldOverlay(){
   if(worldOverlayBusy)return {ok:false,error:'События уже загружаются'};
   worldOverlayBusy=true;
   try{
-    const reply=await forwardApiCall(engine,'world',{});
+    // Worldstate is refreshed by the app already. Reuse that verified snapshot
+    // on a hotkey, instead of delaying the game overlay behind an HTTP request.
+    let reply={ok:false,data:null};
+    if(lastWorldState && Date.now()-lastWorldReceived<120000){
+      reply={ok:true,data:lastWorldState};
+    }else{
+      try{reply=await forwardApiCall(engine,'world',{});}
+      catch(err){diag.append('world_overlay',{result:'unavailable',error_type:String(err?.name||'Error').slice(0,35)});}
+      if(reply.ok){lastWorldState=reply.data;lastWorldReceived=Date.now();}
+    }
     const data=safeWorldOverlay(reply.ok?reply.data:{});
     hideWorldOverlay();
     const bounds=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
@@ -505,6 +515,9 @@ app.whenReady().then(()=>{
     const started=Date.now();
     const result=await forwardApiCall(engine,command,args);
     if(command==='relic_scan' && result.ok)showRelicOverlay(result.data);
+    if(command==='world' && result.ok){
+      lastWorldState=result.data;lastWorldReceived=Date.now();
+    }
     if(command==='world')diag.append('world_ipc',{
       result:result.ok?'ok':'failed',
       elapsed_ms:Date.now()-started,
