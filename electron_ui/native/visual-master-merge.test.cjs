@@ -27,16 +27,20 @@ test('Visual Svelte hooks are unique and contain no new executable actions', () 
   }
 });
 
-test('Every local image referenced by new Wukong CSS exists', () => {
-  for (const relative of ['src/inventory-story.css','src/story-wind.css','src/story-cloud.css']) {
-    const css = read(relative);
-    const urls = [...css.matchAll(/url\(['"]?([^)'"\s]+)['"]?\)/g)].map(x => x[1]);
-    assert.ok(urls.length > 0, `${relative} has visual resources`);
-    for (const url of urls) {
-      if (/^(data:|https?:)/.test(url)) continue;
-      const absolute = path.resolve(path.dirname(path.join(root, relative)), url);
-      assert.ok(fs.existsSync(absolute), `Missing asset: ${relative} -> ${url}`);
+test('CSS loads public art by its canonical URL without bundling it twice', () => {
+  const sources = fs.readdirSync(path.join(root, 'src')).filter(name => name.endsWith('.css'));
+  const visualLayers = new Set(['inventory-story.css','story-wind.css','story-cloud.css']);
+  for (const name of sources) {
+    const css = read('src/' + name);
+    let art = 0;
+    for (const [,url] of css.matchAll(/url\(['"]?([^)'"\s]+)['"]?\)/g)) {
+      if (/^(data:|https?:|#)/.test(url)) continue;
+      assert.doesNotMatch(url, /(?:^|\/)public\//, name + ': reference public files by their root-relative URL');
+      const absolute = url.startsWith('/') ? path.join(root, 'public', url.slice(1)) : path.resolve(root, 'src', url);
+      assert.ok(fs.statSync(absolute).isFile(), name + ': ' + url);
+      if (url.startsWith('/wukong/')) art++;
     }
+    if (visualLayers.has(name)) assert.ok(art > 0, name + ': Wukong artwork is still present');
   }
 });
 
