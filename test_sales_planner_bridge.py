@@ -1,5 +1,7 @@
 """Offline regression tests at the Electron sales-planner boundary."""
 import copy
+import json
+import os
 from datetime import datetime, timedelta, timezone
 import tempfile
 import time
@@ -437,6 +439,54 @@ class SalesPlannerBridgeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.engine.publish(dict(key=self.item.key, quantity=1, platinum=9))
         self.engine.trade.publish.assert_not_called()
+
+    def test_reimport_cannot_reset_sale_even_after_restart(self):
+        from test_inventory_provider050 import full_root
+        from market_stock import snapshot_issue
+        root = full_root()
+        part = root['MiscItems'][0]
+        part['ItemCount'] = 1
+        source = self.directory / 'inventory.json'
+        sold = int(time.time()) - 90
+
+        def load(stamp, indent=None, helper=False):
+            root['LastInventorySync'] = {'$oid': f'{stamp:08x}' + '0'*16 if stamp else 'bad'}
+            source.write_text(json.dumps(root, indent=indent, sort_keys=bool(indent)))
+            os.utime(source, (sold + 30, sold + 30))
+            self.engine.catalog = [dict(gameRef=part['ItemType'], id='part', slug='part', tradable=True)]
+            with patch('electron_bridge.save_last_snapshot'):
+                if helper:
+                    from inventory_provider import load_inventory_file
+                    with (patch('electron_bridge.ensure_helper'),
+                          patch('electron_bridge.acquire_with_helper', return_value=load_inventory_file(source))):
+                        self.engine.sync_helper({})
+                else:
+                    self.engine.import_inventory({'path': str(source)})
+            return self.engine.items[0]
+
+        item = load(sold - 20)
+        initial = self.engine.snapshot.fingerprint
+        self.assertFalse(snapshot_issue(self.engine))
+        self.orders[:] = [order(item, 'sell', 1)]
+        self.engine.trade.close_order.side_effect = lambda *a: self.orders.clear()
+        with patch('electron_bridge.time.time', return_value=sold):
+            self.engine.close_order({'id': self.orders[0]['id'], 'quantity': 1})
+        for restart, indent in [(False, None), (False, 4), (True, None), (True, 2)]:
+            if restart:
+                self.engine = self.new_engine()
+            item = load(sold - 20, indent)
+            with self.assertRaisesRegex(ValueError, 'обмена'):
+                self.engine.publish(dict(key=item.key, quantity=1, platinum=9))
+            self.engine.trade.publish.assert_not_called()
+            self.assertEqual(self.engine.snapshot.fingerprint, initial)
+        for stamp in (None, sold - 30, sold, sold + 3600):
+            load(stamp, helper=True)
+            self.assertTrue(snapshot_issue(self.engine))
+        load(sold + 1, helper=True)
+        self.assertFalse(snapshot_issue(self.engine))
+        self.engine = self.new_engine()
+        load(sold - 20, 1)
+        self.assertTrue(snapshot_issue(self.engine))
 
     def test_sell_increase_checked_against_same_get_that_precedes_patch(self):
         self.plan(item=dict(key=self.item.key, manual=6, craft=0, mastery=0, keep_last=False))

@@ -6,7 +6,6 @@ in an isolated temporary directory; generated JSON and legacy cache are cleaned.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -80,10 +79,9 @@ def load_inventory_file(path: str | os.PathLike) -> Snapshot:
     except (UnicodeError, ValueError, RecursionError) as exc:
         raise InventorySourceError('Файл inventory.json не содержит корректный JSON.') from exc
     root = _extract_root(decoded)
-    digest = hashlib.sha256(raw).hexdigest()
     complete = verified_inventory_shape(root) is not None
     try:
-        sn = snapshot_from_root(root, fingerprint=digest, require_complete=complete)
+        sn = snapshot_from_root(root, require_complete=complete)
     except (ValueError, TypeError, AttributeError) as exc:
         raise InventorySourceError('Не удалось разобрать поля инвентаря.') from exc
     sn.verified_for_trading = complete

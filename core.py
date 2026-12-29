@@ -104,6 +104,7 @@ class Snapshot:
     progress_xp: dict[str, int] = field(default_factory=dict)
     progress_known: bool = False
     owned_equipment: set[str] = field(default_factory=set)
+    game_sync: int = 0  # LastInventorySync UTC seconds, never the full ObjectId
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:
@@ -316,14 +317,15 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
             else:
                 items[k].quantity += count
     sync = "Неизвестно"
+    game_sync = 0
     oid = root.get("LastInventorySync", {})
     if isinstance(oid, dict):
         oid = oid.get("$oid", "")
-    if isinstance(oid, str) and len(oid) >= 8:
-        try:
-            sync = datetime.fromtimestamp(int(oid[:8], 16), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        except (ValueError, OverflowError, OSError):
-            pass
+    if isinstance(oid, str) and len(oid) == 24 and all(c in "0123456789ABCDEFabcdef" for c in oid):
+        stamp = int(oid[:8], 16)
+        if 0 < stamp <= time.time():
+            game_sync = stamp
+            sync = datetime.fromtimestamp(stamp, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     # Mastery progress exists independently from currently equipped/owned items.
     # The helper's inventory.json exposes XPInfo: sold items may still be mastered.
     from item_metadata import _normalized_ref
@@ -353,7 +355,7 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
     left = root.get("TradesRemaining")
     result = Snapshot(mastery_rank=mr if isinstance(mr, int) else None,
                       trades_left=left if isinstance(left, int) else None,
-                      synced_utc=sync, items=list(items.values()), examined_records=examined,
+                      synced_utc=sync, game_sync=game_sync, items=list(items.values()), examined_records=examined,
                       fingerprint=fingerprint, protected_mods=protected_mods,
                       mod_instances_without_id=missing_mod_id,
                       progress_xp=progress, progress_known=progress_known,

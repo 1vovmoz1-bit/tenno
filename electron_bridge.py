@@ -24,7 +24,7 @@ from pathlib import Path
 
 from core import attach_catalog, fetch_top_orders, load_catalog, read_catalog_cache, load_order_catalog, Item, CACHE_DIR
 from inventory_provider import load_inventory_file, configured_helper, ensure_helper, acquire_with_helper
-from snapshot_cache import save_last_snapshot, load_last_snapshot
+from snapshot_cache import save_last_snapshot, load_last_snapshot, last_sale_time, _atomic_json
 from item_metadata import apply_item_metadata, resolve_metadata, _normalized_ref
 from item_names import apply_names, localized_names
 from market_media import market_media
@@ -152,8 +152,8 @@ class Engine:
         self.consumed = set()
         self._clear_plan()
         self._sales_dirty = False
-        self._sold_fingerprints = set()
-        self._sales_changed_at = 0.0
+        self._sale_path = CACHE_DIR / 'last_sale_v1.json'
+        self._sales_changed_at = last_sale_time(self._sale_path)
         self._prime_sets = PrimeSetCatalog(CACHE_DIR / 'prime_sets_v1.json')
         self._inspected_set = None
         self.tail = ChatLogTail()
@@ -575,33 +575,23 @@ class Engine:
     def import_inventory(self, args):
         source = Path(string(args.get('path'), 1000, 'Путь инвентаря'))
         if not source.is_file(): raise ValueError('Файл инвентаря не найден')
-        modified = source.stat().st_mtime
-        snapshot = load_inventory_file(source)
-        with self._sales_lock, self.lock:
-            self.snapshot = snapshot
-            self._restored_inventory = False
-            self._clear_plan()
-            self._sales_dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
-                                 or snapshot.fingerprint in self._sold_fingerprints
-                                 or modified <= self._sales_changed_at)
-            self.items = snapshot.items
-            self._bind_catalog()
-            if snapshot.verified_for_trading:
-                save_last_snapshot(snapshot)
-        return self._inventory_result(args)
+        return self._accept_inventory(load_inventory_file(source), args)
 
     def sync_helper(self, args):
         location = str(args.get('helper_path') or '')
         helper = ensure_helper(location or None)
-        started = time.time()
-        snapshot = acquire_with_helper(helper)
+        return self._accept_inventory(acquire_with_helper(helper), args)
+
+    def _accept_inventory(self, snapshot, args):
+        # Import time, file mtime, and a changed digest are not evidence of
+        # new stock. Retain the cutoff even after a newer sync (rollback).
         with self._sales_lock, self.lock:
             self.snapshot = snapshot
             self._restored_inventory = False
             self._clear_plan()
+            cutoff = self._sales_changed_at
             self._sales_dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
-                                 or snapshot.fingerprint in self._sold_fingerprints
-                                 or started <= self._sales_changed_at)
+                                 or cutoff < 0 or (cutoff > 0 and not cutoff < snapshot.game_sync <= time.time()))
             self.items = snapshot.items
             self._bind_catalog()
             if snapshot.verified_for_trading:
@@ -893,10 +883,14 @@ class Engine:
 
     def _invalidate_sales(self):
         self._sales_dirty = True
-        self._sales_changed_at = time.time()
-        if self.snapshot and self.snapshot.fingerprint:
-            self._sold_fingerprints.add(self.snapshot.fingerprint)
         self._clear_plan()
+        self._sales_changed_at = max(int(time.time()), self._sales_changed_at)
+        try:
+            _atomic_json(self._sale_path, {'sold_at': self._sales_changed_at})
+        except (OSError, ValueError):
+            # A completed or uncertain remote write must never invite a retry.
+            send({'event': 'notice', 'value': 'Не удалось сохранить блокировку продаж на диск. '
+                  'Не повторяй обмен. После перезапуска нужен новый снимок из игры.'})
 
     def _clear_plan(self):
         self._prepared = []

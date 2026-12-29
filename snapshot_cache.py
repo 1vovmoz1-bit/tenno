@@ -56,6 +56,20 @@ def _atomic_json(path: Path, value: dict) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def last_sale_time(path: Path) -> int:
+    """A missing file is a first run. A damaged record must not unlock SELL."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        stamp = record.get("sold_at") if isinstance(record, dict) else None
+        if type(stamp) is int and stamp > 0:
+            return stamp
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError, RecursionError):
+        pass
+    return -1
+
+
 def save_last_snapshot(sn: Snapshot, path: Path = CACHE_PATH) -> None:
     if not sn.verified_for_trading:
         return  # Incomplete or unverifiable snapshot never replaces the good one.

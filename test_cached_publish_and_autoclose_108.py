@@ -1,4 +1,6 @@
 """Cached inventory preview and rejection of publication and confirmed trade accounting."""
+import tempfile
+from pathlib import Path
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -11,7 +13,9 @@ from wfm_trade import WFMTradeClient
 
 class CachedPublicationTests(unittest.TestCase):
     def setUp(self):
-        with patch('electron_bridge.TradeJournal') as journal, \
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        with patch('electron_bridge.CACHE_DIR', Path(cache.name)), patch('electron_bridge.TradeJournal') as journal, \
              patch('electron_bridge.CostBasis'), \
              patch('electron_bridge.load_last_snapshot', return_value=None), \
              patch('electron_bridge.threading.Thread'):
@@ -93,7 +97,9 @@ class CachedPublicationTests(unittest.TestCase):
 
 class AutoCloseTests(unittest.TestCase):
     def setUp(self):
-        with patch('electron_bridge.TradeJournal') as journal, \
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        with patch('electron_bridge.CACHE_DIR', Path(cache.name)), patch('electron_bridge.TradeJournal') as journal, \
              patch('electron_bridge.CostBasis'), \
              patch('electron_bridge.load_last_snapshot',return_value=None), \
              patch('electron_bridge.threading.Thread'):

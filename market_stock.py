@@ -30,7 +30,9 @@ def snapshot_issue(engine):
     if (snapshot is None or snapshot.verified_for_trading is not True
             or not isinstance(snapshot.fingerprint, str) or not snapshot.fingerprint.strip()):
         return 'Отсутствует полный инвентарь или получен неполный снимок. Синхронизируй инвентарь.'
-    if engine._sales_dirty or snapshot.fingerprint in engine._sold_fingerprints:
+    if engine._sales_changed_at < 0:
+        return 'Не удалось прочитать время последней продажи. Проверь локальные данные.'
+    if engine._sales_dirty:
         return 'После игрового обмена синхронизируй инвентарь заново.'
     try:
         stamp = datetime.strptime(snapshot.synced_utc, '%Y-%m-%d %H:%M UTC').replace(tzinfo=timezone.utc)
