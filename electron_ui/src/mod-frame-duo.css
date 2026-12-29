@@ -1,0 +1,261 @@
+/* Ready Requiem/Riven decorative layers extracted from Tenno_Requiem_Riven.html
+   and its clean frame ZIP. The five original assets never contain item data.
+   All coordinates are in the source's native 232×418 / 232×390 CSS pixels. */
+.tenno-item-dialog .tenno-mod-card[data-mod-frame="duo"] {
+  --duo-height:418px;
+  --duo-frame:var(--duo-frame-418);
+  --rune-y:116px;
+  --name-y:189px;
+  --couplet-a:240px;
+  --couplet-b:305px;
+  --charge-y:345px;
+  --category-y:368px;
+  --riven-art-height:144px;
+  --riven-copy-center:253px;
+  --riven-copy-half:90px;
+  --riven-copy-gap:7px;
+
+  position:relative;
+  box-sizing:border-box;
+  width:232px;height:var(--duo-height);
+  min-height:var(--duo-height);
+  flex:0 0 232px;
+  display:block;
+  isolation:isolate;
+  margin:0;padding:0;
+  background:none;
+  border:0;border-radius:0;
+  overflow:visible;box-shadow:none;
+  text-shadow:0 1px 3px #000;
+  filter:drop-shadow(0 6px 7px #0009);
+
+  &::before {
+    content:"";position:absolute;inset:0;
+    z-index:1;pointer-events:none;
+    background:var(--duo-frame) center / 232px 100% no-repeat;
+    border:0;border-radius:0;box-shadow:none;
+    filter:none;opacity:1;
+  }
+  &::after {content:none}
+  &[data-mod-rank-stage="max"] {box-shadow:none}
+  & > * {position:absolute;margin:0;min-width:0}
+  & img[hidden] {display:none}
+  & .tenno-mod-name {
+    margin:0;padding:0;
+    max-width:100%;
+    overflow:auto;
+    background:none;
+    border:0;box-shadow:none;
+    text-align:center;
+    text-shadow:inherit;
+    font:400 20px/1.15 'Roboto','Segoe UI',system-ui,sans-serif;
+    overflow-wrap:anywhere;
+  }
+  & .tenno-mod-name.tenno-mod-long-name {font-size:17px}
+  & .tenno-mod-name::before,
+  & .tenno-mod-name::after {content:none}
+  & .tenno-mod-stats {
+    display:block;
+    min-height:0;
+    margin:0;padding:0;
+    border:0;box-shadow:none;
+    background:none;
+    overflow:auto;
+    text-align:center;
+    font:400 15.5px/1.2 'Roboto','Segoe UI',system-ui,sans-serif;
+    text-shadow:inherit;
+  }
+  & .tenno-mod-stats-line + .tenno-mod-stats-line {margin-top:0}
+  & .tenno-mod-type {
+    z-index:3;left:50%;
+    transform:translateX(-50%);
+    margin:0;padding:0;
+    min-height:0;
+    border:0;border-radius:0;
+    background:none;box-shadow:none;
+    color:inherit;
+    white-space:nowrap;
+    font:700 14px/20px 'Roboto','Segoe UI',system-ui,sans-serif;
+  }
+  & .tenno-mod-type::before,
+  & .tenno-mod-type::after {content:none}
+}
+
+.tenno-item-dialog .tenno-duo-card[data-mod-family="requiem"] {
+  --duo-frame-418:url('/wukong/mod-frames/duo/requiem-base-418.webp');
+  --duo-frame-390:url('/wukong/mod-frames/duo/requiem-base-390.webp');
+  color:#f3ebd7;
+  text-shadow:0 1px 3px #000,0 1px 4px #000;
+
+  & .tenno-duo-rune {
+    z-index:3;left:50%;top:var(--rune-y);
+    transform:translate(-50%,-50%);
+    width:108px;height:100px;
+    display:grid;place-items:center;
+    background:radial-gradient(ellipse,#ad002eb0 4%,#b3002354 40%,transparent 68%);
+  }
+  & .tenno-duo-rune:not(:has(img:not([hidden]))) {background:none}
+  & .tenno-duo-rune img {
+    width:66px;max-height:90px;
+    display:block;object-fit:contain;
+    filter:drop-shadow(0 0 1px #ff6464) drop-shadow(0 0 3px #d0002c) drop-shadow(0 0 7px #c00529b8);
+  }
+  & .tenno-duo-rune img[hidden] {display:none}
+  & .tenno-mod-name {
+    z-index:3;left:9px;right:9px;top:var(--name-y);
+    max-height:46px;
+    transform:translateY(-50%);
+    color:#f3ebd7;
+    font-size:23px;
+    letter-spacing:.6px;text-transform:uppercase;
+  }
+  & .tenno-mod-stats.tenno-duo-poem {
+    z-index:3;
+    left:10px;right:10px;
+    top:calc(var(--couplet-a) - 28px);
+    bottom:calc(var(--duo-height) - var(--couplet-b) - 27px);
+    overflow:visible;
+    color:#f3ebd7;
+  }
+  & .tenno-duo-couplet {
+    position:absolute;
+    left:0;right:0;
+    height:56px;top:0;
+    display:grid;align-content:safe center;
+    overflow:auto;
+    font:400 17px/21px 'Roboto','Segoe UI',system-ui,sans-serif;
+    letter-spacing:-.24px;
+    transform:scaleX(.94);
+    -webkit-text-stroke:.25px;
+    white-space:pre-line;
+  }
+  & .tenno-duo-couplet:nth-child(2) {top:calc(var(--couplet-b) - var(--couplet-a))}
+  & .tenno-duo-couplet[data-fit-scrollable="true"] {align-content:start}
+  & .tenno-duo-poem[data-couplets="1"] .tenno-duo-couplet {top:0;height:100%}
+  & .tenno-duo-charges {
+    z-index:3;left:50%;top:var(--charge-y);
+    transform:translate(-50%,-50%);
+    width:95px;height:1px;
+    display:flex;align-items:center;justify-content:center;gap:17px;
+    background:linear-gradient(90deg,transparent,#84777877,transparent);
+  }
+  & .tenno-duo-charges span {
+    display:block;box-sizing:border-box;
+    flex:0 0 7px;width:7px;height:7px;
+    border-radius:50%;
+    background:#110d13;
+    border:1px solid #856974;
+  }
+  & .tenno-duo-charges span.filled {
+    background:#fff3ec;border-color:#ffc2cb;
+    box-shadow:0 0 3px 1px #ff7b99,0 0 7px 3px #ec174ab5,0 0 14px 5px #fa003f54;
+  }
+  /* The ready preview hides the three lights when the remaining count is
+     unavailable. The right-hand details also visibly state this condition. */
+  & .tenno-duo-charge-unknown {
+    position:absolute;width:1px;height:1px;
+    overflow:hidden;clip-path:inset(50%);white-space:nowrap;
+  }
+  & .tenno-mod-type {
+    top:var(--category-y);bottom:auto;
+    transform:translate(-50%,-50%);
+    color:#b8b2ae;
+    font-size:15px;letter-spacing:1.1px;
+  }
+}
+
+.tenno-item-dialog .tenno-duo-card[data-mod-family="riven"] {
+  --duo-frame-418:url('/wukong/mod-frames/duo/riven-frame-418.webp');
+  --duo-frame-390:url('/wukong/mod-frames/duo/riven-frame-390.webp');
+  color:#c79ce9;
+  text-shadow:0 1px 2px #000b;
+
+  & .tenno-duo-art {
+    z-index:0;top:15px;left:29px;right:29px;
+    height:var(--riven-art-height);
+    overflow:hidden;
+    background:#27314d;
+    clip-path:polygon(5% 0,95% 0,100% 6%,100% 100%,0 100%,0 6%);
+  }
+  & .tenno-duo-art img {
+    position:absolute;inset:0;
+    width:100%;height:100%;
+    display:block;object-fit:cover;
+  }
+  & .tenno-duo-art img[hidden] {display:none}
+  & .tenno-duo-art::after {
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(180deg,transparent 90%,#14152755);
+  }
+  & .tenno-duo-question,
+  & .tenno-duo-capacity {
+    z-index:3;left:184.5px;top:32.5px;
+    transform:translate(-50%,-50%);
+    color:#d29cfc;font-size:15px;line-height:1;font-weight:700;
+    white-space:nowrap;
+  }
+  & .tenno-duo-capacity {display:flex;align-items:center;gap:4px}
+  & .tenno-mod-copy {
+    z-index:3;left:26px;right:26px;
+    top:calc(var(--riven-copy-center) - var(--riven-copy-half));
+    height:calc(var(--riven-copy-half) * 2);
+    display:flex;flex-direction:column;justify-content:center;
+    align-items:center;gap:var(--riven-copy-gap);
+  }
+  & .tenno-mod-copy .tenno-mod-name {
+    flex:0 0 auto;max-height:48px;
+    color:#c79ce9;
+    font-size:20px;letter-spacing:.25px;
+    -webkit-text-stroke:.3px;
+  }
+  & .tenno-mod-copy .tenno-mod-name.tenno-mod-long-name {font-size:17px}
+  & .tenno-mod-copy .tenno-mod-stats {
+    width:100%;flex:1 1 0;min-height:0;
+    display:grid;align-content:safe center;
+    color:#ceb0e5;
+  }
+  & .tenno-mod-stats[data-fit-scrollable="true"] {align-content:start}
+  & .tenno-mod-type {
+    bottom:42px;
+    color:#c092e7;
+    letter-spacing:.35px;
+  }
+  & .tenno-mod-fusion {
+    z-index:3;
+    left:0;right:0;bottom:14px;
+    display:flex;align-items:center;justify-content:center;gap:6px;
+    width:auto;height:3.2px;min-height:0;
+    margin:0;padding:0;
+    background:none;box-shadow:none;border:0;
+  }
+  & .tenno-mod-fusion span {
+    display:block;flex:0 1 5px;
+    width:5px;max-width:5px;height:3.2px;
+    font-size:0;color:transparent;
+    border:0;border-radius:0;box-shadow:none;filter:none;
+    background:#7d6a86;opacity:.40;
+    clip-path:polygon(0 45%,50% 0,100% 45%,50% 100%);
+  }
+  & .tenno-mod-fusion span::after {content:none}
+  & .tenno-mod-fusion span.filled {
+    background:linear-gradient(#f3ecfd,#9b8cb1 60%,#d1bbee);
+    opacity:.85;box-shadow:none;filter:none;
+  }
+}
+
+@media (max-height:620px) {
+  .tenno-item-dialog .tenno-mod-card[data-mod-frame="duo"] {
+    --duo-height:390px;
+    --duo-frame:var(--duo-frame-390);
+    --rune-y:109px;
+    --name-y:176px;
+    --couplet-a:222px;
+    --couplet-b:283px;
+    --charge-y:322px;
+    --category-y:344px;
+    --riven-art-height:133px;
+    --riven-copy-center:234px;
+    --riven-copy-half:84px;
+    --riven-copy-gap:6px;
+  }
+}

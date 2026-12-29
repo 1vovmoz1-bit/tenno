@@ -8,9 +8,11 @@
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
-  import {modCardTheme, modFramePresentation, modFrameTypeLabel, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
+  import {modCardTheme, modFramePresentation, modFrameTypeLabel, modRequiemCharges, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
   import './mod-frame-reforged.css';
+  import './mod-frame-duo.css';
+  import ModDuoCard from './ModDuoCard.svelte';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureMode} from './worldstate-view.mjs';
 
   const nav=[
@@ -794,6 +796,12 @@
           <div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>
         </div>
       {:else if isMod(selected)}
+        {#if modFrame.layout==='duo'}
+          <ModDuoCard item={selected} title={readable(selected)} image={inventoryPicture(selected.image)}
+            lines={modCardDisplayLines} version={modCardVersion} presentation={modFrame}
+            fusion={modCardFusion} rankFallback={modCardRankFallback} rankStage={modCardRankStage}
+            polarity={modCardPolarity} drain={modCardDrain}/>
+        {:else}
         <div class="tenno-mod-card" data-mod-theme={modCardTheme(selected)} data-mod-rank-stage={modCardRankStage} data-mod-frame={modFrame.layout} data-mod-family={modFrame.family} data-mod-rarity={modFrame.rarity} data-mod-top={modFrame.top}>
           <div class="tenno-mod-rank">
             {#if modCardPolarity}
@@ -829,13 +837,14 @@
             </div>
           {/if}
         </div>
+        {/if}
       {:else}
         <div class="tenno-item-large-art">{#if inventoryImageSource(selected,inventoryPicture)}<img src={inventoryImageSource(selected,inventoryPicture)} alt={readable(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>{:else}<span>◇</span>{/if}<h3>{readable(selected)}</h3></div>
       {/if}
       {#if selected.category!=='relics'}
       <div class="tenno-item-dialog-data">
         {#if !isMod(selected)}<h2>{readable(selected)}</h2>{/if}
-        <p>В наличии: {selected.quantity} · Ранг: {selected.rank??'—'}</p>
+        <p>В наличии: {selected.quantity} · {#if modFrame.family==='requiem'}Заряды: {modRequiemCharges(selected)===null?'не определены':`${modRequiemCharges(selected)} из 3`}{:else}Ранг: {selected.rank??'—'}{/if}</p>
         <div class="ux-price-pair tenno-item-market-strip"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
         <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цена проверена {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
         <div class="ux-market-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
@@ -1087,7 +1096,7 @@
                   {#if isMod(selected)}
                     <div class="ux-inventory-mod-meta">
                       <span>МОД</span>
-                      {#if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
+                      {#if modFrame.family==='requiem'}<b>Заряды: {modRequiemCharges(selected)===null?'—':`${modRequiemCharges(selected)}/3`}</b>{:else if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
                     </div>
                     {#if (Array.isArray(selected.stats) && selected.stats.length>0) || String(selected.description||'').trim()}
                       <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardDisplayLines.join(' • ')}>{modCardDisplayLines.join(' • ')}</p>
@@ -1098,7 +1107,7 @@
                     <p class="ux-inventory-product-description" title={itemDescription(selected)}>{itemDescription(selected)}</p>
                   {/if}
                   <small class="ux-inventory-product-stock">В наличии: <b>{selected.quantity}</b> шт.</small>
-                  {#if selected.category==='requiem' && selected.charges==null}
+                  {#if modFrame.family==='requiem' && modRequiemCharges(selected)===null}
                     <small class="ux-warning">Заряды Реквием-мода не определены. WFM может потребовать их при создании ордера; 3/3 автоматически не подставляются.</small>
                   {/if}
                 </div>

@@ -2,11 +2,10 @@
 const normalized = value => String(value ?? '').toLocaleLowerCase('ru-RU');
 export function modCardTheme(item) {
   if (!item) return 'common';
-  const kind = normalized([item.category,item.type,item.subtype].join(' '));
   const name = normalized([item.name,item.display_name,item.slug,item.game_ref].join(' '));
   const rarity = normalized(item.rarity);
-  if (/requiem|реквием/.test(kind+' '+name)) return 'requiem';
-  if (/riven|разлом/.test(kind+' '+name)) return 'riven';
+  if (isRequiemFrame(item)) return 'requiem';
+  if (isRivenFrame(item)) return 'riven';
   if (/primed|legendary|прайм|легендарн/.test(rarity+' '+name)) return 'primed';
   if (/uncommon|необычн/.test(rarity)) return 'uncommon';
   if (/rare|редк/.test(rarity)) return 'rare';
@@ -53,6 +52,47 @@ const SET_GAME_REFS = Object.freeze(Object.fromEntries([
   ['/lotus/upgrades/mods/warframe/expert/vigormodexpert','primed']
 ]));
 const ROOT_REF = value => typeof value==='string'?value.trim().toLowerCase():'';
+const REQUIEM_REF = /^\/lotus\/upgrades\/mods\/immortal\/immortal(?:one|two|three|four|five|six|seven|eight|wildcard)mod$/;
+export function isRequiemFrame(item) {
+  const ref=ROOT_REF(item?.game_ref);
+  if(normalized(item?.category).trim()==='requiem') return true;
+  if(ref) return REQUIEM_REF.test(ref);
+  return /^(?:requiem(?:[- ]mod)?|реквием(?:[- ]мод)?)$/.test(normalized(item?.type).trim());
+}
+export function isRivenFrame(item) {
+  const ref=ROOT_REF(item?.game_ref);
+  if(normalized(item?.category).trim()==='riven') return true;
+  if(ref) return ref.startsWith('/lotus/upgrades/mods/randomized/') && ref.includes('mod');
+  return /^(?:(?:[a-z ]+ )?riven(?: mod)?|(?:мод )?разлома)$/.test(normalized(item?.type).trim());
+}
+
+/** Charges are actual remaining uses from the selected detail, not fusion rank. */
+export function modRequiemCharges(item) {
+  const charges=item?.charges;
+  return isRequiemFrame(item) && Number.isInteger(charges) && charges>=0 && charges<=3 ? charges : null;
+}
+export function modRequiemRune(item) {
+  if(!isRequiemFrame(item)) return '';
+  const ref=ROOT_REF(item?.game_ref);
+  // Fass is the only supplied original rune. Other Requiems use their
+  // own catalog artwork; no shared substitute symbol.
+  const fass=ref ? ref==='/lotus/upgrades/mods/immortal/immortalsixmod' :
+    Boolean(item?.market_id && item?.slug==='fass');
+  return fass?'./wukong/mod-frames/duo/fass-symbol.svg':'';
+}
+export function modRivenState(item) {
+  if(!isRivenFrame(item)) return 'unknown';
+  const fromFlag=typeof item?.veiled==='boolean'?(item.veiled?'veiled':'unveiled'):null;
+  const fromState=['veiled','unveiled'].includes(item?.riven_state)?item.riven_state:null;
+  if(fromFlag && fromState && fromFlag!==fromState) return 'unknown';
+  return fromFlag??fromState??'unknown';
+}
+export function modRequiemCouplets(lines) {
+  const text=(Array.isArray(lines)?lines:[]).flatMap(line=>String(line??'').split(/\r?\n/)).map(s=>s.trim()).filter(Boolean);
+  if(text.length<2) return [text];
+  const cut=Math.ceil(text.length/2);
+  return [text.slice(0,cut),text.slice(cut)];
+}
 function exactFrameFamily(item) {
   const ref = ROOT_REF(item?.game_ref);
   if (Object.hasOwn(SET_GAME_REFS,ref)) return SET_GAME_REFS[ref];
@@ -67,9 +107,9 @@ export function modFrameFamily(item) {
 }
 export function modFramePresentation(item) {
   const family=modFrameFamily(item), rarity=modFrameRarity(item);
-  const legacy=family==='riven'||family==='requiem';
+  const duo=family==='riven'||family==='requiem';
   const top=['amar','boreal','nira'].includes(family)?21:family==='gladiator'?15:5;
-  return {family,rarity,top,layout:legacy?'legacy':'reference'};
+  return {family,rarity,top,layout:duo?'duo':'reference'};
 }
 const TYPE_NAMES = Object.freeze({
   aura:'АУРА', stance:'СТОЙКА', warframe:'ВАРФРЕЙМ',
@@ -83,6 +123,11 @@ const TYPE_NAMES = Object.freeze({
 export function modFrameTypeLabel(item) {
   const type=normalized(item?.type).trim().replace(/\s+mods?$/,'');
   const family=modFrameFamily(item);
+  if(family==='requiem') return 'ПАРАЗОН';
+  if(family==='riven') {
+    const state=modRivenState(item);
+    return state==='veiled'?'СКРЫТО':state==='unveiled'?'РАСКРЫТО':'МОД РАЗЛОМА';
+  }
   const ref=ROOT_REF(item?.game_ref);
   const exactWhips=ref==='/lotus/upgrades/mods/sets/nira/nirameleemod' || (item?.market_id && item?.slug==='niras_contempt');
   const label=family==='aura'?'АУРА':exactWhips?'ПЛЕТИ':Object.hasOwn(TYPE_NAMES,type)?TYPE_NAMES[type]:'МОДИФИКАЦИЯ';
