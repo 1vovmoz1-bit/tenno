@@ -52,6 +52,35 @@ def _parts(item):
     return [v for v in parts[:24] if isinstance(v, dict)] if isinstance(parts, list) else []
 
 
+def _build_recipe(item):
+    """Keep the complete WFCD bill of materials, or no formula at all."""
+    parts = item.get('components')
+    if (not isinstance(parts, list) or not 1 <= len(parts) <= 64
+            or item.get('consumeOnBuild') is False):
+        return None  # The planner cannot charge a reusable blueprint per batch.
+    ingredients = []
+    for part in parts:
+        ref = part.get('uniqueName') if isinstance(part, dict) else None
+        if not isinstance(ref, str) or not ref.startswith('/Lotus/') or len(ref) > 512:
+            return None
+        count = part.get('itemCount')
+        if type(count) is not int or not 0 < count <= 10**9:
+            return None
+        ingredient = {'id': ref, 'quantity': count}
+        if name := _str(part.get('name')):
+            ingredient['name'] = name
+        ingredients.append(ingredient)
+    output = item.get('buildQuantity', 1)
+    if type(output) is not int or not 0 < output <= 10**9:
+        return None
+    result = {'ingredients': ingredients, 'output': output}
+    for key, field in (('credits', 'buildPrice'), ('seconds', 'buildTime')):
+        value = item.get(field)
+        if type(value) is int and 0 <= value <= 10**9:
+            result[key] = value
+    return result
+
+
 def _acquisition(item):
     lines = _locations(item.get('drops'))
     for part in _parts(item):
@@ -85,7 +114,7 @@ def _component_sources(rows):
     for part in rows:
         key = _normalized_ref(part['ref'])
         locations = part.get('locations')
-        if isinstance(locations, list) and all(isinstance(v, str) for v in locations):
+        if locations and isinstance(locations, list) and all(isinstance(v, str) for v in locations):
             parts[key] = PARTS.get(part['name'], part['name']) + ' — ' + ', '.join(map(source_ru, locations))
     return parts
 
@@ -117,8 +146,8 @@ def compact(category, items):
             continue
         if category == 'Components':
             locations = _locations(item.get('drops'))
-            if locations:
-                result.append({'ref': ref, 'category': category, 'name': name, 'locations': locations})
+            result.append({'ref': ref, 'category': category, 'name': name, 'locations': locations,
+                           'recipe': _build_recipe(item)})
             continue
         guide = guide_for(category, name) if category in ('Fish', 'Resources') else None
         if category in ('Fish', 'Resources') and guide is None:
@@ -152,6 +181,7 @@ def compact(category, items):
             'tradable': item.get('tradable') is True,
         }
         if not guide:
+            info['recipe'] = _build_recipe(item)
             info['_component_refs'] = [_normalized_ref(v['uniqueName']) for v in _parts(item)
                                   if isinstance(v.get('uniqueName'), str) and v['uniqueName'].startswith('/Lotus/')]
         if guide:
@@ -177,8 +207,9 @@ def _cached_category(file):
 def _read_category(category, directory, refresh=False, local_only=False, stale=None):
     file = directory / (category + '.json')
     previous = _cached_category(file)
-    legacy = (previous and category not in ('Fish', 'Resources', 'Components')
-              and '_component_refs' not in previous[0])
+    legacy = (previous and category not in ('Fish', 'Resources')
+              and ('recipe' not in previous[0] or
+                   category != 'Components' and '_component_refs' not in previous[0]))
     if previous is not None and not legacy and not refresh and time.time() - file.stat().st_mtime < TTL:
         return previous
     if local_only:
@@ -221,7 +252,7 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
         raise
 
 
-def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None):
+def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None, collection=False):
     all_rows, failed, components = [], [], []
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='tenno-encyclopedia') as workers:
         jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale):cat for cat in (*CATEGORIES, 'Components')}
@@ -234,6 +265,11 @@ def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale
             except Exception:
                 failed.append(jobs[job])
     _merge_sources(all_rows, components)
+    if collection:
+        all_rows.extend(components)
+    else:
+        for row in all_rows:
+            row.pop('recipe', None)
     # The shipped reference is independently usable on a first, offline launch.
     # Preserve canonical IDs and media from WFCD whenever those records exist.
     guides = {**FISH, **MINERALS}

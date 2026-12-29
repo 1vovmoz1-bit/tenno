@@ -49,6 +49,17 @@ class ReserveBook:
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             raise ValueError('Не удалось прочитать резервы. Проверь файл ' + path.name) from error
 
+    def raise_craft(self, changes):
+        """Apply one confirmed preview atomically. Preserve manual, mastery and set rules."""
+        rules = self.items.copy()
+        for key, (expected, count) in changes.items():
+            current = rules.get(key, DEFAULT_RULE)
+            if current != expected or _count(count) <= current['craft']:
+                raise ValueError('Резервы изменились. Проверь их заново.')
+            rules[key] = dict(current, craft=count)
+        _atomic_json(self.path, dict(version=1, limit=self.limit, items=rules, sets=self.sets))
+        self.items = rules
+
     def change(self, args, items, sets):
         if not any(k in args for k in ('limit', 'item', 'set')):
             return

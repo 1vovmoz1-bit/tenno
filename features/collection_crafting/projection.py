@@ -1,0 +1,122 @@
+"""Join the existing encyclopedia, locale and inventory by exact game asset ID."""
+from collections import defaultdict
+
+from catalog_sources_ru import PARTS
+from item_metadata import _is_blueprint, _normalized_ref
+from .adapter import collection_items, _recipe
+
+
+_SECTIONS = {
+    'Warframes': 'Suits', 'Primary': 'LongGuns', 'Secondary': 'Pistols',
+    'Melee': 'Melee', 'Arch-Gun': 'SpaceGuns', 'Arch-Melee': 'SpaceMelee',
+    'Archwing': 'SpaceSuits', 'SentinelWeapons': 'SentinelWeapons',
+    'Recipes': 'Recipes', 'Components': 'MiscItems', 'Resources': 'MiscItems',
+    'Fish': 'MiscItems', 'Ores': 'MiscItems', 'Gems': 'MiscItems',
+}
+
+
+def sales_keys(snapshot, refs):
+    """Translate a catalog ID to one unambiguous original inventory stack."""
+    if not snapshot or not snapshot.verified_for_trading:
+        return {}
+    keys = {}
+    for item in snapshot.items:
+        if (item.source not in ('MiscItems', 'Recipes') or item.rank is not None
+                or item.charges is not None or item.quantity <= 0):
+            continue
+        key = _normalized_ref(item.game_ref)
+        if key in snapshot.collection_quantities and snapshot.collection_quantities[key] is None:
+            continue
+        keys[key] = None if key in keys else item.key
+    return {ref: keys[_normalized_ref(ref)] for ref in refs
+            if isinstance(ref, str) and ref.startswith('/Lotus/') and keys.get(_normalized_ref(ref))}
+
+
+def _catalog(rows, metadata, cache_only):
+    from mod_localization import load_mod_russian
+
+    # Prefer equipment records when those items are also ingredients. Only the
+    # lookup key is normalized. Targets and recipe edges share the catalog ID.
+    indexed, components = {}, {}
+    for row in rows:
+        if not row['ref'].startswith('/Lotus/'):
+            continue  # Exclude offline guide-only placeholders.
+        index = components if row['category'] == 'Components' else indexed
+        index.setdefault(_normalized_ref(row['ref']), dict(row))
+    parents = defaultdict(set)
+    pending = list(indexed.items())
+    for key, row in pending:
+        recipe = row['recipe'] = _recipe(row.get('recipe'))
+        if not recipe:
+            continue
+        for part in recipe['ingredients']:
+            ref = part['id']
+            if not ref.startswith('/Lotus/'):
+                row['recipe'] = None
+                break
+            child = _normalized_ref(ref)
+            parents[child].add(key)
+            if child not in indexed:
+                info = metadata.get(child, {})
+                source = components.get(child, {})
+                name = source.get('name') or info.get('name') or part.get('name') or ''
+                if _is_blueprint(name, ref):
+                    category = 'Recipes'
+                    name = name or 'Blueprint'
+                elif info.get('category') in ('Resources', 'Misc'):
+                    category = 'Resources'
+                elif info.get('category') in _SECTIONS:
+                    category = info['category']
+                else:
+                    category = 'Components'
+                # Missing metadata must not remove a requirement from the plan.
+                indexed[child] = {**source, 'ref': source.get('ref', ref),
+                                  'category': category, 'name': name or ref}
+                pending.append((child, indexed[child]))
+            part['id'] = indexed[child]['ref']
+    translations = load_mod_russian(indexed, cache_only=cache_only) if indexed else {}
+    for key, row in indexed.items():
+        row['name_en'] = row.get('name_en') or row['name']
+        ru = translations.get(key, {}).get('name_ru') or metadata.get(key, {}).get('name_ru')
+        if ru:
+            row['name_ru'] = ru
+    # WFCD strips the parent from labels such as "Stock" and "Blueprint".
+    for key, parent_keys in parents.items():
+        row = indexed[key]
+        if (len(parent_keys) != 1 or row['category'] not in ('Recipes', 'Components')
+                or row['name'] not in PARTS):
+            continue
+        parent = indexed[next(iter(parent_keys))]
+        label = PARTS[row['name']]
+        row['name'] = row['name_en'] = parent['name_en'] + ' ' + row['name']
+        if not row.get('name_ru') or row['name_ru'] == label:
+            row['name_ru'] = (parent.get('name_ru') or parent['name_en']) + ' · ' + label
+    return indexed
+
+
+def collection_snapshot(engine, *, local_only=False, refresh=False):
+    from item_database import load_database
+
+    stale = []
+    rows, failed = load_database(local_only=local_only, refresh=refresh, stale=stale, collection=True)
+    with engine.lock:
+        metadata = getattr(engine, 'metadata', {})
+    catalog = _catalog(rows, metadata, local_only or bool(failed or stale))
+    with engine.lock:
+        snapshot = engine.snapshot
+    quantities = {}
+    if snapshot:
+        for key, row in catalog.items():
+            section = _SECTIONS.get(row['category'])
+            # Missing sections and old snapshots do not establish zero stock.
+            default = 0 if section in snapshot.collection_sections else None
+            quantities[row['ref']] = snapshot.collection_quantities.get(key, default)
+    items = collection_items(catalog.values(), snapshot, quantities=quantities)
+    return {
+        'items': items, 'failed': failed, 'stale': sorted(stale),
+        'progress_known': bool(snapshot and snapshot.progress_known),
+        'verified': bool(snapshot and snapshot.verified_for_trading),
+        'synced': snapshot.synced_utc if snapshot else '',
+        'fingerprint': snapshot.fingerprint if snapshot else '',
+        'sales_keys': sales_keys(snapshot, quantities),
+    }

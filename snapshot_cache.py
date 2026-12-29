@@ -9,7 +9,7 @@ import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
-from core import Item, Snapshot
+from core import COLLECTION_SECTIONS, VOID_TRACES_REF, Item, Snapshot
 from item_names import localized_names
 
 CACHE_PATH = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'last_inventory_snapshot.json'
@@ -78,6 +78,8 @@ def save_last_snapshot(sn: Snapshot, path: Path = CACHE_PATH) -> None:
                         'trades_left': sn.trades_left, 'examined_records': sn.examined_records,
                         'fingerprint': sn.fingerprint, 'items': [_safe_item(x) for x in sn.items],
                         'progress_known': sn.progress_known,
+                        'collection_quantities': sn.collection_quantities,
+                        'collection_sections': sorted(sn.collection_sections),
                         'progress_xp': sn.progress_xp, 'owned_equipment': sorted(sn.owned_equipment)})
 
 
@@ -119,13 +121,24 @@ def load_last_snapshot(path: Path = CACHE_PATH) -> tuple[Snapshot, str] | None:
         owned = saved.get('owned_equipment')
         owned = {ref for ref in owned if isinstance(ref, str) and ref.startswith('/lotus/')
                  and len(ref) <= 512} if isinstance(owned, list) else set()
+        quantities = saved.get('collection_quantities')
+        sections = saved.get('collection_sections')
+        # Schema 1 before collection support has no coverage information.
+        if (not isinstance(quantities, dict) or len(quantities) > 100_000 or
+                not isinstance(sections, list) or not all(isinstance(s, str) for s in sections) or
+                not all(isinstance(ref, str) and ref.startswith('/lotus/') and len(ref) <= 512
+                        and (n is None or type(n) is int and 0 <= n <= 10**9)
+                        for ref, n in quantities.items())):
+            quantities, sections = {}, []
+        sections = set(sections).intersection(COLLECTION_SECTIONS)
         sn = Snapshot(mastery_rank=saved.get('mastery_rank') if type(saved.get('mastery_rank')) is int else None,
                       trades_left=saved.get('trades_left') if type(saved.get('trades_left')) is int else None,
                       synced_utc=str(saved.get('synced_utc') or 'Неизвестно'), items=items,
                       examined_records=int(saved.get('examined_records') or len(items)),
                       fingerprint=str(saved.get('fingerprint') or ''), verified_for_trading=False,
                       progress_xp=xp, progress_known=saved.get('progress_known') is True,
-                      owned_equipment=owned)
+                      owned_equipment=owned, collection_quantities=quantities,
+                      collection_sections=sections, void_traces=quantities.get(VOID_TRACES_REF))
         return sn, str(saved.get('saved_utc') or '')
     except (OSError, ValueError, TypeError, OverflowError, UnicodeError):
         return None

@@ -68,7 +68,7 @@ def _relic_identity(name, ref):
     return identity(name, ref)
 
 
-def _inventory(items, issues):
+def _inventory(items, issues, *, keys=None):
     stacks = {}
     for item in items:
         ref = _text(_field(item, "game_ref"))
@@ -91,6 +91,9 @@ def _inventory(items, issues):
         if quantity is None:
             issues.append(f"{_TIER_RU[relic['tier']]} {relic['code']} — в инвентаре не указано корректное количество.")
         elif quantity:
+            if keys is not None and _text(_field(item, "key")):
+                if key[0] not in keys or key[1]:
+                    keys[key[0]] = _field(item, "key")
             if key not in stacks:
                 stacks[key] = {"id": key[0], "state": key[1], "quantity": 0, **names}
             stack = stacks[key]
