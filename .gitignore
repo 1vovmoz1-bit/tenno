@@ -30,3 +30,4 @@ native_webview2/build/
 
 # Short-lived source renderer build lock
 electron_ui/.tenno-source-build.lock
+electron_ui/.tenno-source-real-*/
