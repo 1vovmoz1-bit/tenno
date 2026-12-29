@@ -8,7 +8,7 @@
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
-  import {modCardTheme, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
+  import {modCardTheme, modFramePresentation, modFrameTypeLabel, sanitizeModCardLines, modFusionPips, modUnverifiedRankTicks, modPolarity, modCapacityDrain} from './mod-card-theme.mjs';
   import './mod-card-themes.css';
   import './mod-frame-reforged.css';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureMode} from './worldstate-view.mjs';
@@ -141,6 +141,7 @@
   // A missing WFCD fusion limit must never be treated as an invented max rank.
   let modCardRankStage=$derived(modCardFusion.length && modCardFusion.every(Boolean)
     ? 'max' : Number.isInteger(selected?.rank) && selected.rank>0 ? 'ranked' : 'base');
+  let modFrame=$derived(modFramePresentation(selected));
   let modCardPolarity=$derived(modPolarity(selected));
   let modCardDrain=$derived(modCapacityDrain(selected));
   const wikiLink=x=>'https://wiki.warframe.com/w/Special:Search?search='+encodeURIComponent(x?.wiki_query||x?.name||'');
@@ -793,26 +794,31 @@
           <div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>
         </div>
       {:else if isMod(selected)}
-        <div class="tenno-mod-card" data-mod-theme={modCardTheme(selected)} data-mod-rank-stage={modCardRankStage}>
+        <div class="tenno-mod-card" data-mod-theme={modCardTheme(selected)} data-mod-rank-stage={modCardRankStage} data-mod-frame={modFrame.layout} data-mod-family={modFrame.family} data-mod-rarity={modFrame.rarity} data-mod-top={modFrame.top}>
           <div class="tenno-mod-rank">
             {#if modCardPolarity}
               <span class="tenno-mod-polarity" role="img" title={`Полярность: ${modCardPolarity.name}`} aria-label={`Полярность: ${modCardPolarity.name}`}>{modCardPolarity.glyph}</span>
             {:else}
-              <span aria-hidden="true">✦</span>
+              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else}<span class="tenno-mod-polarity tenno-mod-unknown" aria-hidden="true">—</span>{/if}
             {/if}
             <span class="tenno-mod-rank-value">{selected.rank!=null?`РАНГ ${selected.rank}`:'МОД'}</span>
             {#if modCardDrain !== null}
               <span class="tenno-mod-drain" title="Затраты вместимости без учёта полярности слота" aria-label={`Затраты вместимости: ${modCardDrain}, без учёта полярности слота`}>{modCardDrain}</span>
             {:else}
-              <span aria-hidden="true">✦</span>
+              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else}<span class="tenno-mod-drain tenno-mod-unknown" aria-hidden="true">—</span>{/if}
             {/if}
           </div>
-          <div class="tenno-mod-image">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}</div>
-          <div class="tenno-mod-name">{readable(selected)}</div>
-          <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} title={modCardDisplayLines.join('\n')} aria-label="Описание мода">
-            {#each modCardDisplayLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
+          <div class="tenno-mod-image">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}
+            {#if modFrame.layout==='reference'}<span class="tenno-mod-wash" aria-hidden="true"></span><span class="tenno-mod-light" aria-hidden="true"></span>{/if}
           </div>
-          <div class="tenno-mod-type">МОДИФИКАЦИЯ</div>
+          {#if modFrame.layout==='reference'}<div class="tenno-mod-crest" aria-hidden="true"></div>{/if}
+          <div class="tenno-mod-copy">
+            <div class="tenno-mod-name" class:tenno-mod-long-name={readable(selected).length>26} title={readable(selected)}>{readable(selected)}</div>
+            <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} title={modCardDisplayLines.join('\n')} aria-label="Описание мода">
+              {#each modCardDisplayLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
+            </div>
+          </div>
+          <div class="tenno-mod-type">{modFrame.layout==='legacy'?'МОДИФИКАЦИЯ':modFrameTypeLabel(selected)}</div>
           {#if modCardFusion.length}
             <div class="tenno-mod-fusion" data-verified="true" aria-label={`Ранг модификации ${selected.rank} из ${selected.fusion_limit}`}>
               {#each modCardFusion as filled,i (i)}<span class:filled aria-hidden="true">◆</span>{/each}

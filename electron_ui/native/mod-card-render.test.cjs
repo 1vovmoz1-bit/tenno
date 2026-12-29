@@ -119,7 +119,7 @@ async function installFixture(){
         const frame=getComputedStyle(card,'::before').backgroundImage;
         if(!shells.has(frame)){
           const image=new Image();image.src=frame.match(/^url\(["']?([^)"']+)/)[1];await image.decode();
-          const canvas=document.createElement('canvas');canvas.width=232;canvas.height=418;
+          const canvas=document.createElement('canvas');canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
           const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
           const alpha=(x,y)=>ctx.getImageData(x,y,1,1).data[3];
           shells.set(frame,alpha(0,0)===0 && alpha(116,155)===0 && alpha(116,288)===0 && alpha(116,5)>200);
@@ -132,12 +132,34 @@ async function installFixture(){
           fits:card.scrollHeight<=card.clientHeight+1 && desc.scrollHeight<=desc.clientHeight+1,
           actions:action.getBoundingClientRect().bottom<=innerHeight,
           frame,transparentShell:shells.get(frame),
-          arch:getComputedStyle(card.querySelector('.tenno-mod-image')).clipPath.startsWith('shape(')
+          flat:getComputedStyle(card.querySelector('.tenno-mod-image')).clipPath==='none',
+          rarityAttr:card.dataset.modRarity,family:card.dataset.modFamily
         });
         if(results.length===2)dialog.click();else action.click();
         await later();
         results.at(-1).focusReturned=document.activeElement===tile && !document.querySelector('dialog.tenno-item-dialog-backdrop');
       }
+    }
+    // Unsupported special families retain their existing treatment. Ensure
+    // reference art is not used as a "universal" Riven/Requiem decoration.
+    for(const [family,type,rank,limit] of [['riven','Riven Mod',2,8],['requiem','Requiem Mod',1,3]]){
+      const name='Проверка '+family;
+      items=[{key:'legacy-'+family,display_name:name,category:'mods',type,
+        rarity:'Rare',quantity:1,rank,fusion_limit:limit,description:'Особый эффект'}];
+      invalidate();await later();
+      const tile=document.querySelector('.ux-item-tile');
+      tile.focus();tile.click();await later();
+      tile.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));await later();
+      const card=document.querySelector('.tenno-mod-card');
+      const dialog=card.closest('dialog');
+      const action=card.parentElement.querySelector('.ux-full');
+      results.push({legacy:true,family,layout:card.dataset.modFrame,theme:card.dataset.modTheme,
+        noCrest:!card.querySelector('.tenno-mod-crest'),pips:card.querySelectorAll('.tenno-mod-fusion span').length,
+        filled:card.querySelectorAll('.tenno-mod-fusion .filled').length,
+        effects:card.querySelector('.tenno-mod-stats').textContent,
+        modal:dialog?.matches(':modal'),actions:action.getBoundingClientRect().bottom<=innerHeight});
+      action.click();await later();
+      results.at(-1).focusReturned=document.activeElement===tile&&!document.querySelector('dialog.tenno-item-dialog-backdrop');
     }
   } catch(error){results.push({error:String(error)})}
   await fetch('/result',{method:'POST',body:JSON.stringify(results)});
@@ -185,17 +207,26 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
         child.once('error',reject);exited.then(()=>reject(new Error('Browser exited before the inventory scenario finished')));
       });
     } finally {clearTimeout(timer);child.kill();await exited}
-    assert.equal(rows.length,10,JSON.stringify(rows.at(-1)));
-    for(const row of rows){
+    assert.equal(rows.length,12,JSON.stringify(rows.at(-1)));
+    for(const row of rows.slice(0,10)){
       const {rarity,rank,limit}=row;
       assert.ok(row.compact && row.explicitAccess && row.modal && row.focusReturned && row.sidebarClean,JSON.stringify(row));
       assert.equal(row.theme,rarity);assert.equal(row.pips,limit);assert.equal(row.filled,rank);
       assert.equal(row.stage,rank===0?'base':rank===limit?'max':'ranked');
-      assert.ok(row.fits && row.actions && row.arch && row.transparentShell,JSON.stringify(row));
-      assert.ok(row.frame.includes(`/mod-frames/${rarity}.svg`));
+      assert.ok(row.fits && row.actions && row.flat && row.transparentShell,JSON.stringify(row));
+      assert.equal(row.rarityAttr,rarity);assert.equal(row.family,'plain');
       assert.ok(row.effect.includes(`+${10*(1+rank)}%`) && !row.effect.includes('DT_'));
       const expected=height===680?418:390;
-      assert.equal(row.height,expected);assert.ok(Math.abs(row.width-expected*232/418)<.1);
+      assert.ok(row.frame.includes(`/mod-frames/reference/rim-${rarity}-${expected}-top5.svg`));
+      assert.equal(row.height,expected);assert.equal(row.width,232);
+    }
+    for(const row of rows.slice(10)){
+      assert.equal(row.layout,'legacy');
+      assert.equal(row.theme,row.family);
+      assert.ok(row.legacy && row.noCrest && row.modal && row.actions && row.focusReturned,JSON.stringify(row));
+      assert.equal(row.pips,row.family==='riven'?8:3);
+      assert.equal(row.filled,row.family==='riven'?2:1);
+      assert.ok(row.effects.includes('Особый эффект'));
     }
   }
 });
