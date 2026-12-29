@@ -21,6 +21,10 @@ DEFAULT_LOG_PATH = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'War
 REWARDS_MESSAGE = re.compile(r'\b(?:Got rewards|Pause countdown done)\b', re.IGNORECASE)
 GOT_REWARDS_MESSAGE = re.compile(r'\bGot rewards\b', re.IGNORECASE)
 GAME_EXECUTABLES = {'warframe.x64.exe', 'warframe.exe'}
+# Pillow may allocate a desktop-sized native surface even for a tiny bbox.
+# A late OCR result check and the independent exit observer must not run those
+# native captures concurrently. This lock does NOT cover OCR/image processing.
+_SCREEN_CAPTURE_LOCK = threading.Lock()
 
 
 def is_reward_line(line: str) -> bool:
@@ -141,19 +145,38 @@ def is_warframe_foreground() -> bool:
     return warframe_client_bounds() is not None
 
 
-def capture_warframe_client():
+def capture_warframe_client(region_for_size=None, *, expected_client=None):
+    """Capture a full client frame or a guard-only client-relative region.
+
+    Pillow may allocate a full desktop surface internally on Windows; the
+    returned image, however, contains only this bbox. The same DPI and bounds
+    checks apply to both captures, including negative desktop origins.
+    """
     from PIL import ImageGrab
-    bounds = warframe_client_bounds()
-    if not bounds:
-        raise RuntimeError('Для сканирования открой окно Warframe')
-    x, y = bounds['x'], bounds['y']
-    w, h = bounds['width'], bounds['height']
-    with _physical_coordinates(ctypes.windll.user32):
-        frame = ImageGrab.grab(bbox=(x, y, x+w, y+h), all_screens=True)
-    if frame.size != (w, h) or bounds != warframe_client_bounds():
-        raise RuntimeError('Окно Warframe переместилось или потеряло фокус')
-    frame.info['warframe_client'] = bounds
-    return frame
+    with _SCREEN_CAPTURE_LOCK:
+        bounds = warframe_client_bounds()
+        if not bounds:
+            raise RuntimeError('Для сканирования открой окно Warframe')
+        if expected_client is not None and bounds != expected_client:
+            raise RuntimeError('Окно Warframe переместилось или потеряло фокус')
+        x, y = bounds['x'], bounds['y']
+        w, h = bounds['width'], bounds['height']
+        region = region_for_size((w, h)) if region_for_size is not None else (0, 0, w, h)
+        if region is None:
+            return None
+        left, top, right, bottom = region
+        if not (0 <= left < right <= w and 0 <= top < bottom <= h):
+            raise ValueError('Некорректная область захвата')
+        with _physical_coordinates(ctypes.windll.user32):
+            frame = ImageGrab.grab(bbox=(x+left, y+top, x+right, y+bottom), all_screens=True)
+        if frame.size != (right-left, bottom-top) or bounds != warframe_client_bounds():
+            raise RuntimeError('Окно Warframe переместилось или потеряло фокус')
+        frame.info['warframe_client'] = bounds
+        if region_for_size is not None:
+            frame.info['warframe_roi'] = region
+        else:
+            frame.info.pop('warframe_roi', None)
+        return frame
 
 
 def should_display(matches, *, source: str = 'log') -> bool:
@@ -179,7 +202,7 @@ def reward_timer_visible(image) -> bool:
     """
     from PIL import ImageEnhance, ImageOps
     import pytesseract
-    from relic_scanner import locate_tesseract
+    from relic_scanner import locate_tesseract, ocr_process_slot
 
     w, h = image.size
     if w < 400 or h < 400:
@@ -201,9 +224,10 @@ def reward_timer_visible(image) -> bool:
     clean = ImageEnhance.Contrast(clean).enhance(1.6)
     clean = clean.resize((clean.width * 2, clean.height * 2))
     pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
-    data = pytesseract.image_to_data(
-        clean, lang='eng', config='--psm 11 -c tessedit_char_whitelist=0123456789',
-        output_type=pytesseract.Output.DICT, timeout=1.8)
+    with ocr_process_slot():
+        data = pytesseract.image_to_data(
+            clean, lang='eng', config='--psm 11 -c tessedit_char_whitelist=0123456789',
+            output_type=pytesseract.Output.DICT, timeout=1.8)
     for i, token in enumerate(data.get('text', [])):
         text = str(token).strip()
         if not text.isdecimal() or len(text) > 2 or int(text) > 25:
@@ -230,7 +254,7 @@ def relic_selection_menu_visible(image) -> bool:
         return False
     from PIL import Image, ImageEnhance, ImageOps
     import pytesseract
-    from relic_scanner import locate_tesseract
+    from relic_scanner import locate_tesseract, ocr_process_slot
 
     w, h = size
     if w < 400 or h < 400:
@@ -250,8 +274,9 @@ def relic_selection_menu_visible(image) -> bool:
     combined.paste(header, (0, gray.height+12))
     pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
     try:
-        detected = pytesseract.image_to_string(
-            combined, lang='rus+eng', config='--psm 11', timeout=1.8)
+        with ocr_process_slot():
+            detected = pytesseract.image_to_string(
+                combined, lang='rus+eng', config='--psm 11', timeout=1.8)
     except (pytesseract.TesseractError, RuntimeError) as exc:
         raise RuntimeError('OCR не смог проверить экран выбора наград') from exc
     caption = ' '.join(detected.casefold().replace('ё', 'е').split())
@@ -278,7 +303,7 @@ class RelicAutoMonitor:
     def __init__(self, events: queue.Queue, *, catalog_getter, roi_getter,
                  foreground=is_warframe_foreground, log_path=DEFAULT_LOG_PATH,
                  screen_fallback_getter=lambda: True,
-                 capture=None, recognize=None, screen_guard=reward_timer_visible,
+                 capture=None, capture_region=None, recognize=None, screen_guard=reward_timer_visible,
                  scene_guard=relic_selection_menu_visible, now=time.monotonic,
                  structured_events=False):
         self.events = events
@@ -287,6 +312,10 @@ class RelicAutoMonitor:
         self.foreground = foreground
         self.screen_fallback_getter = screen_fallback_getter
         self.capture = capture or capture_warframe_client
+        # Older callers/tests can inject full frames without a new signature.
+        # The production capture supports a bbox with the same focus checks.
+        self.capture_region = capture_region
+        self._regions_disabled = False
         self.structured_events = structured_events
         self._state_lock = threading.RLock()
         self._scan_lock = threading.Lock()
@@ -359,7 +388,8 @@ class RelicAutoMonitor:
 
     @staticmethod
     def _geometry(frame, layout):
-        w, h = frame.size
+        from relic_scanner import reward_frame_coordinates
+        w, h, _, _ = reward_frame_coordinates(frame)
         client = frame.info.get('warframe_client', dict(x=0, y=0, width=w, height=h))
         return {'client':client, 'slots':[
             {'slot':i, 'x':round((left+right)/2), 'y':layout[2]+round(h*.022)}
@@ -370,26 +400,43 @@ class RelicAutoMonitor:
         # A compact, in-memory mask of title strokes helps distinguish a new
         # opening with identical physical coordinates during a slow OCR pass.
         # Avoid hashing artwork, nicknames, selection highlights and timers.
+        from relic_scanner import reward_frame_coordinates
+        _, h, dx, dy = reward_frame_coordinates(frame)
         rgb = (frame if frame.mode == 'RGB' else frame.convert('RGB')).load()
         marks = []
         baseline = layout[2]
         for left, right in layout[3]:
             bits = 0
             for row in range(16):
-                y = baseline - round(frame.height * (.011 + row*.004))
+                y = baseline - round(h * (.011 + row*.004))
                 for col in range(44):
                     x = left + round((right-left) * (.02 + col*.022))
-                    r, g, b = rgb[x,y]
+                    r, g, b = rgb[x-dx,y-dy]
                     bits = (bits << 1) | (r > 95 and g > 75 and r > g*1.05 and g > b*1.12)
             marks.append(bits)
         return tuple(marks)
 
+    def _capture_guard(self, region):
+        provider = self.capture_region
+        if provider is None and self.capture is capture_warframe_client and not self._regions_disabled:
+            provider = self.capture
+        if provider is not None:
+            try:
+                return provider(region)
+            except NotImplementedError:
+                # A capture provider without region support retains the old
+                # full-frame guards. A stale/failed capture is NEVER retried
+                # by grabbing a potentially unrelated foreground window.
+                self.capture_region = None
+                self._regions_disabled = True
+        return self.capture()
+
     def _still_visible(self, opening):
-        from relic_scanner import reward_countdown_pixels, reward_divider_bounds
+        from relic_scanner import reward_countdown_pixels, reward_divider_bounds, reward_observation_box
         if not self.foreground():
             return False
-        frame = self.capture()
-        if not reward_countdown_pixels(frame):
+        frame = self._capture_guard(reward_observation_box)
+        if frame is None or not reward_countdown_pixels(frame):
             return False
         layout = reward_divider_bounds(frame)
         if not layout:
@@ -445,10 +492,10 @@ class RelicAutoMonitor:
             if not self.foreground():
                 self._close_reward('game_unfocused')
                 return
-            frame = self.capture()
             if self._caption_seen:
-                from relic_scanner import reward_divider_bounds, reward_countdown_pixels
-                if reward_divider_bounds(frame) is None or not reward_countdown_pixels(frame):
+                from relic_scanner import reward_divider_bounds, reward_countdown_pixels, reward_observation_box
+                frame = self._capture_guard(reward_observation_box)
+                if frame is None or reward_divider_bounds(frame) is None or not reward_countdown_pixels(frame):
                     self._caption_misses += 1
                     if self._caption_misses >= 2:
                         self._close_reward('reward_captions_disappeared')
@@ -458,6 +505,7 @@ class RelicAutoMonitor:
                 # four reward captions remain visible. Unknown scales still
                 # use the slower scene/countdown guards below.
                 return
+            frame = self.capture()
             if self.scene_guard(frame):
                 self._close_reward('relic_selection_menu')
                 return
@@ -499,7 +547,8 @@ class RelicAutoMonitor:
 
     def _recognize_opening(self, origin, triggered_at, allow_empty, frame, visual_confirmed):
         from relic_scanner import (recognize_rewards_adaptive, recognize_reward_slots,
-                                   verify_ocr_runtime, reward_divider_bounds, reward_countdown_pixels)
+                                   verify_ocr_runtime, reward_divider_bounds, reward_countdown_pixels,
+                                   reward_observation_box)
         self._selection_menu_visible = False
         start = self.now()
         opening = {'opening_id':uuid.uuid4().hex, 'origin':origin, 'phase':'pending'}
@@ -542,6 +591,12 @@ class RelicAutoMonitor:
             if self.structured_events and origin == 'screen' and len(layout[3]) == 1 and not self.screen_guard(frame):
                 return reject('countdown_unconfirmed')
             opening['guard_ms'] = elapsed(start)
+            if visual_confirmed and self.capture is capture_warframe_client:
+                # The scene guard can take a moment. Do not start an overlay
+                # anchored to an older client position if focus/size has changed.
+                expected = frame.info.get('warframe_client')
+                if expected is not None and expected != warframe_client_bounds():
+                    return reject('client_capture_failed')
             if visual_confirmed:
                 with self._state_lock:
                     if self._stop.is_set():
@@ -582,8 +637,8 @@ class RelicAutoMonitor:
                     self._close_reward('selection_finished_during_ocr', opening['opening_id'])
                     return False
             else:
-                latest = self.capture()
-                if not reward_countdown_pixels(latest) or reward_divider_bounds(latest) is None:
+                latest = self._capture_guard(reward_observation_box)
+                if latest is None or not reward_countdown_pixels(latest) or reward_divider_bounds(latest) is None:
                     self._close_reward('selection_finished_during_ocr')
                     return False
             detection_ms = elapsed(triggered_at if triggered_at is not None else start)
@@ -624,14 +679,31 @@ class RelicAutoMonitor:
             return False
 
     def _visual_reward_frame(self):
-        from relic_scanner import reward_divider_bounds, reward_countdown_pixels
+        from relic_scanner import reward_divider_bounds, reward_countdown_pixels, reward_countdown_box
         try:
             before = self.now()
-            frame = self.capture()
-            frame.info['capture_ms'] = round((self.now()-before)*1000)
-            if not reward_countdown_pixels(frame):
+            frame = self._capture_guard(reward_countdown_box)
+            capture_ms = (self.now()-before)*1000
+            if frame is None or not reward_countdown_pixels(frame):
                 self._visual_refusal = 'countdown_missing'
                 return None
+            if 'warframe_roi' in frame.info:
+                # The narrow probe is only a trigger, never a reward opening.
+                # Revalidate countdown & geometry on the ONE full frame used
+                # by scene OCR and slot recognition. Do not retain both images.
+                previous = frame.info['warframe_client']
+                del frame
+                if not self.foreground():
+                    raise RuntimeError('Окно Warframe потеряло фокус')
+                before = self.now()
+                frame = self.capture(expected_client=previous) if self.capture is capture_warframe_client else self.capture()
+                capture_ms += (self.now()-before)*1000
+                if previous != frame.info.get('warframe_client'):
+                    raise RuntimeError('Окно Warframe переместилось или потеряло фокус')
+                if not reward_countdown_pixels(frame):
+                    self._visual_refusal = 'countdown_missing'
+                    return None
+            frame.info['capture_ms'] = round(capture_ms)
             layout = reward_divider_bounds(frame)
             if layout:
                 frame.info['reward_layout'] = layout
@@ -669,7 +741,12 @@ class RelicAutoMonitor:
                 origin = 'log' if signal_seen is not None else 'screen'
                 if signal_seen is not None:
                     frame.info['signal_ms'] = round((self.now()-signal_seen)*1000)
-                self._scan(origin, triggered_at=first_frame, frame=frame, visual_confirmed=True)
+                try:
+                    self._scan(origin, triggered_at=first_frame, frame=frame, visual_confirmed=True)
+                finally:
+                    # Do not keep a full screen alive while the monitor waits
+                    # for the opening to close or for the next polling tick.
+                    del frame
                 signal_seen = None
             elif signal_seen is not None:
                 if not self.structured_events:

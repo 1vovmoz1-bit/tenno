@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 from functools import lru_cache
+from contextlib import contextmanager
 import unicodedata
 import threading
 from collections import Counter, defaultdict
@@ -28,6 +29,54 @@ from concurrent.futures import ThreadPoolExecutor
 # reward columns instead of cutting reward names across adjacent slots.
 DEFAULT_ROI = (0.205, 0.40, 0.855, 0.48)
 SLOT_COUNT = 4
+
+# Each Tesseract child loads both language models and owns its OCR buffers.
+# Four independent slots used to launch four children even on a nearly full
+# machine. Keep that fast path only with substantial available RAM/CPU.
+_OCR_GIB = 1024 ** 3
+_ocr_capacity = threading.Condition()
+_ocr_active = 0
+
+
+def ocr_worker_limit():
+    """2 with memory/CPU pressure (or unknown headroom); otherwise up to 4.
+
+    TENNO_OCR_WORKERS=2 pins the low-memory mode; =4 explicitly prefers latency.
+    Invalid/unset values use automatic selection. Never exceed four processes.
+    """
+    override = os.environ.get('TENNO_OCR_WORKERS')
+    if override in ('2', '4'):
+        return int(override)
+    try:
+        import psutil
+        memory = psutil.virtual_memory()
+        if (os.cpu_count() or 0) >= 8 and memory.available >= max(8 * _OCR_GIB, memory.total // 4):
+            return 4
+    except Exception:
+        pass  # Unknown headroom is a reason to use the smaller budget.
+    return 2
+
+
+@contextmanager
+def ocr_process_slot():
+    """Shared process admission, including guards and overlapping monitors.
+
+    The permit wraps only the subprocess call, not the capture/session locks or
+    matching logic. The next admission rechecks headroom; a running OCR child
+    is never interrupted just because memory falls below the threshold.
+    """
+    global _ocr_active
+    with _ocr_capacity:
+        while _ocr_active >= ocr_worker_limit():
+            _ocr_capacity.wait()
+        _ocr_active += 1
+    try:
+        yield
+    finally:
+        with _ocr_capacity:
+            _ocr_active -= 1
+            _ocr_capacity.notify_all()
+
 
 
 @dataclass(frozen=True)
@@ -113,7 +162,8 @@ def _check_models(executable, tessdata):
         if tessdata:
             args.extend(['--tessdata-dir', tessdata])
         try:
-            result = subprocess.run(args, input=image, **options)
+            with ocr_process_slot():
+                result = subprocess.run(args, input=image, **options)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError('Не удалось запустить Tesseract OCR') from exc
         if result.returncode:
@@ -146,10 +196,13 @@ def ocr_strings(image, lang: str = 'rus+eng') -> list[str]:
     for prepared in (base, inverse):
         for psm in (6, 7):
             try:
-                text = pytesseract.image_to_string(prepared, lang=lang,
-                            config=f'--psm {psm}').strip()
+                with ocr_process_slot():
+                    text = pytesseract.image_to_string(prepared, lang=lang,
+                                config=f'--psm {psm}', timeout=10).strip()
             except pytesseract.TesseractError as exc:
                 raise RuntimeError('Tesseract не распознаёт rus+eng: проверь установку языковых пакетов.') from exc
+            except RuntimeError as exc:
+                raise RuntimeError('OCR не ответил вовремя') from exc
             if text and text not in candidates:
                 candidates.append(text)
     return candidates
@@ -301,7 +354,8 @@ def ocr_strings_quick(image, lang: str = 'eng+rus', *, invert: bool = True) -> l
     cleaned = cleaned.resize((image.width*2, image.height*2))
     cleaned = ImageEnhance.Contrast(cleaned).enhance(1.5)
     try:
-        text = pytesseract.image_to_string(cleaned, lang=lang, config='--psm 6', timeout=2.2).strip()
+        with ocr_process_slot():
+            text = pytesseract.image_to_string(cleaned, lang=lang, config='--psm 6', timeout=2.2).strip()
     except (pytesseract.TesseractError, RuntimeError) as exc:
         raise RuntimeError('OCR не ответил вовремя или отсутствуют языковые пакеты rus+eng') from exc
     return [text] if text else []
@@ -375,9 +429,10 @@ def read_reward_caption_words(image) -> list[tuple[float, float, float, str]]:
     prepared = prepared.resize((prepared.width * 2, prepared.height * 2))
     pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
     try:
-        data = pytesseract.image_to_data(
-            prepared, lang='rus+eng', config='--psm 6',
-            output_type=pytesseract.Output.DICT, timeout=2.5)
+        with ocr_process_slot():
+            data = pytesseract.image_to_data(
+                prepared, lang='rus+eng', config='--psm 6',
+                output_type=pytesseract.Output.DICT, timeout=2.5)
     except (pytesseract.TesseractError, RuntimeError) as exc:
         raise RuntimeError('OCR подписей наград недоступен: ' + str(exc)[:140]) from exc
     words = []
@@ -465,14 +520,58 @@ def reward_caption_fallback_roi(image_size):
     return validate_roi((left / w, top / h, right / w, bottom / h))
 
 
+def reward_countdown_box(image_size):
+    """Client-relative bounds of the exact existing countdown pixel samples."""
+    w, h = image_size
+    if w < 900 or h < 650:
+        return None
+    return round(w*.47), round(h*.02), round(w*.53), round(h*.12)
+
+
+def reward_observation_box(image_size):
+    """Bound the countdown, divider scan/probes and caption ink samples.
+
+    No resizing: all coordinates and thresholds remain in full-client pixels,
+    including the margins used by the thin-divider test.
+    """
+    w, h = image_size
+    timer = reward_countdown_box(image_size)
+    if timer is None:
+        return None
+    thin = max(5, round(h*.012))
+    return round(w*.065), timer[1], min(w, round(w*.935)+3), min(h, round(h*.525)+thin+1)
+
+
+def reward_frame_coordinates(image):
+    """Return full client dimensions and local crop offset for guard-only frames."""
+    w, h = image.size
+    info = getattr(image, 'info', {})
+    region = info.get('warframe_roi')
+    if region is None:
+        return w, h, 0, 0
+    left, top, right, bottom = region
+    client = info['warframe_client']
+    cw, ch = client['width'], client['height']
+    if (w != right-left or h != bottom-top or
+            not (0 <= left < right <= cw and 0 <= top < bottom <= ch)):
+        raise ValueError('Некорректная область игрового окна')
+    return cw, ch, left, top
+
+
+def _includes_box(image, box, left, top):
+    return (left <= box[0] and top <= box[1] and
+            box[2] <= left+image.width and box[3] <= top+image.height)
+
+
 def reward_divider_bounds(image):
     """Measure 1–4 similarly sized, thin divider bars in a centered row.
 
     Return the span and baseline for older callers, plus each physical bar.
     Narrow gaps between actual players are preserved even when OCR misses.
     """
-    w, h = image.size
-    if w < 900 or h < 650:
+    w, h, dx, dy = reward_frame_coordinates(image)
+    box = reward_observation_box((w, h))
+    if box is None or not _includes_box(image, box, dx, dy):
         return None
     rgb = image if image.mode == 'RGB' else image.convert('RGB')
     pixels = rgb.load()
@@ -486,7 +585,7 @@ def reward_divider_bounds(image):
     for y in range(round(h * .285), round(h * .525), 2):
         bits = bytearray()
         for x in range(left, right, step):
-            r, g, b = pixels[x, y]
+            r, g, b = pixels[x-dx, y-dy]
             bits.append(r > 68 and g > 34 and r > g * 1.22 and g > b * 1.15)
         spans = []
         for hit in re.finditer(b'\x01+', bits):
@@ -505,7 +604,7 @@ def reward_divider_bounds(image):
         # Reject solid panels/art: each measured bar must have clear space
         # above and below at multiple sample points along its own length.
         def warm(x, sy):
-            r, g, b = pixels[x, sy]
+            r, g, b = pixels[x-dx, sy-dy]
             return r > 68 and g > 34 and r > g*1.22 and g > b*1.15
         if any(sum(warm(round(u+(v-u)*f), sy)
                    for f in (.2, .5, .8) for sy in (y-thin, y+thin)) > 2
@@ -520,14 +619,19 @@ def reward_divider_bounds(image):
 
 def reward_countdown_pixels(image):
     """Lightweight confirmation of a bright top-center relic countdown."""
-    w, h = image.size
-    if w < 900 or h < 650:
+    w, h, dx, dy = reward_frame_coordinates(image)
+    box = reward_countdown_box((w, h))
+    if box is None or not _includes_box(image, box, dx, dy):
         return False
-    pixels = (image if image.mode == 'RGB' else image.convert('RGB')).load()
+    # ImageGrab returns RGB. Convert just the sampled area on alternate image
+    # formats rather than duplicating a complete RGBA frame.
+    cropped = image.crop((box[0]-dx, box[1]-dy, box[2]-dx, box[3]-dy)).convert('RGB') if image.mode != 'RGB' else None
+    pixels = (cropped if cropped is not None else image).load()
+    ox, oy = box[:2] if cropped is not None else (dx, dy)
     hits = 0
-    for y in range(round(h*.02), round(h*.12), 2):
-        for x in range(round(w*.47), round(w*.53), 2):
-            r, g, b = pixels[x, y]
+    for y in range(box[1], box[3], 2):
+        for x in range(box[0], box[2], 2):
+            r, g, b = pixels[x-ox, y-oy]
             if min(r,g,b) > 170:
                 hits += 1
     return hits >= max(8, round(w*h*.000025))
@@ -637,9 +741,10 @@ def read_reward_slot(image):
     try:
         # Russian-first can render the English word Prime as Cyrillic Рите
         # even at 96% confidence. Keep both models, with English first.
-        words = pytesseract.image_to_data(
-            prepared, lang='eng+rus', config='--psm 6', timeout=2.8,
-            output_type=pytesseract.Output.DICT)
+        with ocr_process_slot():
+            words = pytesseract.image_to_data(
+                prepared, lang='eng+rus', config='--psm 6', timeout=2.8,
+                output_type=pytesseract.Output.DICT)
     except (pytesseract.TesseractError, RuntimeError) as exc:
         raise RuntimeError('OCR награды недоступен') from exc
     lines = defaultdict(list)
@@ -671,7 +776,7 @@ def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot, divi
         height = image.size[1]
         band = (round(height * .335), round(height * .418))
     crops = [image.crop(bounds) for bounds in reward_slot_bounds(image.size, *band, layout=divider)]
-    with ThreadPoolExecutor(max_workers=len(crops), thread_name_prefix='relic-slot') as pool:
+    with ThreadPoolExecutor(max_workers=min(len(crops), ocr_worker_limit()), thread_name_prefix='relic-slot') as pool:
         futures = [pool.submit(slot_reader, crop) for crop in crops]
         texts = []
         failed = 0
