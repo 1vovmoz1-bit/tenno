@@ -187,13 +187,62 @@ test('verified set identity selects only its crest, rarity remains independent a
   assert.equal(modFrameRarity({rarity:'uncommon'}),'uncommon');
   assert.equal(modFrameRarity({rarity:'constructor'}),'unknown');
   assert.equal(modFrameRarity({name:'Прайм'}),'unknown');
-  assert.equal(modFramePresentation({category:'requiem',rarity:'Rare'}).layout,'legacy');
-  assert.equal(modFramePresentation({type:'Riven Mod',rarity:'Common'}).layout,'legacy');
+  assert.equal(modFramePresentation({category:'requiem',rarity:'Rare'}).layout,'duo');
+  assert.equal(modFramePresentation({type:'Riven Mod',rarity:'Common'}).layout,'duo');
   assert.equal(modFrameTypeLabel({game_ref:'/Lotus/Upgrades/Mods/Aura/PlayerHealthAuraMod',type:'Warframe Mod'}),'АУРА');
   assert.equal(modFrameTypeLabel({game_ref:'/Lotus/Upgrades/Mods/Sets/Nira/NiraMeleeMod',type:'Melee Mod'}),'НАБОР · ПЛЕТИ');
   assert.equal(modFrameTypeLabel({type:'Warframe Mod'}),'ВАРФРЕЙМ');
   assert.equal(modFrameTypeLabel({type:'Stance Mod'}),'СТОЙКА');
   assert.equal(modFrameTypeLabel({type:'unknown'}),'МОДИФИКАЦИЯ');
+});
+
+test('Requiem charges use actual remaining uses, not rank or a copied Fass symbol',async()=>{
+  const {modFrameFamily,modRequiemCharges,modRequiemRune,modRequiemCouplets,modFrameTypeLabel}=await import(url);
+  const base='/Lotus/Upgrades/Mods/Immortal/Immortal';
+  for(const id of ['One','Two','Three','Four','Five','Six','Seven','Eight','Wildcard']){
+    const item={game_ref:base+id+'Mod',type:'Parazon Mod',rarity:'Rare'};
+    assert.equal(modFrameFamily(item),'requiem');
+    assert.equal(modFrameTypeLabel(item),'ПАРАЗОН');
+    assert.equal(modRequiemRune(item),id==='Six'?'./wukong/mod-frames/duo/fass-symbol.svg':'');
+    for(let n=0;n<=3;n++) assert.equal(modRequiemCharges({...item,rank:99,charges:n}),n);
+    for(const bad of [null,undefined,-1,4,0.5,'3',false]) assert.equal(modRequiemCharges({...item,rank:1,charges:bad}),null);
+  }
+  assert.equal(modFrameFamily({game_ref:'/Lotus/Upgrades/Mods/Immortal/AntivirusOneMod',name:'Xata',type:'Parazon Mod'}),'plain');
+  assert.equal(modFrameFamily({name:'Реквием Фэз',type:'Rifle Mod'}),'plain');
+  assert.equal(modRequiemCharges({type:'Warframe Mod',charges:3}),null);
+  assert.deepEqual(modRequiemCouplets(['первая\nвторая','третья','четвёртая']),[['первая','вторая'],['третья','четвёртая']]);
+  assert.deepEqual(modRequiemCouplets(['единственная строка']),[['единственная строка']]);
+});
+test('Riven veil labels are explicit data and authoritative type, not a title or a rarity guess',async()=>{
+  const {modFrameFamily,modRivenState,modFrameTypeLabel}=await import(url);
+  const item={game_ref:'/Lotus/Upgrades/Mods/Randomized/LotusRifleRandomModRare',type:'Riven Mod',rarity:'Common'};
+  assert.equal(modFrameFamily(item),'riven');
+  assert.equal(modFrameFamily({name:'Riven',type:'Rifle Mod',rarity:'Rare'}),'plain');
+  for(const [fields,state,label] of [
+    [{rank:8},'unknown','МОД РАЗЛОМА'],
+    [{name:'Скрытый мод Разлома'},'unknown','МОД РАЗЛОМА'],
+    [{veiled:true},'veiled','СКРЫТО'],
+    [{veiled:false},'unveiled','РАСКРЫТО'],
+    [{riven_state:'veiled'},'veiled','СКРЫТО'],
+    [{veiled:false,riven_state:'veiled'},'unknown','МОД РАЗЛОМА'],
+    [{veiled:'true'},'unknown','МОД РАЗЛОМА']
+  ]){
+    assert.equal(modRivenState({...item,...fields}),state);
+    assert.equal(modFrameTypeLabel({...item,...fields}),label);
+  }
+  const assets=path.join(root,'public/wukong/mod-frames/duo');
+  const css=fs.readFileSync(path.join(root,'src/mod-frame-duo.css'),'utf8');
+  assert.deepEqual(fs.readdirSync(assets).sort(),[
+    'fass-symbol.svg','requiem-base-390.webp','requiem-base-418.webp','riven-frame-390.webp','riven-frame-418.webp'
+  ]);
+  for(const family of ['requiem-base','riven-frame']) for(const height of [418,390]){
+    const f=`${family}-${height}.webp`,d=fs.readFileSync(path.join(assets,f));
+    assert.equal(d.subarray(0,4).toString(),'RIFF');assert.equal(d.subarray(8,12).toString(),'WEBP');
+    assert.ok(css.includes(`/duo/${f}'`));
+  }
+  assert.match(css,/--duo-height:418px/);assert.match(css,/--duo-height:390px/);
+  const card=fs.readFileSync(path.join(root,'src/ModDuoCard.svelte'),'utf8');
+  assert.match(card,/charges!==null/);assert.match(card,/rivenState==='veiled'/);
 });
 
 test('each supported cap draws exactly its verified divisions and progress',async()=>{
