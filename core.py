@@ -114,6 +114,8 @@ class Snapshot:
     collection_quantities: dict[str, int | None] = field(default_factory=dict)
     collection_sections: set[str] = field(default_factory=set)
     void_traces: int | None = None
+    # Read-only session data, excluded from trade items, fingerprint and disk cache.
+    rivens: list[dict] = field(default_factory=list, repr=False, compare=False)
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:

@@ -29,6 +29,7 @@ from item_metadata import apply_item_metadata, resolve_metadata, _normalized_ref
 from item_names import apply_names, localized_names
 from market_media import market_media
 from inventory_paging import inventory_names, query_inventory
+from riven_instances import display_rivens
 from inventory_media import build_parent_art_index, inventory_art_candidates, mod_display_metadata
 from categories import item_category, is_requiem_mod
 from planner import make_draft, suggest_price, clean_export, auto_confirm_synced_mod, eligible
@@ -626,7 +627,9 @@ class Engine:
             self._bind_catalog()
             if snapshot.verified_for_trading:
                 save_last_snapshot(snapshot)
-        return self._inventory_result(args)
+        result = self._inventory_result(args)
+        result['rivens'] = display_rivens(snapshot.rivens, self.metadata) if snapshot.verified_for_trading else []
+        return result
 
     def price(self, args):
         key = string(args.get('key'), 600, 'Предмет')
