@@ -94,7 +94,7 @@ class CatalogLifecycleTests(unittest.TestCase):
             warm.result(timeout=3)
             sync.result(timeout=3)
         self.assertEqual((network.call_count,index.call_count), (1,1))
-        self.assertEqual(json.loads(self.file.read_text()), self.rows)
+        self.assertEqual(json.loads(self.file.read_text(encoding='utf-8')), self.rows)
 
     def test_invalid_fresh_disk_and_failed_network_do_not_enable_catalog(self):
         self.store()
