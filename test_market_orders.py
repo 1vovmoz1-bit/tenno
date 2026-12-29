@@ -238,6 +238,59 @@ class MarketOrdersTests(unittest.TestCase):
         self.assertEqual(self.market.writes, [])
         self.assert_confirmed(self.confirm(self.create('sell', quantity=3)))
 
+    def test_hidden_ayatan_sell_does_not_block_unrelated_book_preview_or_confirm(self):
+        self.inventory(5)
+        self.engine.items.append(Item('statue', 'FusionTreasures', '/Lotus/Ayatan', 2,
+                                      slug='ayatan_sculpture', market_id='ayatan', tradable=True))
+        self.listed(side='sell', itemId='ayatan', quantity=1, visible=False, amberStars=0, cyanStars=2)
+        self.assertEqual(self.engine.dispatch('market_book', {'item_id': 'part'})['available'], 4)
+        review = self.create('sell', quantity=4)
+        self.assertEqual(review['available'], 4)
+        self.assert_confirmed(self.confirm(review))
+        self.assertEqual([body['itemId'] for _, _, body in self.market.writes], ['part'])
+
+    def test_star_variant_blocks_all_same_id_stacks_and_only_unrelated_drafts_publish(self):
+        part = self.inventory(5)
+        part.best_sell, part.price_checked = 12, time.time()
+        # Even if the compact catalog omitted the variant flag, never infer star counts.
+        for key in ('stack_a', 'stack_b'):
+            self.engine.items.append(Item(key, 'MiscItems', '/Lotus/Ayatan', 2,
+                                          slug='ayatan_sculpture', market_id='ayatan', tradable=True,
+                                          best_sell=20, price_checked=time.time()))
+        for stars in ({'amberStars': 1}, {'cyanStars': 0}):
+            with self.subTest(stars=stars):
+                self.listed(side='sell', itemId='ayatan', quantity=1, **stars)
+                plan = self.engine.plan({'kind': 'top'})
+                self.assertFalse(plan['warning'])
+                self.assertEqual([draft['key'] for draft in plan['drafts']], [part.key])
+                for row in plan['rows']:
+                    if row['key'] != part.key:
+                        self.assertEqual(row['available'], 0)
+                        self.assertIsNone(row['listed'])
+                        self.assertIn('звёзд', row['reason'])
+        self.engine.publish_prepared({'confirm': True, 'plan_id': plan['plan_id']})
+        self.assertEqual([body['itemId'] for _, _, body in self.market.writes], ['part'])
+
+    def test_same_item_star_order_appearing_after_preview_blocks_confirmation(self):
+        self.inventory(5)
+        self.listed(side='sell', quantity=2)
+        review = self.preview('update', id='mine', quantity=3, platinum=12)
+        self.listed('second', side='sell', quantity=1, amberStars=0)
+        with self.assertRaisesRegex(ValueError, 'Лимит SELL'):
+            self.confirm(review)
+        self.assertEqual(self.market.writes, [])
+
+    def test_malformed_star_count_still_blocks_unrelated_sell(self):
+        self.inventory(5)
+        self.engine.items.append(Item('statue', 'FusionTreasures', '/Lotus/Ayatan', 2,
+                                      slug='ayatan_sculpture', market_id='ayatan', tradable=True))
+        for value in (True, -1, '0'):
+            with self.subTest(value=value):
+                self.listed(side='sell', itemId='ayatan', quantity=1, amberStars=value)
+                with self.assertRaisesRegex(ValueError, 'Лимит SELL'):
+                    self.create('sell')
+        self.assertEqual(self.market.writes, [])
+
     def test_fresh_full_detail_qualifies_owned_prime_part_with_unknown_compact_flag(self):
         item = self.inventory(5)
         item.tradable = None

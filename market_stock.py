@@ -8,6 +8,10 @@ MAX_INVENTORY_AGE = timedelta(hours=24)
 _VARIANT_FIELDS = ('rank', 'charges', 'subtype')
 
 
+class UnverifiedStarsError(ValueError):
+    """Unsupported sculpture variant, scoped to this market item."""
+
+
 def _variant(data):
     rank, charges, subtype = (data.get(key) for key in _VARIANT_FIELDS)
     if any(value is not None and (type(value) is not int or value < 0)
@@ -59,6 +63,10 @@ def distinct_orders(orders):
                     or type(order.get('quantity')) is not int or order['quantity'] <= 0):
                 raise ValueError('Не удалось проверить предмет или количество в ордере WFM.')
             _variant(order)
+            for field in ('amberStars', 'cyanStars'):
+                stars = order.get(field)
+                if stars is not None and (type(stars) is not int or stars < 0):
+                    raise ValueError('Некорректное количество звёзд в собственном ордере WFM.')
         if oid in seen and seen[oid] != order:
             raise ValueError('WFM вернул разные данные для одного ордера.')
         seen[oid] = order
@@ -68,7 +76,7 @@ def distinct_orders(orders):
 def matches_variant(order, target):
     """Use the same WFM variant identity both when charging and replacing an order."""
     if any(order.get(field) is not None for field in ('amberStars', 'cyanStars')):
-        raise ValueError('Инвентарь не подтверждает вариант со звёздами собственного SELL-ордера.')
+        raise UnverifiedStarsError('Инвентарь не подтверждает вариант со звёздами собственного SELL-ордера.')
     rank, charges, subtype = _variant(order)
     # WFM may omit rank 0. Charges and subtypes do not have a safe default.
     if (rank or 0) != (target[0] or 0):

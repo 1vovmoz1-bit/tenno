@@ -13,7 +13,7 @@ from item_names import localized_names
 from item_metadata import _normalized_ref
 from planner import MAX_PRICE_AGE, eligible, make_draft, suggest_price
 from snapshot_cache import _atomic_json
-from market_stock import distinct_orders, inventory_variant, matches_variant, variant_capacity
+from market_stock import UnverifiedStarsError, distinct_orders, inventory_variant, matches_variant, variant_capacity
 
 
 DEFAULT_RULE = dict(manual=0, craft=0, mastery=0, keep_last=False)
@@ -134,6 +134,7 @@ class SaleStock:
         self.items = {i.key: i for i in items}
         self.rows, self.groups, self.set_items = {}, [], {}
         self.warning = ''
+        self._blocked_items = {}
         self.direct = set()
         self.by_id = defaultdict(list)
         for it in self.items.values():
@@ -261,6 +262,11 @@ class SaleStock:
                         continue  # This stack is already blocked by unsafe_variant.
                     try:
                         matched = matches_variant(order, variant)
+                    except UnverifiedStarsError as exc:
+                        # The order belongs to this item, but none of its stacks can
+                        # prove a star configuration. Keep unrelated stock usable.
+                        self._blocked_items[mid] = str(exc)
+                        break
                     except ValueError as exc:
                         self.warning = str(exc)
                         continue
@@ -303,6 +309,9 @@ class SaleStock:
                 reasons.append(problem or (why if not ok else 'Нужно проверить состав комплекта'))
             if price is None and it.slug and it.market_id:
                 reasons.append('Нет свежей цены продажи за штуку')
+        if it.market_id in self._blocked_items:
+            listed, available = None, 0
+            reasons.append(self._blocked_items[it.market_id])
         if not reasons:
             reasons.append('Свободный остаток' if it.quantity else 'Нет в наличии')
         return dict(key=it.key, **localized_names(it), slug=it.slug, rank=it.rank, charges=it.charges,
