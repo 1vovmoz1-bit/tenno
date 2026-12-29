@@ -97,8 +97,41 @@ class SnapshotTests(unittest.TestCase):
             (row(None, None, None, "not_cached"), 2, 200, True),
         ]:
             with self.subTest(market=market):
-                quote = build_snapshot(contents=[payload], market={"some_item": market})["prices"]["some_item"]
+                quote = build_snapshot(contents=[payload], market={"some_item": market}, now=201)["prices"]["some_item"]
                 self.assertEqual((quote["platinum"], quote["checked"], quote["stale"]), (sell, checked, stale))
+
+    def test_expiry_uses_checked_and_cache_ttl_without_promoting_explicitly_stale_prices(self):
+        quotes = {
+            "expired": {"checked": 900, "sell": 12, "status": "fresh"},
+            "recent": {"checked": 900.1, "sell": 0},
+            "early": {"checked": 999, "sell": 2, "status": "stale"},
+            "missing": {"checked": 999, "buy": 7},
+        }
+        snapshot = build_snapshot(market=quotes, now=1000, price_ttl=100)
+        self.assertEqual(snapshot["price_ttl"], 100)
+        prices = snapshot["prices"]
+        self.assertTrue(prices["expired"]["stale"])
+        self.assertFalse(prices["recent"]["stale"])
+        self.assertTrue(prices["early"]["stale"])
+        self.assertEqual(prices["recent"]["platinum"], 0)
+        self.assertIsNone(prices["missing"]["platinum"])
+        self.assertEqual(build_snapshot(market=quotes)["price_ttl"], 1200)
+
+    def test_bad_dates_cannot_displace_dated_offers(self):
+        valid = {"checked": 999, "sell": 4}
+        for checked in [None, 0, True, float("nan"), 1_750_000_000_000, 1000.01]:
+            with self.subTest(checked=checked):
+                bad = {"checked": checked, "sell": 88, "status": "fresh"}
+                quote = build_snapshot(market={"item": bad}, now=1000)["prices"]["item"]
+                self.assertNotIn("stale", quote)
+                if checked == 1000.01:
+                    self.assertTrue(quote["future"])
+                else:
+                    self.assertIsNone(quote["checked"])
+                for embedded, explicit in [(bad, valid), (valid, bad)]:
+                    table = relic_table("Intact", [{"slug": "item", "chance": 100, "market": embedded}])
+                    result = build_snapshot(contents=[table], market={"item": explicit}, now=1000)
+                    self.assertEqual(result["prices"]["item"]["platinum"], 4)
 
     def test_missing_and_invalid_records_do_not_turn_into_valid_zeros(self):
         items = [{"category": "relics", "name": "Неопознанная реликвия", "quantity": 5},

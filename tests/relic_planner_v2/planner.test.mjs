@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchesRelic, planRelics} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
+import {matchesRelic, planRelics as planAt} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
+
+const now = 1_750_000_000;
+const planRelics = (data, squad) => planAt(data, squad, now);
 
 const states = ['Intact', 'Exceptional', 'Flawless', 'Radiant'];
 const objectives = ['platinum', 'ducats', 'wanted'];
@@ -24,7 +27,7 @@ function snapshot() {
     inventory: [{id: 'Lith A1', state: 'Intact', quantity: 2}],
     traces: 0,
     prices: Object.fromEntries(Object.entries(values).map(([id, {platinum}]) =>
-      [id, {platinum, source: 'offline fixture', checked: 1_750_000_000, stale: false}])),
+      [id, {platinum, source: 'offline fixture', checked: now, stale: false}])),
     wanted: ['pearl', 'seal'],
     tables: [
       table('Lith A1', 'Intact', [['pearl', 10], ['clasp', 30], ['blank', 60]]),
@@ -86,18 +89,73 @@ test('ranking distinguishes missing, stale and unverified prices including squad
   const data = snapshot();
   const squad = [{id: 'Lith B2', state: 'Flawless'}];
   data.prices.seal.stale = true;
-  let row = current(planRelics(data, squad));
+  const plan = planRelics(data, squad);
+  let row = current(plan);
   assert.deepEqual(row.priceWarnings, ['Есть устаревшие цены']);
   assert.ok(row.platinum > 0);
+  assert.deepEqual(plan.rankings.platinum, []);
   delete data.prices.clasp;
   row = current(planRelics(data, squad));
   assert.equal(row.platinum, null);
   assert.deepEqual(row.priceWarnings, ['Цена неизвестна', 'Есть устаревшие цены']);
   data.tables[1].rewards = [{id: 'blank', chance: 100, ducats: 0}, {id: 'seal', chance: 0, ducats: 0}];
-  delete data.prices.blank.stale;
+  data.prices.blank.checked = null;
   const {rankings} = planRelics(data, squad);
   assert.deepEqual(rankings.ducats[0].priceWarnings, ['Цена неизвестна', 'Актуальность неизвестна']);
   assert.deepEqual(rankings.platinum, []);
+});
+
+test('checked and TTL age fresh prices out of ranking even when the cache flag is absent or false', () => {
+  for (const ttl of [1200, 60]) {
+    const data = snapshot();
+    if (ttl !== 1200) data.price_ttl = ttl;
+    delete data.prices.clasp.stale;
+    data.prices.clasp.checked -= 1;
+    const expires = now + ttl - 1;
+    const fresh = planAt(data, [], expires - .01);
+    assert.equal(fresh.nextExpiry, expires);
+    assert.equal(fresh.rankings.platinum.length, 1);
+    assert.deepEqual(current(fresh).priceWarnings, []);
+    const expired = planAt(data, [], expires);
+    assert.equal(expired.nextExpiry, expires + 1);
+    assert.deepEqual(expired.rankings.platinum, []);
+    assert.deepEqual(current(expired).priceWarnings, ['Есть устаревшие цены']);
+    assert.equal(current(expired).platinum, current(fresh).platinum);
+    const allExpired = planAt(data, [], expires + 1);
+    assert.equal(allExpired.nextExpiry, null);
+    assert.equal(current(allExpired).table.rewards[0].quote.stale, true);
+    assert.equal(allExpired.rankings.ducats.length, 1);
+    assert.equal(allExpired.rankings.wanted.length, 1);
+  }
+});
+
+test('future and unknown times invalidate only platinum, including ally offers', () => {
+  const squad = [{id: 'Lith B2', state: 'Flawless'}];
+  for (const checked of [null, 0, 'yesterday', NaN, now * 1000, now + .01]) {
+    const data = snapshot();
+    data.prices.seal.checked = checked;
+    const plan = planRelics(data, squad);
+    const option = current(plan);
+    assert.deepEqual(option.priceWarnings, [checked === now + .01 ? 'Дата в будущем' : 'Актуальность неизвестна']);
+    assert.deepEqual(plan.rankings.platinum, []);
+    assert.equal(option.platinum, null);
+    assert.equal(plan.allies[0].rewards[2].platinum, null);
+    assert.ok(option.wanted > 0 && option.ducats > 0);
+    assert.equal(planRelics(data).rankings.platinum.length, 1);
+  }
+});
+
+test('invalid TTL and a future date flagged by the adapter never confirm a quote', () => {
+  const data = snapshot();
+  for (const ttl of [null, -1, 0, '60', Infinity]) {
+    const row = current(planRelics({...data, price_ttl: ttl}));
+    assert.equal(row.platinum, null);
+    assert.deepEqual(row.priceWarnings, ['Актуальность неизвестна']);
+  }
+  data.prices.pearl.future = true;
+  const row = current(planAt(data, [], now + 1));
+  assert.equal(row.platinum, null);
+  assert.deepEqual(row.priceWarnings, ['Дата в будущем']);
 });
 
 for (const size of [1, 2, 3, 4]) {

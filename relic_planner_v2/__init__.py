@@ -2,9 +2,11 @@
 
 import math
 import re
+import time
 from collections.abc import Mapping
 
 from relic_contents import STATES, STATE_RU, TIERS, identity
+from relic_prices import PRICE_TTL
 
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,125}")
@@ -99,21 +101,28 @@ def _inventory(items, issues):
     return list(stacks.values())
 
 
-def _add_price(prices, slug, market):
+def _add_price(prices, slug, market, now, ttl):
     if not slug or not isinstance(market, Mapping):
         return
     checked = _number(market.get("checked"))
+    if not checked or checked >= 253402300800:  # Unix seconds, through year 9999
+        checked = None
+    future = checked is not None and checked > now
     previous = prices.get(slug)
-    if previous and previous["checked"] is not None and (checked is None or checked < previous["checked"]):
+    # A bad clock must not displace a dated offer or a confirmed lack of offers.
+    if previous and previous["checked"] is not None and not previous.get("future") and (
+        checked is None or future or checked < previous["checked"]
+    ):
         return
     price = {"platinum": _number(market.get("sell")), "source": "Warframe.market · продажа", "checked": checked}
-    status = market.get("status")
-    if status in ("fresh", "stale"):
-        price["stale"] = status == "stale"
+    if future:
+        price["future"] = True
+    elif checked is not None and ttl:
+        price["stale"] = market.get("status") == "stale" or now - checked >= ttl
     prices[slug] = price
 
 
-def _rewards(rows, relic_id, state, prices):
+def _rewards(rows, relic_id, state, prices, now, ttl):
     rewards = []
     for slot, raw in enumerate(rows, start=1):
         row = raw if isinstance(raw, Mapping) else {}
@@ -128,18 +137,22 @@ def _rewards(rows, relic_id, state, prices):
             "chance": chance if chance is not None and chance <= 100 else None,
             "ducats": _count(row.get("ducats")),
         })
-        _add_price(prices, slug, row.get("market"))
+        _add_price(prices, slug, row.get("market"), now, ttl)
     return rewards
 
 
-def build_snapshot(items=(), contents=(), *, market=None, wanted=(), traces=None, vaulted=None):
+def build_snapshot(items=(), contents=(), *, market=None, wanted=(), traces=None, vaulted=None,
+                   now=None, price_ttl=PRICE_TTL):
     """Adapt core.Item objects/dicts and an iterable of Engine.relic_contents payloads.
 
     market maps confirmed WFM slugs to RelicPriceCache.snapshot results. Newer
-    checked quotes win, with explicit market entries preferred on a tie.
+    valid checked quotes win, with explicit market entries preferred on a tie.
+    now and checked are Unix seconds. Pass the cache's price_ttl in seconds if overridden.
     wanted contains WFM slugs, traces is an explicit balance, and vaulted maps
     canonical relic names (e.g. "Lith A1") to booleans. Missing inputs stay unknown.
     """
+    now = time.time() if now is None else now
+    ttl = _number(price_ttl) or None
     issues = []
     inventory = _inventory(items, issues)
     tables = []
@@ -167,15 +180,17 @@ def build_snapshot(items=(), contents=(), *, market=None, wanted=(), traces=None
         tables.append({
             "id": relic_id, "state": state, **_names(payload),
             "vaulted": status if isinstance(status, bool) else None,
-            "rewards": _rewards(rows, relic_id, state, prices),
+            "rewards": _rewards(rows, relic_id, state, prices, now, ttl),
         })
 
     for slug, quote in (market or {}).items():
-        _add_price(prices, _slug(slug), quote)
+        _add_price(prices, _slug(slug), quote, now, ttl)
     snapshot = {
         "inventory": inventory, "traces": _count(traces), "tables": tables,
         "prices": prices, "wanted": list(dict.fromkeys(value for value in wanted if _slug(value))),
     }
+    if prices:
+        snapshot["price_ttl"] = ttl
     if issues:
         snapshot["issues"] = list(dict.fromkeys(issues))
     return snapshot

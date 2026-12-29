@@ -41,6 +41,7 @@ const chances = {
 };
 
 export function previewProps(scenario) {
+  const checked = Date.now() / 1000 - 60;
   const snapshot = {
     inventory: [
       { id: 'Axi A1', state: 'Flawless', quantity: 3 },
@@ -58,7 +59,7 @@ export function previewProps(scenario) {
       })),
     ),
     prices: Object.fromEntries(Object.entries(parts).map(([id, [, , platinum]]) =>
-      [id, { platinum, source: 'WFM · тест', checked: Date.UTC(2026, 11, 29, 13, 15) / 1000 }],
+      [id, { platinum, source: 'WFM · тест', checked }],
     )),
     wanted: [ash, lex],
   };
@@ -71,6 +72,12 @@ export function previewProps(scenario) {
     snapshot.prices[ash].platinum = null;
     snapshot.prices[ash].checked = null;
     snapshot.prices[lex].stale = true;
+  }
+  if (scenario === 'dates') {
+    snapshot.prices[ash].checked -= 1200;
+    snapshot.prices[lex].checked = null;
+    snapshot.prices.volt_prime_systems_blueprint.checked += 3600;
+    return { snapshot, initialSquad: [] };
   }
   if (scenario === 'incomplete') {
     for (const table of snapshot.tables) {

@@ -39,14 +39,21 @@ export function matchesRelic(table, query) {
   return !term || table.searchNames.some(value => value.includes(term));
 }
 
-function priceOf(prices, id) {
+// Older snapshots predate price_ttl. Match relic_prices.PRICE_TTL for those.
+const defaultPriceTtl = 20 * 60;
+
+function priceOf(prices, id, now, ttl) {
   const p = prices && Object.hasOwn(prices, id) ? prices[id] : null;
-  if (!Number.isFinite(p?.platinum) || p.platinum < 0 || !text(p.source) ||
-      !Number.isFinite(p.checked) || p.checked <= 0 || p.checked >= 253402300800) return null;
-  return { platinum: p.platinum, source: p.source, checked: p.checked, stale: typeof p.stale === 'boolean' ? p.stale : null };
+  if (!Number.isFinite(p?.platinum) || p.platinum < 0 || !text(p.source)) return null;
+  const checked = Number.isFinite(p.checked) && p.checked > 0 && p.checked < 253402300800 ? p.checked : null;
+  const future = checked !== null && (p.future === true || checked > now);
+  const dated = checked !== null && !future && Number.isFinite(now) && Number.isFinite(ttl) && ttl > 0;
+  // The cache can mark an offer stale early, but a cached "fresh" flag never extends its lifetime.
+  const stale = dated ? p.stale === true || now - checked >= ttl : null;
+  return { platinum: dated ? p.platinum : null, source: p.source, checked, future, stale };
 }
 
-function prepareTable(row, prices, wanted, inventoryNames = [], stack) {
+function prepareTable(row, quoteFor, wanted, inventoryNames = [], stack) {
   const {id, state, vaulted} = row;
   const localized = names(row);
   localized.name_ru ||= stack?.name_ru || '';
@@ -75,11 +82,14 @@ function prepareTable(row, prices, wanted, inventoryNames = [], stack) {
     return table;
   }
   for (const row of rows) {
-    const quote = priceOf(prices, row.id);
+    const quote = quoteFor(row.id);
     const localized = names(row);
     const name = localized.name_ru || localized.name_en || 'Неизвестная награда';
     const ducats = count(row.ducats) ? row.ducats : null;
     if (row.chance > 0 && !quote) table.issues.push(`${name} — для оценки в платине нужны цена, источник и время.`);
+    if (row.chance > 0 && quote?.stale === null) {
+      table.issues.push(`${name} — ${quote.future ? 'время проверки цены в будущем' : 'актуальность цены неизвестна'}.`);
+    }
     if (row.chance > 0 && ducats === null) table.issues.push(`${name} — неизвестна стоимость в дукатах.`);
     // A name-only fallback from the adapter cannot be matched to a market slug.
     const unmapped = /^(drop|slot):/.test(row.id);
@@ -122,7 +132,8 @@ function score(tables, hasTargets) {
   const priceWarnings = [];
   if (missingTable || possible.some(r => !r.quote)) priceWarnings.push('Цена неизвестна');
   if (possible.some(r => r.quote?.stale === true)) priceWarnings.push('Есть устаревшие цены');
-  if (possible.some(r => r.quote?.stale === null)) priceWarnings.push('Актуальность неизвестна');
+  if (possible.some(r => r.quote?.stale === null && !r.quote.future)) priceWarnings.push('Актуальность неизвестна');
+  if (possible.some(r => r.quote?.future)) priceWarnings.push('Дата в будущем');
   if (missingTable) return { platinum: null, ducats: null, wanted: null, priceWarnings };
   const rolls = tables.map(t => t.rewards);
   let miss = 1, uncertain = false;
@@ -157,11 +168,22 @@ function readStock(inventory, issues) {
 }
 
 /**
- * @param {object} snapshot Read-only {inventory, traces, tables, prices, wanted, issues?}.
+ * @param {object} snapshot Read-only {inventory, traces, tables, prices, price_ttl?, wanted, issues?}.
  * @param {Array<{id: string, state: string}>} squad Other players' final relics, never charged to the owner.
+ * @param {number} now Unix seconds, same units as checked and price_ttl.
  * The three leaderboards reference options for ONE opening. Never add their payouts.
  */
-export function planRelics(snapshot, squad = []) {
+export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
+  const ttl = snapshot?.price_ttl === undefined ? defaultPriceTtl : snapshot.price_ttl;
+  let nextExpiry = null;
+  function quoteFor(id) {
+    const quote = priceOf(snapshot?.prices, id, now, ttl);
+    if (quote?.stale === false) {
+      const expiry = quote.checked + ttl;
+      if (nextExpiry === null || expiry < nextExpiry) nextExpiry = expiry;
+    }
+    return quote;
+  }
   const issues = new Set(list(snapshot?.issues).filter(text));
   const traces = count(snapshot?.traces) ? snapshot.traces : null;
   const wanted = new Set(list(snapshot?.wanted).filter(text));
@@ -176,7 +198,7 @@ export function planRelics(snapshot, squad = []) {
       issues.add('Пропущена таблица без точного названия или уровня реликвии.');
       continue;
     }
-    const table = prepareTable(row, snapshot.prices, wanted, inventoryNames.get(row.id), stock.get(key(row.id, row.state)));
+    const table = prepareTable(row, quoteFor, wanted, inventoryNames.get(row.id), stock.get(key(row.id, row.state)));
     if (catalog.has(table.key)) {
       table.rewards = [];
       table.issues = [`${table.label} — в снимке несколько таблиц для одного улучшения.`];
@@ -186,14 +208,14 @@ export function planRelics(snapshot, squad = []) {
   function lookup({ id, state }) {
     const known = catalog.get(key(id, state));
     if (known) return known;
-    const table = prepareTable({id, state}, null, wanted, inventoryNames.get(id), stock.get(key(id, state)));
+    const table = prepareTable({id, state}, quoteFor, wanted, inventoryNames.get(id), stock.get(key(id, state)));
     table.issues = [`${table.label} — нет таблицы наград для этого улучшения.`];
     return table;
   }
 
   const options = [];
   const rankings = { platinum: [], ducats: [], wanted: [] };
-  const result = { options, rankings, traces, tables: [...catalog.values()], allies: [], issues: [] };
+  const result = { options, rankings, traces, nextExpiry, tables: [...catalog.values()], allies: [], issues: [] };
   if (!Array.isArray(squad) || squad.length > 3 || Array.from(squad).some(row => !valid(row))) {
     issues.add('Выберите реликвию и улучшение для каждого союзника. В отряде до четырёх игроков вместе с вами.');
     return { ...result, issues: [...issues] };
@@ -219,7 +241,8 @@ export function planRelics(snapshot, squad = []) {
     }
   }
   for (const metric of Object.keys(rankings)) {
-    rankings[metric] = options.filter(o => o.affordable && o[metric] !== null)
+    rankings[metric] = options.filter(o => o.affordable && o[metric] !== null &&
+      (metric !== 'platinum' || !o.priceWarnings.length))
       .sort((a, b) => b[metric] - a[metric] || a.cost - b.cost || a.id.localeCompare(b.id));
   }
   return { ...result, allies, issues: [...issues] };

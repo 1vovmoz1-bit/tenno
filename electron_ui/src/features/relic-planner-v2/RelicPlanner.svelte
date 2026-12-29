@@ -13,9 +13,14 @@
   });
   const number = value => value == null ? '—' : decimals.format(value);
   const percent = value => value == null ? '—' : number(value * 100) + ' %';
-  const priceNote = quote => quote
-    ? `${quote.source} · ${timestamp.format(quote.checked * 1000)} UTC${quote.stale === true ? ' · устарела' : quote.stale === null ? ' · актуальность неизвестна' : ''}`
-    : 'Нет подтверждённой цены';
+  function priceNote(quote) {
+    if (!quote) return 'Нет подтверждённой цены';
+    if (quote.checked === null) return `${quote.source} · время проверки неизвестно`;
+    const note = `${quote.source} · ${timestamp.format(quote.checked * 1000)} UTC`;
+    if (quote.future) return note + ' · дата в будущем';
+    if (quote.stale === null) return note + ' · актуальность неизвестна';
+    return quote.stale ? note + ' · устарела' : note;
+  }
   const playerName = i => i === 0 ? 'Моя реликвия' : `Игрок ${i + 1}`;
   const vaultLabel = status => status === true ? 'Вне ротации' : status === false ? 'В ротации' : 'Ротация неизвестна';
 
@@ -33,12 +38,20 @@
   let slots = $derived(Array.isArray(initialSquad) ? initialSquad.slice() : []);
   let size = $derived(Array.isArray(initialSquad) ? initialSquad.length + 1 : 1);
   let squad = $derived(Array.from({ length: size - 1 }, (_, i) => slots[i]));
-  let plan = $derived(planRelics({ ...snapshot, wanted }, squad));
+  // Re-evaluate an idle screen when the next quote expires, without polling.
+  let refreshedAt = $state(0);
+  let plan = $derived(planRelics({ ...snapshot, wanted }, squad, Math.max(refreshedAt, Date.now() / 1000)));
+  $effect(() => {
+    if (plan.nextExpiry === null) return;
+    const delay = Math.min(2147483647, Math.max(1, Math.ceil(plan.nextExpiry * 1000 - Date.now())));
+    const timer = setTimeout(() => { refreshedAt = Date.now() / 1000; }, delay);
+    return () => clearTimeout(timer);
+  });
   let rewardNames = $derived(new Map(plan.tables.flatMap(t => t.rewards.map(r => [r.id, r.name]))));
   let ranks = $derived(plan.rankings[goal]);
   let positions = $derived(new Map(ranks.map((o, i) => [o.key, i + 1])));
-  let excluded = $derived(plan.options.filter(o => !o.affordable || o[goal] == null));
-  let unpriced = $derived(goal === 'platinum' ? excluded.filter(o => o.affordable && o.platinum === null) : []);
+  let excluded = $derived(plan.options.filter(o => !positions.has(o.key)));
+  let unpriced = $derived(goal === 'platinum' ? excluded.filter(o => o.affordable) : []);
   let hiddenCount = $derived(excluded.length - unpriced.length);
   let matches = $derived.by(() => {
     const rows = [...ranks, ...(showAll || !ranks.length ? excluded : unpriced)];
@@ -186,7 +199,7 @@
             </div>
             <div class="rows" bind:this={listElement}>
               {#each matches.slice(0, limit) as row (row.key)}
-                {@const ranked = row.affordable && row[goal] != null}
+                {@const ranked = positions.has(row.key)}
                 <button class="line result" type="button" class:outside={!ranked} aria-pressed={selected?.key === row.key}
                   title={[`В наличии — ${grades[row.from]} ×${row.quantity}.`, ...row.issues].join(' ')} onclick={() => { chosen = row.key; inspecting = 0; }}>
                   <span class="rank">{ranked ? positions.get(row.key) : '—'}</span>
@@ -230,13 +243,13 @@
                   <img src="./wukong/navigation/relics.png" alt=""/>
                 </div>
                 <div class="summary">
-                  <span class="eyebrow">{selected.affordable && selected[goal] != null ? 'Ваша реликвия' : 'Вне рейтинга'}</span>
+                  <span class="eyebrow">{positions.has(selected.key) ? 'Ваша реликвия' : 'Вне рейтинга'}</span>
                   <h2>{selected.table.name}</h2>
                   <p>{grades[selected.state]} · {vaultLabel(selected.vaulted)}</p>
                 </div>
                 <div class="payout" aria-live="polite">
                   <strong>{@render currency(goal)} {goal === 'wanted' ? percent(selected.wanted) : number(selected[goal])}</strong>
-                  <span>{goalInfo.summary}</span>
+                  <span>{goal === 'platinum' && stale ? 'По устаревшим ценам' : goalInfo.summary}</span>
                 </div>
               </div>
               <div class="cost">
@@ -275,7 +288,7 @@
                         <span>{reward.name}</span>
                       </div>
                       <span>{number(reward.chance)} %</span>
-                      <span title={priceNote(reward.quote)} class:danger={reward.quote?.stale}>{number(reward.platinum)}</span>
+                      <span title={priceNote(reward.quote)} class:danger={reward.quote?.stale !== false}>{number(reward.platinum)}</span>
                       <span>{number(reward.ducats)}</span>
                     </div>
                   {/each}
