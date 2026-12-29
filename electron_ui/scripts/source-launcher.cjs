@@ -6,7 +6,9 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {spawn,spawnSync}=require('node:child_process');
 
-const ROOT=path.resolve(__dirname,'..');
+// Vite derives its root from cwd but resolves HTML entries to real paths.
+// Windows 8.3 usernames / junctions must not turn index.html into ../../...
+const ROOT=fs.realpathSync.native(path.resolve(__dirname,'..'));
 const ENTRYPOINTS=['index.html','game-guide.html'];
 const STAMP='.tenno-source-build.json';
 const SCHEMA=1;
@@ -117,6 +119,7 @@ function buildRenderer(root){
 }
 
 function ensureRenderer(root=ROOT,{build=buildRenderer,log=console.log}={}){
+  root=fs.realpathSync.native(root);
   return withBuildLock(root,()=>{
     const source=sourceSignature(root);
     if(upToDate(root,source)){
