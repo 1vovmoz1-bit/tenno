@@ -12,7 +12,9 @@ UI = ROOT / 'electron_ui'
 
 def main():
     node = shutil.which('node')
-    if not node or not (UI / 'node_modules/vite/bin/vite.js').is_file():
+    version = subprocess.run([node, '-p', 'process.versions.node'], capture_output=True, text=True) if node else None
+    if (not version or version.returncode or tuple(map(int, version.stdout.strip().split('.')[:2])) < (22, 12)
+            or not (UI / 'node_modules/vite/bin/vite.js').is_file()):
         print('Install Node.js 22.12+ and run npm ci --prefix electron_ui first.', file=sys.stderr)
         return 2
     try:
@@ -34,6 +36,10 @@ def main():
             test_files = sorted(UI.glob('native/*.test.cjs')) + sorted(UI.glob('src/*.test.mjs'))
             run([node, '--test', *(p.relative_to(UI) for p in test_files)], UI)
             run([node, 'node_modules/vite/bin/vite.js', 'build'], UI)
+            for page in ('index.html', 'game-guide.html'):
+                if not (UI / 'dist' / page).is_file():
+                    print('Missing renderer entrypoint: ' + page, file=sys.stderr)
+                    return 1
     except subprocess.CalledProcessError as e:
         return e.returncode
     print('Checks passed. See test output for optional/skipped checks.')

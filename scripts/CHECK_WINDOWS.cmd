@@ -3,10 +3,10 @@ setlocal EnableExtensions
 cd /d "%~dp0.." || exit /b 1
 rem No installs, packaging or live app data. For CI, pass --no-pause.
 set "PY=python"
-python -c "import sys; sys.exit(sys.version_info < (3,11))" >nul 2>&1
+python -c "import sys; sys.exit(not (sys.version_info >= (3,11) and sys.maxsize > 2**32))" >nul 2>&1
 if not errorlevel 1 goto :check
 set "PY=py -3"
-py -3 -c "import sys; sys.exit(sys.version_info < (3,11))" >nul 2>&1
+py -3 -c "import sys; sys.exit(not (sys.version_info >= (3,11) and sys.maxsize > 2**32))" >nul 2>&1
 if errorlevel 1 goto :no_python
 
 :check
@@ -14,7 +14,7 @@ if errorlevel 1 goto :no_python
 set "RESULT=%ERRORLEVEL%"
 goto :finish
 :no_python
-echo Missing Python 3.11+. Install Python 3.12 x64 and its launcher.
+echo Missing Python 3.11+ x64. Install Python 3.12 x64 and its launcher.
 set "RESULT=2"
 :finish
 if not "%RESULT%"=="0" echo CHECK FAILED.
