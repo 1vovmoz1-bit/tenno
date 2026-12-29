@@ -62,7 +62,17 @@ async function run(){
   win.showInactive();
   await button('База предметов');await button('Коллекция и крафт');
   await until("!!document.querySelector('.collection .record')");
-  await search('.collection input',['Braton','Брэйтон',''],'.collection .record');
+  await search('.collection input',['Braton','Брэйтон','Braton Prime Blueprint','Чертёж Брэйтон',''],'.collection .record');
+  assert.equal(await js("document.querySelectorAll('.collection .record').length"),1);
+  assert.ok(await js("document.querySelector('.record').innerText.includes('Брэйтон Прайм · Чертёж')"));
+  assert.equal(await js("document.querySelector('.record .qty').innerText"),'×1');
+  assert.equal(await js("document.querySelectorAll('.ingredients .piece').length"),4);
+  await js("document.querySelector('.collection input').value='Ствольная коробка';document.querySelector('.collection input').dispatchEvent(new Event('input',{bubbles:true}))");
+  await until("!document.querySelector('.collection .record')");
+  await button('Сбросить');
+  await button('Мастерство');
+  await until("document.querySelector('.collection .record .qty').innerText==='×0'");
+  await button('Крафт');
   await button('Добавить в план');
   await until("document.querySelector('.plan').innerText.includes('Не хватает')");
   await wait(600);

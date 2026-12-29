@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {reserveNeeds,preferences} from './features/planning-bridge.mjs';
+import {craftMenu,searchCollection} from './features/collection-crafting/labels.mjs';
 import {planCrafts} from './features/collection-crafting/planner.mjs';
 
 test('reserve only original stock used across nested recipes, not missing parts or produced surplus',()=>{
@@ -20,4 +21,21 @@ test('damaged local plan is never silently overwritten',()=>{
   store.save(['desired']);
   assert.deepEqual(store.values,['desired']);
   assert.equal(written,false);
+});
+
+test('craft menu lists one recipe, not individual drops, and keeps output stock separate',()=>{
+  const rows=[
+    {id:'gun',kind:'item',name_en:'Braton Prime',name_ru:'Брэйтон Прайм',quantity:0,
+      recipe:{ingredients:[{id:'bp',quantity:1},{id:'stock',quantity:1}]}},
+    {id:'bp',kind:'blueprint',name_en:'Blueprint',quantity:2},
+    {id:'stock',kind:'component',name_ru:'Приклад',quantity:1},
+    {id:'other',kind:'item',name_ru:'Без рецепта'},
+  ];
+  const menu=craftMenu(new Map(rows.map(row=>[row.id,row])));
+  assert.deepEqual(menu.map(item=>item.id),['gun']);
+  assert.equal(menu[0].blueprint.quantity,2);
+  assert.equal(menu[0].quantity,0);
+  for(const name of ['Braton Prime Blueprint','чертеж брэйтон','Брэйтон Прайм'])
+    assert.equal(searchCollection(menu,name).length,1);
+  assert.equal(searchCollection(menu,'приклад').length,0);
 });

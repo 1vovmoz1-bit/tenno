@@ -1,9 +1,9 @@
 <script>
-  import { categoryName, collectionName, searchCollection } from './labels.mjs';
+  import { categoryName, collectionName, searchCollection, craftMenu } from './labels.mjs';
   import { planCrafts } from './planner.mjs';
 
   let { adapter, initialTargets = [], ontargets, onreserve } = $props();
-  const kindNames = { item: 'Предметы', blueprint: 'Чертежи', component: 'Компоненты' };
+  const modes = { craft: 'Крафт', mastery: 'Мастерство' };
   const labels = { mastered: 'Освоено', unmastered: 'Не освоено', unknown: 'Неизвестно' };
   const number = new Intl.NumberFormat('ru-RU');
   const format = value => value == null ? 'Неизвестно' : number.format(value);
@@ -30,7 +30,7 @@
   let selectedId = $state('');
   let targets = $state.raw([]);
   let query = $state('');
-  let kind = $state('');
+  let mode = $state('craft');
   let status = $state('');
   let stock = $state('');
   let limit = $state(60);
@@ -60,7 +60,8 @@
   });
 
   function reset(id = '') {
-    query = kind = status = stock = '';
+    query = status = stock = '';
+    if (id) mode = 'craft';
     limit = 60;
     selectedId = id;
   }
@@ -92,12 +93,14 @@
   const byId = $derived(new Map(items.map(item => [item.id, item])));
   const equipment = $derived(items.filter(i => i.kind === 'item'));
   const mastered = $derived(equipment.filter(i => i.mastery.status === 'mastered').length);
-  const filtered = $derived(searchCollection(items, query).filter(item =>
-    (!kind || item.kind === kind) &&
-    (!status || (item.kind === 'item' && item.mastery.status === status)) &&
-    (!stock || (stock === 'recipe' ? item.recipe : stock === 'owned' ? item.owned : item.owned === false))
-  ));
-  const selected = $derived(filtered.find(i => i.id === selectedId) ?? filtered[0]);
+  const recipes = $derived(craftMenu(byId));
+  const crafting = $derived(mode === 'craft');
+  const filtered = $derived(searchCollection(crafting ? recipes : equipment, query).filter(item => {
+    if (status && item.mastery.status !== status) return false;
+    const source = crafting ? item.blueprint : item;
+    return !stock || (stock === 'owned' ? source?.owned === true : source?.owned === false);
+  }));
+  const selected = $derived(byId.get((filtered.find(i => i.id === selectedId) ?? filtered[0])?.id));
   const manual = $derived(selected?.mastery.source === 'manual' ? selected.mastery.status : '');
   const single = $derived(selected?.recipe ? planCrafts(items, [{id: selected.id, quantity: 1}]) : null);
   const plan = $derived(planCrafts(items, targets));
@@ -195,50 +198,55 @@
     <div class="panes">
       <section class="library" aria-label="Коллекция">
         <div class="line">
-          <h2>Коллекция <small>{filtered.length}</small></h2>
-          <button class="subtle" disabled={!(kind || query || stock || status)} onclick={() => reset()}>Сбросить</button>
+          <h2>{crafting ? 'Чертежи' : 'Коллекция'} <small>{filtered.length}</small></h2>
+          <button class="subtle" disabled={!(query || stock || status)} onclick={() => reset()}>Сбросить</button>
         </div>
         <div class="filters">
           <label class="search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
             <input type="search" aria-label="Поиск по названию" placeholder="Поиск по названию" bind:value={query} oninput={() => limit = 60} />
           </label>
-          <div class="selects">
-            <select aria-label="Мастерство" bind:value={status} onchange={() => { kind = ''; limit = 60; }}>
-              <option value="">Мастерство</option>
-              {#each Object.entries(labels) as [key, label] (key)}<option value={key}>{label}</option>{/each}
-            </select>
-            <select aria-label="Наличие и рецепты" bind:value={stock} onchange={() => limit = 60}>
-              <option value="">Все остатки</option>
-              <option value="owned">В наличии</option>
-              <option value="absent">Нет в наличии</option>
-              <option value="recipe">Есть рецепт</option>
+          <div class="selects" class:craft-filter={crafting}>
+            {#if !crafting}
+              <select aria-label="Мастерство" bind:value={status} onchange={() => limit = 60}>
+                <option value="">Мастерство</option>
+                {#each Object.entries(labels) as [key, label] (key)}<option value={key}>{label}</option>{/each}
+              </select>
+            {/if}
+            <select aria-label={crafting ? 'Наличие чертежа' : 'Наличие предмета'} bind:value={stock} onchange={() => limit = 60}>
+              <option value="">{crafting ? 'Все рецепты' : 'Все предметы'}</option>
+              <option value="owned">{crafting ? 'Чертёж в наличии' : 'В наличии'}</option>
+              <option value="absent">{crafting ? 'Нет чертежа' : 'Нет в наличии'}</option>
             </select>
           </div>
         </div>
         <div class="kinds">
-          {#each Object.entries({'': 'Все', ...kindNames}) as [key, label] (key)}
-            <button aria-pressed={kind === key} onclick={() => {
-              kind = key;
-              if (kind && kind !== 'item') status = '';
+          {#each Object.entries(modes) as [key, label] (key)}
+            <button aria-pressed={mode === key} onclick={() => {
+              selectedId = selected?.id ?? '';
+              mode = key;
+              status = stock = '';
               limit = 60;
             }}>{label}</button>
           {/each}
         </div>
         <div class="shelf">
           {#each filtered.slice(0, limit) as item (item.id)}
+            {@const source = crafting ? item.blueprint : item}
             <button class="record" aria-pressed={selected?.id === item.id} onclick={() => selectedId = item.id}>
-              <span class="tile">{@render symbol(item)}</span>
-              <span class="title">{collectionName(item)}
-                <small class:covered={item.mastery.status === 'mastered'}>
+              <span class="tile">{@render symbol(source ?? item)}</span>
+              <span class="title">{crafting ? item.title : collectionName(item)}
+                <small class:covered={crafting ? source?.owned : item.mastery.status === 'mastered'}>
                   {categoryName(item.category)}
-                  {#if item.kind === 'item'} · {labels[item.mastery.status]}{/if}
+                  {#if !crafting} · {labels[item.mastery.status]}{/if}
                 </small>
               </span>
-              <span class="qty" title="Остаток">{item.quantity == null ? (item.owned ? 'Есть' : '?') : '×' + format(item.quantity)}</span>
+              {#if source}
+                <span class="qty" title={crafting ? 'Чертежей в наличии' : 'Предметов в наличии'}>{source.quantity == null ? (source.owned ? 'Есть' : '?') : '×' + format(source.quantity)}</span>
+              {/if}
             </button>
           {:else}
-            <p class="notice">Нет совпадений</p>
+            <p class="notice">{crafting && !recipes.length ? 'Нет подтверждённых рецептов. Обнови справочник во вкладке «Каталог».' : 'Нет совпадений'}</p>
           {/each}
           {#if filtered.length > limit}
             <button class="more" onclick={() => limit += 60}>Показать ещё</button>
@@ -457,7 +465,8 @@
   input::placeholder { color: #a0b2b8 }
   select { font-size: 13px; padding: 8px 6px; width: 100% }
   .kinds { display: flex; flex: none; justify-content: space-between; gap: 5px; padding: 0 var(--gap); border-bottom: 1px solid var(--rule) }
-  .kinds button { padding: 9px 2px; font-size: clamp(12px, .99vw, 14px); color: var(--muted); border-bottom: 2px solid transparent }
+  .selects.craft-filter { grid-template-columns: 1fr }
+  .kinds button { flex: 1; padding: 9px 2px; font-size: clamp(12px, .99vw, 14px); color: var(--muted); border-bottom: 2px solid transparent }
   .kinds button[aria-pressed=true] { border-color: var(--gold); color: var(--gold) }
   .shelf, .ingredients, .plan-body { overflow: auto; min-height: 100px; flex: 1 }
   .record {
