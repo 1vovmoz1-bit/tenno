@@ -228,6 +228,13 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
       const chunks=[];for await(const chunk of req) chunks.push(chunk);
       res.end();acceptResult(JSON.parse(Buffer.concat(chunks).toString()));return
     }
+    // Headless Chrome subtracts OS decorations from --window-size on Windows.
+    // Pin the renderer viewport so both CSS breakpoints are actually exercised.
+    if(pathname==='/680' || pathname==='/600'){
+      res.setHeader('content-type','text/html');
+      res.end(`<!doctype html><body style="margin:0"><iframe src="/" width="1080" height="${pathname.slice(1)}" style="border:0"></iframe>`);
+      return;
+    }
     if(pathname==='/'){res.setHeader('content-type','text/html');res.end(html);return}
     if(pathname==='/fixture.js'){res.setHeader('content-type','application/javascript');res.end(`(${installFixture})()`);return}
     try {
@@ -242,7 +249,7 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
     const child=spawn(process.env.TENNO_CHROMIUM,[
       '--headless',...(process.platform==='win32'?[]:['--no-sandbox']),'--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
       '--no-first-run',`--user-data-dir=${path.join(temp,'profile-'+height)}`,
-      `--window-size=1080,${height}`,`http://127.0.0.1:${server.address().port}/`
+      '--window-size=1200,820',`http://127.0.0.1:${server.address().port}/${height}`
     ],{stdio:'ignore'});
     let timer;
     const exited=new Promise(resolve=>child.once('close',resolve));
