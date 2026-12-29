@@ -2,9 +2,9 @@
   import {onMount, tick} from 'svelte';
   import {categories, catalogImage, searchCatalog} from './catalog-search.mjs';
 
-  let query=$state(''), category=$state('all'), items=$state([]), position=$state(0);
-  let missing=$state([]);
-  let status=$state('Читаю локальный справочник…'), loading=$state(true), retry=$state(false);
+  let query=$state(''), category=$state('all'), items=$state.raw([]), position=$state(0);
+  let missing=$state([]), revision='';
+  let status=$state('Читаю локальный справочник…'), loading=$state(false), retry=$state(false);
   let expanded=$state(false), search, details, list, disposed=false;
   const labels=new Map(categories);
   let results=$derived(searchCatalog(items,query,category));
@@ -21,26 +21,30 @@
     ['Переработка',item.refinement]
   ].filter(([,value])=>value) : []);
   function reset(){position=0;expanded=false;if(list)list.scrollTop=0;}
+  function applyCatalog(data){
+    missing=data.failed;
+    if(data.unchanged && data.revision===revision)return;
+    const previous=item;
+    items=data.items;
+    revision=data.revision;
+    const matches=searchCatalog(items,query,category);
+    const index=previous?matches.findIndex(row=>row.category===previous.category && row.name===previous.name):-1;
+    position=Math.max(0,index);
+    if(index<0)expanded=false;
+  }
   async function load(){
+    if(loading)return;
     loading=true;retry=false;
     try{
-      const cached=await window.gameGuide.catalog(true);
+      const cached=await window.gameGuide.catalog(true,revision);
       if(disposed)return;
-      if(cached?.ok){items=cached.data.items;missing=cached.data.failed;}
+      if(cached?.ok)applyCatalog(cached.data);
       status=items.length?'Локальные данные · проверяю каталог…':'Локальный каталог пуст · загружаю WFCD…';
-      const reply=await window.gameGuide.catalog(false);
+      const reply=await window.gameGuide.catalog(false,revision);
       if(disposed)return;
       if(!reply?.ok)throw new Error(reply?.error || 'Справочник недоступен');
       const data=reply.data;
-      missing=data.failed;
-      if(data.items.length || !items.length){
-        const previous=item;
-        items=data.items;
-        const matches=searchCatalog(items,query,category);
-        const index=previous?matches.findIndex(row=>row.category===previous.category && row.name===previous.name):-1;
-        position=Math.max(0,index);
-        if(index<0)expanded=false;
-      }
+      applyCatalog(data);
       if(data.failed.length || data.stale.length){
         status='Часть каталога WFCD недоступна · показаны локальные данные';
         retry=true;
