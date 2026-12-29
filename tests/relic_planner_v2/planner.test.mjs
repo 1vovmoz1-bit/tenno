@@ -1,0 +1,228 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {planRelics} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
+
+const states = ['Intact', 'Exceptional', 'Flawless', 'Radiant'];
+const objectives = ['platinum', 'ducats', 'wanted'];
+const values = {
+  pearl: {platinum: 3, ducats: 100},
+  clasp: {platinum: 28, ducats: 15},
+  plate: {platinum: 12, ducats: 65},
+  seal: {platinum: 2, ducats: 25},
+  blank: {platinum: 0, ducats: 0},
+};
+
+function table(id, state, entries) {
+  return {
+    id, state, vaulted: false,
+    rewards: entries.map(([id, chance]) => ({id, chance, name: id, ducats: values[id].ducats})),
+  };
+}
+
+function snapshot() {
+  return {
+    inventory: [{id: 'Lith A1', state: 'Intact', quantity: 2}],
+    traces: 0,
+    prices: Object.fromEntries(Object.entries(values).map(([id, {platinum}]) =>
+      [id, {platinum, source: 'offline fixture', checked: 1_750_000_000, stale: false}])),
+    wanted: ['pearl', 'seal'],
+    tables: [
+      table('Lith A1', 'Intact', [['pearl', 10], ['clasp', 30], ['blank', 60]]),
+      table('Lith B2', 'Flawless', [['plate', 20], ['blank', 45], ['seal', 35]]),
+      table('Lith C3', 'Exceptional', [['clasp', 55], ['pearl', 25], ['blank', 20]]),
+      table('Lith D4', 'Radiant', [['plate', 40], ['seal', 10], ['blank', 50]]),
+    ],
+  };
+}
+
+function current(plan) {
+  const option = plan.options.find(o => o.id === 'Lith A1' && o.from === 'Intact' && o.state === 'Intact');
+  assert.ok(option, 'own Intact relic is available to open');
+  return option;
+}
+
+function close(actual, expected) {
+  assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-8, `${actual} ≠ ${expected}`);
+}
+
+// Each leaf is one possible squad roll. Pick the best reward separately for each objective.
+function enumerate(tables, data) {
+  const result = {platinum: 0, ducats: 0, wanted: 0};
+  function visit(index, probability, roll) {
+    if (index === tables.length) {
+      result.platinum += probability * Math.max(...roll.map(r => data.prices[r.id].platinum));
+      result.ducats += probability * Math.max(...roll.map(r => r.ducats));
+      result.wanted += probability * Number(roll.some(r => data.wanted.includes(r.id)));
+      return;
+    }
+    for (const reward of tables[index].rewards) {
+      visit(index + 1, probability * reward.chance / 100, [...roll, reward]);
+    }
+  }
+  visit(0, 1, []);
+  return result;
+}
+
+for (const size of [1, 2, 3, 4]) {
+  test(`${size} player(s): each objective matches a complete enumeration of squad rolls`, () => {
+    const data = snapshot();
+    const tables = data.tables.slice(0, size);
+    const squad = tables.slice(1).map(({id, state}) => ({id, state}));
+    const before = structuredClone({data, squad});
+    const plan = planRelics(data, squad);
+    const actual = current(plan);
+    const expected = enumerate(tables, data);
+    for (const goal of objectives) {
+      close(actual[goal], expected[goal]);
+      assert.deepEqual(plan.rankings[goal].map(o => [o.id, o.state]), [['Lith A1', 'Intact']]);
+    }
+    assert.equal(actual.cost, 0);
+    assert.equal(actual.quantity, 2);
+    assert.deepEqual({data, squad}, before);
+  });
+}
+
+test('four copies of a ten-percent drop give a 34.39% chance of at least one', () => {
+  const data = snapshot();
+  data.wanted = ['pearl'];
+  const squad = Array.from({length: 3}, () => ({id: 'Lith A1', state: 'Intact'}));
+  close(current(planRelics(data, squad)).wanted, 0.3439);
+});
+
+test('refinement only charges the difference for one opening and excludes unaffordable ranks', () => {
+  const data = snapshot();
+  const costs = [0, 25, 50, 100];
+  data.tables = states.map(state => table('Lith A1', state, [['pearl', 100]]));
+  for (const [start, from] of states.entries()) {
+    data.inventory = [{id: 'Lith A1', state: from, quantity: 3}];
+    for (const traces of [0, 24, 25, 49, 50, 74, 75, 99, 100]) {
+      data.traces = traces;
+      const {options, rankings} = planRelics(data);
+      assert.deepEqual(options.map(o => o.state).sort(), states.slice(start).sort());
+      const affordable = [];
+      for (const o of options) {
+        const cost = costs[states.indexOf(o.state)] - costs[start];
+        assert.equal(o.from, from);
+        assert.equal(o.cost, cost);
+        assert.equal(o.quantity, 3);
+        assert.equal(o.affordable, cost <= traces);
+        if (cost <= traces) affordable.push(o.state);
+      }
+      for (const goal of objectives) {
+        assert.deepEqual(rankings[goal].map(o => o.state).sort(), [...affordable].sort());
+      }
+    }
+  }
+});
+
+test('platinum, ducats and wanted rankings are sorted independently', () => {
+  const data = snapshot();
+  data.wanted = ['pearl', 'seal', 'plate'];
+  data.tables = [
+    table('Lith A1', 'Intact', [['clasp', 100]]),
+    table('Lith B2', 'Intact', [['pearl', 75], ['blank', 25]]),
+    table('Lith C3', 'Intact', [['seal', 25], ['plate', 75]]),
+  ];
+  data.inventory = data.tables.map(({id, state}) => ({id, state, quantity: 1}));
+  const {rankings} = planRelics(data);
+  assert.deepEqual(rankings.platinum.map(o => o.id), ['Lith A1', 'Lith C3', 'Lith B2']);
+  assert.deepEqual(rankings.ducats.map(o => o.id), ['Lith B2', 'Lith C3', 'Lith A1']);
+  assert.deepEqual(rankings.wanted.map(o => o.id), ['Lith C3', 'Lith B2', 'Lith A1']);
+});
+
+test('missing reward values invalidate just the affected objective', () => {
+  for (const missing of ['platinum', 'ducats']) {
+    const data = snapshot();
+    const expected = enumerate([data.tables[0]], data);
+    if (missing === 'platinum') delete data.prices.pearl;
+    else data.tables[0].rewards[0].ducats = null;
+    const plan = planRelics(data);
+    const option = current(plan);
+    assert.equal(option[missing], null);
+    assert.deepEqual(plan.rankings[missing], []);
+    assert.ok(option.issues.length || plan.issues.length);
+    for (const goal of objectives.filter(goal => goal !== missing)) {
+      close(option[goal], expected[goal]);
+      assert.equal(plan.rankings[goal].length, 1);
+    }
+  }
+});
+
+test('absent drop data never turns into a numeric recommendation', () => {
+  for (const missing of ['own table', 'chances', 'squad table', 'owned refinement']) {
+    const data = snapshot();
+    const squad = missing === 'squad table' ? [{id: 'Lith X9', state: 'Radiant'}] : [];
+    if (missing === 'own table') data.tables = [];
+    if (missing === 'chances') {
+      for (const reward of data.tables[0].rewards.slice(0, 2)) reward.chance = null;
+    }
+    if (missing === 'owned refinement') data.inventory[0].state = null;
+    const plan = planRelics(data, squad);
+    for (const goal of objectives) assert.deepEqual(plan.rankings[goal], []);
+    assert.ok(plan.issues.length || plan.options.some(o => o.issues.length));
+  }
+});
+
+test('known zero values remain valid rankings', () => {
+  const data = snapshot();
+  data.tables = [table('Lith A1', 'Intact', [['blank', 100]])];
+  const plan = planRelics(data);
+  for (const goal of objectives) {
+    assert.equal(current(plan)[goal], 0);
+    assert.equal(plan.rankings[goal].length, 1);
+  }
+});
+
+test('unknown traces still allow opening a relic in its existing refinement', () => {
+  const data = snapshot();
+  data.traces = null;
+  data.tables.push(table('Lith A1', 'Exceptional', [['pearl', 100]]));
+  const plan = planRelics(data);
+  assert.equal(current(plan).affordable, true);
+  for (const goal of objectives) {
+    assert.deepEqual(plan.rankings[goal].map(o => o.state), ['Intact']);
+  }
+});
+
+test('vault status has no effect on a relic already owned', () => {
+  const data = snapshot();
+  const expected = enumerate([data.tables[0]], data);
+  for (const vaulted of [true, false, null]) {
+    data.tables[0].vaulted = vaulted;
+    const actual = current(planRelics(data));
+    assert.equal(actual.vaulted, vaulted);
+    for (const goal of objectives) close(actual[goal], expected[goal]);
+  }
+});
+
+test('quotes need provenance, invalid rolls never produce a partial ranking', () => {
+  for (const patch of [{checked: 1_750_000_000_000}, {source: ' '}, {checked: null}, {platinum: -1}, {platinum: NaN}]) {
+    const data = snapshot();
+    Object.assign(data.prices.pearl, patch);
+    const option = current(planRelics(data));
+    assert.equal(option.platinum, null);
+    close(option.wanted, .1);
+    assert.ok(option.issues.length);
+  }
+  const data = snapshot();
+  const extra = Array(4).fill({id: 'Lith A1', state: 'Intact'});
+  for (const squad of [extra, Array(2), [null], [{id: 'Lith B2'}]]) {
+    const plan = planRelics(data, squad);
+    assert.ok(plan.issues.length);
+    assert.deepEqual(plan.rankings.platinum, []);
+  }
+  data.tables[0].rewards[2].chance = 59.99;
+  close(current(planRelics(data)).wanted, 10 / 99.99);
+  data.tables[0].rewards[2].chance = 41;
+  assert.equal(current(planRelics(data)).wanted, null);
+});
+
+test('unidentified rewards and conflicting tables cannot silently lower the odds', () => {
+  const data = snapshot();
+  data.tables[0].rewards[1].id = 'drop:unknown';
+  const option = current(planRelics(data));
+  assert.equal(option.wanted, null);
+  assert.ok(option.ducats > 0);
+  data.tables.push(data.tables[0]);
+  assert.equal(current(planRelics(data)).ducats, null);
+});
