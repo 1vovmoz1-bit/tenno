@@ -8,7 +8,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "electron": "electron .",
-    "start": "npm run build && npm run electron",
+    "start": "node scripts/source-launcher.cjs",
     "test": "node --test native/*.test.cjs src/*.test.mjs",
     "dev:desktop": "node scripts/dev-launcher.cjs"
   },
