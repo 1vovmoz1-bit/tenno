@@ -267,12 +267,15 @@ class MarketCatalog:
         return {**projected, **_variant(args, projected)}
 
     def book(self, args):
-        item = self.resolve(args)
+        return self.resolved_book(self.resolve(args), force=_force(args))
+
+    def resolved_book(self, item, *, force=False):
+        item = item.copy()
         variant = {field: item.pop(field) for field in (*_MAXIMA, 'subtype')}
         with self.engine.lock:
             own_name = self.engine.trade.username
         market = self.engine.public_order_market.fetch(item_id=item['item_id'], own_name=own_name,
-                                                      force=_force(args), allow_stale=True,
+                                                      force=force, allow_stale=True,
                                                       include_book=True, **variant)
         return {'item': item, 'variant': variant, 'checked': market['checked'], 'stale': market['stale'],
                 'ttl': market['ttl'], 'buyers': market['buyers'], 'sellers': market['sellers'],

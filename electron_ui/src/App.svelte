@@ -85,12 +85,13 @@
   let unsubs=[];
   let overviewOrdersLoaded=$state(false);
   let staleOrdersWarning=$state('');
-  let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false);
+  let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false), showHistory=$state(false);
   let closeSuggestion=$state(null);
   const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
     o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
   const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
-  function showOrders(market){
+  function showOrders(market, historyMode=false){
+    showHistory=historyMode;
     showMarket=market;confirmed='';
     if(workspaceElement)workspaceElement.scrollTop=0;
   }
@@ -1024,7 +1025,8 @@
         {#if page==='Мои ордера'}
           <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label="Режим торговли">
             <button class:active={!showMarket} aria-pressed={!showMarket} onclick={()=>showOrders(false)}>Мои ордера</button>
-            <button class:active={showMarket} aria-pressed={showMarket} onclick={()=>showOrders(true)}>Рынок WFM</button>
+            <button class:active={showMarket && !showHistory} aria-pressed={showMarket && !showHistory} onclick={()=>showOrders(true)}>Рынок WFM</button>
+            <button class:active={showHistory} aria-pressed={showHistory} onclick={()=>showOrders(true,true)}>История и наблюдение</button>
           </div>
         {:else if page==='База предметов'||page==='Реликвии и события'}
           {@const database=page==='База предметов'}
@@ -1275,7 +1277,7 @@
     {:else if page==='Мои ордера'}
       <div class="ux-page tt-orders" aria-label="Управление ордерами">
         {#if showMarket}
-          <MarketTerminal {state} {busy} onresult={applyMarketResult}/>
+          <MarketTerminal {state} {busy} historyMode={showHistory} onresult={applyMarketResult}/>
         {:else}
         <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders(true)}>+ Новый ордер</button></div>
         {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning} <a href="https://warframe.market/" target="_blank" rel="noreferrer">WFM ↗</a></p>{/if}

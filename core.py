@@ -6,6 +6,8 @@ is never saved. The public Warframe.market catalog is cached without user data.
 from __future__ import annotations
 import json
 import hashlib
+import math
+from email.utils import parsedate_to_datetime
 import os
 import threading
 import time
@@ -32,6 +34,7 @@ DETAILS_TTL = 24 * 3600
 DETAIL_CACHE_FILE = "market_item_details.json"
 _api_lock = threading.Lock()
 _api_last_call = 0.0
+_public_resume = 0.0
 HEADERS = {
     "User-Agent": "TennoTrade/0.2.9 (personal-market-analyzer)",
     "Accept": "application/json",
@@ -394,12 +397,33 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
     return result
 
 
+def public_cooldown():
+    return max(0, math.ceil(_public_resume - time.monotonic()))
+
+
+def _backoff(headers):
+    global _public_resume
+    value = str((headers or {}).get('Retry-After', '')).strip()
+    try:
+        if value.isascii() and value.isdigit():
+            delay = int(value)
+        else:
+            delay = parsedate_to_datetime(value).timestamp() - time.time()
+    except (ValueError, TypeError, OverflowError, OSError):
+        delay = 60
+    with _api_lock:
+        _public_resume = max(_public_resume, time.monotonic() + min(86400, max(1, delay)))
+
+
 def request_json(url: str) -> Any:
     # Both order and item-detail requests share the same API budget.
     # A lock ensures that running sequential/background operations cannot burst
     # above the public API's nominal 3 requests/second.
     global _api_last_call
     with _api_lock:
+        remaining = public_cooldown()
+        if remaining:
+            raise RuntimeError(f'WFM HTTP 429. Повтори через {remaining} с.')
         since = time.monotonic() - _api_last_call
         if since < .40:
             time.sleep(.40 - since)
@@ -409,6 +433,8 @@ def request_json(url: str) -> Any:
         with urllib.request.urlopen(req, timeout=22) as res:
             return json.load(res)
     except urllib.error.HTTPError as e:
+        if e.code == 429:
+            _backoff(e.headers)
         # HTTP 404 may be recoverable (nickname retry); record only code, not
         # the URL, which could contain a profile name or private query.
         log_event('app', 'wfm-public-api-http', level='WARNING', details={'code': e.code})

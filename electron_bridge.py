@@ -36,7 +36,7 @@ from core import fetch_item_detail, load_detail_cache, apply_item_detail
 from prime_sets import PrimeSetCatalog
 from sales_planner import ReserveBook, SaleStock
 from market_stock import require_snapshot, sell_capacity, snapshot_issue
-from market_analysis import fetch_history
+from market_history import MarketHistory
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, canonical_item, compatible_order
 from activity import ChatLogTail
@@ -146,6 +146,7 @@ class Engine:
         self._restored_inventory = False  # Only an authenticated, previously verified local cache.
         self.orders = []
         self.market_catalog = MarketCatalog(self)
+        self.market_history = MarketHistory(self.market_catalog)
         self.market_orders = MarketOrders(self)
         self.inquiries = []
         self.auto = False  # Explicit opt-in; never auto-mutate upon initial launch.
@@ -1131,7 +1132,7 @@ class Engine:
         rows=[]
         for item in candidates[:max_items]:
             try:
-                rec = closed_order_week(fetch_history(item))
+                rec = closed_order_week(self.market_history.statistics(item.slug)[1])
                 if rec:
                     rows.append({'name':item.name, 'slug':item.slug, **rec})
             except Exception: pass
@@ -1426,6 +1427,7 @@ class Engine:
                'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,
                'login':self.login, 'logout':self.logout, 'orders':self.orders_list,
                'market_search':lambda a:self.market_catalog.search(a),
+               'market_history':lambda a:self.market_history.read(a),
                'market_book':lambda a:self.market_orders.book(a),
                'market_preview':lambda a:self.market_orders.preview(a),
                'market_confirm':lambda a:self.market_orders.confirm(a),

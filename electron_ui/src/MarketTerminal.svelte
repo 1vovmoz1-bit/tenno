@@ -7,9 +7,10 @@
 
 <script>
   import {onMount, tick, untrack} from 'svelte';
+  import MarketHistory from './MarketHistory.svelte';
   import {orderIssue, quoteIsFresh, variantFields, variantText} from './market-terminal.mjs';
 
-  let {state: session, busy = '', onresult} = $props();
+  let {state: session, busy = '', historyMode = false, onresult} = $props();
   const pageSize = 32;
   const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2});
   const date = new Intl.DateTimeFormat('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
@@ -100,6 +101,11 @@
     resetItem(); rows = []; total = null; offset = 0;
     searchPage(0, {wait});
   }
+  function openWatch(row) {
+    resetItem();
+    selected = {item_id:row.item_id, name:row.name};
+    variant = {...row.variant};
+  }
   function pick(row) {
     if (locked || row.item_id === selected?.item_id) return;
     resetItem(); selected = row;
@@ -113,7 +119,7 @@
     void loadBook();
   }
   async function loadBook(force = false, explicit = false) {
-    if (!selected) return;
+    if (!selected || historyMode) return;
     const generation = ++bookGeneration;
     const args = {item_id:selected.item_id, ...variant, force};
     loading = true; bookError = ''; preview = null; revision++;
@@ -174,6 +180,14 @@
     return () => { mounted = false; searchGeneration++; bookGeneration++; revision++; clearTimeout(debounce); };
   });
   $effect(() => {
+    const history = historyMode;
+    untrack(() => {
+      if (history) {
+        bookGeneration++; loading = false; book = null; edit();
+      } else if (selected) void loadBook();
+    });
+  });
+  $effect(() => {
     const owner = account;
     if (mounted && owner !== accountSeen) {
       accountSeen = owner;
@@ -229,14 +243,14 @@
     {/if}
   </aside>
 
-  <section class="market-detail panel-surface" aria-label="Предложения и новый ордер">
-    {#if !item}
+  <section class="market-detail panel-surface" aria-label={historyMode ? 'История и наблюдение' : 'Предложения и новый ордер'}>
+    {#if !item && !historyMode}
       <div class="idle">
         <div class="seal" aria-hidden="true"><svg><use href="./wukong/archive/navigation.svg#tt-orders"/></svg></div>
         <h2>Выбери предмет в каталоге</h2>
         <p>Открой предложения продавцов и покупателей или выставь свой ордер.</p>
       </div>
-    {:else}
+    {:else if item}
       <header class="item-head">
         <div class="item-identity">
           <div class="item-art" aria-hidden="true">
@@ -257,6 +271,13 @@
           {/each}
         </div>
       {/if}
+    {/if}
+    {#if historyMode}
+      {#key JSON.stringify([selected?.item_id, variant, account])}
+        <MarketHistory {call} {account} {variant} itemId={selected?.item_id} {openWatch}
+          onitem={row => selected = row}/>
+      {/key}
+    {:else if item}
       <div class="book-head">
         <h3>Предложения</h3>
         {#if book && !loading}<small class:warning={!fresh}>{fresh ? 'Проверено' : 'Устарело'} {stamp(book.checked)}</small>{/if}

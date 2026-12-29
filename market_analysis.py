@@ -123,9 +123,10 @@ def evaluate(item, orders: list[dict], history: dict | None = None, now: float |
 
 
 def fetch_history(item) -> dict:
-    if not item.slug:
+    slug = item if isinstance(item, str) else item.slug
+    if not slug:
         raise ValueError('Предмет не сопоставлен с рынком')
-    url='https://api.warframe.market/v1/items/'+urllib.parse.quote(item.slug,safe='')+'/statistics'
+    url='https://api.warframe.market/v1/items/'+urllib.parse.quote(slug,safe='')+'/statistics'
     result=request_json(url)
     if not isinstance(result,dict) or not isinstance(result.get('payload'),dict):
         raise RuntimeError('Некорректный ответ истории рынка')
