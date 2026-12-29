@@ -72,17 +72,53 @@ class MarketWhisper:
     """A newly received warframe.market trade whisper; no raw chat is persisted."""
     sender: str
     item: str | None = None
-    price: int | None = None
+    price: int | None = None  # per unit, never an unlabelled multi-item total
+    quantity: int | None = None
+    intent: str | None = None
+    rank: int | None = None
+    charges: int | None = None
+    subtype: str | None = None
 
 
 # The exact signature also used by FrameForge. A recipient alone cannot be
 # treated as an incoming message: outgoing IRC lines contain trade text too.
 WFM_MARKER = '(warframe.market)'
 FROM_PATTERN = re.compile(r'@From\s+\[?([A-Za-z0-9_.#-]{2,40})\]?[\ue000-\uf8ff]*\s*(?:\[[^\]\n]{1,24}\]\s*)?:', re.I)
+IRC_FROM = re.compile(r'\bIRC\s+in:\s*\[?([A-Za-z0-9_.#-]{2,40})\]?\s*:', re.I)
+OUTBOUND = re.compile(r'\bIRC\s+out:|@To\s', re.I)
 TRADE_DETAILS = re.compile(
-    r'\bwant\s+to\s+(?:buy|sell)\s*:?\s*(.+?)\s+for\s+(\d{1,7})\s+platinum\b',
-    re.I,
-)
+    r'\b(?:want\s+to|хочу)\s+(buy|sell|купить|продать)\s*:?\s*(.+?)\s+'
+    r'(?:for|за)\s+(\d{1,7})\s+(?:platinum|платин[ыуа]?)\b'
+    r'(\s+(?:each|per unit|за\s+(?:шт(?:уку)?|единицу|каждую))\b)?', re.I)
+COUNT = re.compile(r'^(?:(\d{1,4})\s*[xх×]|[xх×]\s*(\d{1,4})|(\d{1,4})\s*шт\.?)\s+'
+                   r'|\s+(?:[xх×]\s*(\d{1,4})|(\d{1,4})\s*шт\.?)$', re.I)
+VARIANT = re.compile(r'\s*\((?:(rank|ранг|r|charges|заряды)\s*:?\s*(\d{1,2})'
+                     r'|(?:subtype|вариант)\s*:\s*([^()]{1,48}))\)$', re.I)
+
+
+def _offer(sender, details):
+    intent, name, price, each = details.groups()
+    name = ' '.join(name.split()).strip('"\'')
+    count = COUNT.search(name)
+    if not count and each:
+        count = re.match(r'^(\d{1,4})\s+', name)
+    quantity = None
+    if count:
+        quantity = int(next(value for value in count.groups() if value))
+        name = (name[:count.start()] + name[count.end():]).strip()
+    fields = {}
+    name = name.strip('"\'[]')
+    while variant := VARIANT.search(name):
+        label, number, subtype = variant.groups()
+        key = ('subtype' if subtype else 'charges' if label.casefold() in ('charges', 'заряды') else 'rank')
+        if key in fields:
+            return MarketWhisper(sender)
+        fields[key] = subtype.strip() if subtype else int(number)
+        name = name[:variant.start()].strip('"\'[] ')
+    # No quantity in the template is not proof of a single copy.
+    unit = int(price) if each or quantity in (None, 1) else None
+    return MarketWhisper(sender, name if 0 < len(name) <= 140 else None, unit, quantity,
+                         'buy' if intent.casefold() in ('buy', 'купить') else 'sell', **fields)
 
 
 def parse_wfm_whisper(line: str) -> MarketWhisper | None:
@@ -93,9 +129,9 @@ def parse_wfm_whisper(line: str) -> MarketWhisper | None:
     and price are optional because localized/changed WFM templates can differ.
     """
     lowered = line.casefold()
-    if WFM_MARKER not in lowered or 'irc out:' in lowered or '@to ' in lowered:
+    if WFM_MARKER not in lowered or OUTBOUND.search(line):
         return None
-    match = FROM_PATTERN.search(line)
+    match = FROM_PATTERN.search(line) or IRC_FROM.search(line)
     if match is None:
         return None
     sender = match.group(1)
@@ -105,12 +141,10 @@ def parse_wfm_whisper(line: str) -> MarketWhisper | None:
     body = line[match.end():]
     if WFM_MARKER not in body.casefold():
         return None
-    details = TRADE_DETAILS.search(body)
+    details = TRADE_DETAILS.search(body[:body.casefold().index(WFM_MARKER)])
     if not details:
         return MarketWhisper(sender)
-    name = details.group(1).strip(' \t\r\n\"\'[]')
-    name = re.sub(r'\s+', ' ', name)[:140]
-    return MarketWhisper(sender, name or None, int(details.group(2)))
+    return _offer(sender, details)
 
 
 class ChatLogTail:
@@ -129,7 +163,7 @@ class ChatLogTail:
         self.inode = None
         self.position = None
         self.partial = b''
-        self.last_alert: dict[tuple[str, str | None, int | None], float] = {}
+        self.last_alert: dict[tuple, float] = {}
         self.trade_detector = TradeDetector(clock=now)
         self.last_status = 'Проверка EE.log ещё не выполнялась'
         self.lines_seen = 0
@@ -158,10 +192,10 @@ class ChatLogTail:
         return bool(re.match(r'^\s*(?:\d{2,}(?:\.\d+)?\s+|\[\d{2}:\d{2}:\d{2}|\bIRC\s+(?:out|in):|@(?:From|To)\b)',text,re.I))
 
     def _find_whisper(self, line: str) -> MarketWhisper | None:
-        if 'irc out:' in line.casefold() or '@to ' in line.casefold():
+        if OUTBOUND.search(line):
             self._pending_from = ''
             return None
-        if FROM_PATTERN.search(line):
+        if FROM_PATTERN.search(line) or IRC_FROM.search(line):
             self.signed_lines += 1
             self._pending_from = line.strip()[:1400]
         elif self._pending_from and not self._log_entry_start(line):
@@ -221,7 +255,8 @@ class ChatLogTail:
             if whisper is None:
                 continue
             key = (whisper.sender.casefold(),
-                   whisper.item.casefold() if whisper.item else None, whisper.price)
+                   whisper.item.casefold() if whisper.item else None, whisper.price,
+                   whisper.intent, whisper.quantity, whisper.rank, whisper.charges, whisper.subtype)
             if current - self.last_alert.get(key, float('-inf')) < self.ALERT_COOLDOWN_SECONDS:
                 continue
             self.last_alert[key] = current

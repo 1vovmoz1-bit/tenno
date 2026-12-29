@@ -125,6 +125,7 @@
   let settingsSection=$state('signal');
   let analyticsMode=$state('summary'), analyticsFocus=$state('inventory'), marketMode=$state('top'), costExpanded=$state(false);
   let worldOverlayHotkey=$state('Control+Shift+O');
+  let deskHotkey=$state('Control+Shift+T'),deskKeyActive=$state(false);
   let guideHotkey=$state('Control+Shift+G');
   let guideKeyActive=$state(true);
   const worldHotkeys=['Control+Shift+O','Control+Shift+P','Control+Shift+U','Control+Shift+Y','Control+Shift+F9','Control+Shift+F10','Control+Shift+F11','Control+Shift+F12'];
@@ -764,6 +765,12 @@
     if(r?.ok){worldOverlayHotkey=r.hotkey;notice('Горячая клавиша сохранена: '+r.hotkey);}
     else{notice(r?.error||'Невозможно зарегистрировать сочетание',true);const old=await window.tenno.overlayHotkeyGet();if(old?.ok)worldOverlayHotkey=old.hotkey;}
   }
+  async function saveDeskHotkey(input){
+    const r=await window.tenno.deskHotkeySet(input.value.trim());
+    if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=true;notice('Клавиша торгового стола сохранена');}
+    else notice(r?.error||'Не удалось назначить клавишу',true);
+    input.value=deskHotkey;
+  }
   async function saveGuideHotkey(input){
     const r=await window.tenno.guideHotkeySet(input.value.trim());
     if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=true;notice('Клавиша справочника сохранена');}
@@ -777,6 +784,7 @@
     const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
+    window.tenno.deskHotkeyGet?.().then(r=>{if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=r.active;}}).catch(()=>{});
     window.tenno.guideHotkeyGet?.().then(r=>{if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=r.active;}}).catch(()=>{});
     window.tenno.overlayHotkeyGet().then(r=>{if(r?.ok)worldOverlayHotkey=r.hotkey;}).catch(()=>{});
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
@@ -1491,6 +1499,8 @@
               <input id="world-overlay-key" value={worldOverlayHotkey} placeholder="Control+Shift+O" onchange={async e=>{const input=e.currentTarget;await saveOverlayHotkey(input.value.trim());input.value=worldOverlayHotkey;}}/></div>
             <div class="tt-pref-row"><div><label for="guide-key">Поиск по справочнику</label><p>{guideKeyActive?'Нажми сочетание в игре, введи название предмета. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</p></div>
               <input id="guide-key" value={guideHotkey} placeholder="Control+Shift+G" onchange={e=>saveGuideHotkey(e.currentTarget)}/></div>
+            <div class="tt-pref-row"><div><label for="desk-key">Торговый стол</label><p>{deskKeyActive?'В игре открой обращения WFM. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</p></div>
+              <input id="desk-key" value={deskHotkey} placeholder="Control+Shift+T" onchange={e=>saveDeskHotkey(e.currentTarget)}/></div>
           </section>
         {:else if settingsSection==='trade'}
           <section class="tt-trade-settings"><h2>Торговля и безопасность</h2>

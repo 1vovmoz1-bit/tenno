@@ -26,8 +26,10 @@ window.tradeOverlay.onTrade(data=>{
   const sender=String(data?.sender||'Торговое обращение').slice(0,70);
   const item=String(data?.item||'Новое сообщение WFM').slice(0,150);
   document.getElementById('sender').textContent=sender;
-  document.getElementById('item').textContent=data?.test?'Проверка звукового уведомления':item;
-  document.getElementById('status').textContent=data?.test?'ТЕСТ · без отправки ордера':'ВХОДЯЩИЙ ЗАПРОС · проверь WFM';
+  const details=[item,data?.rank!=null?'ранг '+data.rank:'',data?.quantity?data.quantity+' шт.':''];
+  document.getElementById('item').textContent=data?.test?'Проверка звукового уведомления':details.filter(Boolean).join(' · ');
+  document.getElementById('status').textContent=data?.test?'ТЕСТ · без отправки ордера':
+    data?.deskKey?'ТОРГОВЫЙ СТОЛ · '+data.deskKey:'ВХОДЯЩИЙ ЗАПРОС · проверь WFM';
   const price=Number(data?.price);
   const valid=!data?.test && data?.price!==null && data?.price!==undefined &&
     Number.isFinite(price)&&price>=0;
