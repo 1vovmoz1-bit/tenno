@@ -310,6 +310,11 @@ def guide_catalog(rows, known_revision, failed, stale):
     digest = hashlib.blake2b(digest_size=16)
     for index, row in enumerate(rows):
         public = {field: row[field] for field in GUIDE_FIELDS if isinstance(row.get(field), str)}
+        # Keep the existing public schema while displaying the same RU copy as the database.
+        if row.get('description_ru'):
+            public['description'] = row['description_ru']
+        elif 'description' in public and not re.search('[а-яё]', public['description'], re.I):
+            public.pop('description')
         digest.update(json.dumps(public, ensure_ascii=True, separators=(',', ':')).encode('ascii'))
         digest.update(b'\n')
         rows[index] = public
