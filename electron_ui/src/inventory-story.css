@@ -6,7 +6,7 @@
   background-color:#08131c;
   background-image:
     linear-gradient(180deg,rgba(3,10,16,.07),rgba(3,10,16,.36) 76%,#08131c),
-    url('../public/wukong/inventory/treasury-backdrop.webp');
+    url('/wukong/inventory/treasury-backdrop.webp');
   background-position:center top,center 30px;
   background-size:100% 100%,cover;
   background-repeat:no-repeat;
@@ -25,7 +25,7 @@
   width:min(350px,40%);
   height:18px;
   pointer-events:none;
-  background:url('../public/wukong/inventory/treasury-divider.svg') center/100% 100% no-repeat;
+  background:url('/wukong/inventory/treasury-divider.svg') center/100% 100% no-repeat;
   opacity:.88;
 }
 .inventory-story .pagehead h1 {
@@ -47,7 +47,7 @@
              0 0 0 1px rgba(16,11,7,.28);
 }
 .inventory-story .ux-feature-panel::after {
-  background-image:url('../public/wukong/inventory/treasury-corner.svg');
+  background-image:url('/wukong/inventory/treasury-corner.svg');
   background-size:contain;
   transform:scaleX(-1);
   opacity:.82;
@@ -57,13 +57,13 @@
 }
 .inventory-story .ux-section-head h2 {color:#ffd08a;text-shadow:0 0 14px rgba(237,170,72,.16);}
 .inventory-story .ux-context-empty {
-  background:url('../public/wukong/inventory/treasury-cloud.png') center 64% / 100% auto no-repeat;
+  background:url('/wukong/inventory/treasury-cloud.png') center 64% / 100% auto no-repeat;
 }
 .inventory-story .ux-empty-emblem {
   font-size:0;
   border:none;
   box-shadow:none;
-  background:transparent url('../public/wukong/inventory/treasury-seal.png') center/contain no-repeat;
+  background:transparent url('/wukong/inventory/treasury-seal.png') center/contain no-repeat;
 }
 .inventory-story .ux-item-tile {
   background:radial-gradient(ellipse at 50% -20%,rgba(169,113,44,.19),transparent 64%),
@@ -102,7 +102,7 @@
   content:"";
   position:absolute;z-index:4;pointer-events:none;
   inset:0 0 auto 0;height:190px;
-  background:url('../public/wukong/inventory/treasury-cloud.png') 0 0/75% auto no-repeat;
+  background:url('/wukong/inventory/treasury-cloud.png') 0 0/75% auto no-repeat;
   opacity:0;
   animation:inventory-wind-pass 520ms ease-out both;
 }
@@ -121,7 +121,7 @@
   pointer-events:none;
   z-index:0;
   right:3%;top:-13px;width:min(64%,760px);height:100px;
-  background:url('../public/wukong/inventory/treasury-wind-current.svg') right center / 100% 100% no-repeat;
+  background:url('/wukong/inventory/treasury-wind-current.svg') right center / 100% 100% no-repeat;
   opacity:.88;
   filter:drop-shadow(0 0 4px rgba(231,166,72,.33));
 }
@@ -130,7 +130,7 @@
 .inventory-story .ux-page::before {
   top:4px;left:10%;right:-1%;height:250px;
   z-index:0;
-  background: url('../public/wukong/inventory/treasury-wind-current.svg') right top / 100% 100% no-repeat;
+  background: url('/wukong/inventory/treasury-wind-current.svg') right top / 100% 100% no-repeat;
   opacity:.64;
   filter:drop-shadow(0 0 6px rgba(245,173,67,.28));
   animation:treasury-wind-breathe 11s ease-in-out infinite alternate;
@@ -140,7 +140,7 @@
   content:"";pointer-events:none;position:absolute;z-index:3;
   top:7px;left:10%;right:0;height:170px;
   opacity:0;
-  background:url('../public/wukong/inventory/treasury-wind-ribbon.svg') left center / 100% 100% no-repeat;
+  background:url('/wukong/inventory/treasury-wind-ribbon.svg') left center / 100% 100% no-repeat;
   animation:treasury-wind-arrival 780ms cubic-bezier(.24,.68,.44,1) both;
 }
 .inventory-story .ux-page > * {position:relative;z-index:1}
@@ -169,7 +169,7 @@
   content:"";position:absolute;pointer-events:none;
   left:9px;bottom:9px;width:92px;height:30px;
   opacity:.75;
-  background:url('../public/wukong/inventory/treasury-wind-ribbon.svg') left bottom/100% auto no-repeat;
+  background:url('/wukong/inventory/treasury-wind-ribbon.svg') left bottom/100% auto no-repeat;
 }
 .inventory-story .ux-section-head::after {
   content:"";position:absolute;pointer-events:none;bottom:-2px;left:0;width:min(48%,300px);height:3px;
@@ -179,7 +179,7 @@
 .inventory-story .ux-list-panel::before {
   left:auto;right:12px;bottom:1px;width:160px;height:75px;
   opacity:.23;
-  background:url('../public/wukong/inventory/treasury-altar-engraving.svg') right bottom / contain no-repeat;
+  background:url('/wukong/inventory/treasury-altar-engraving.svg') right bottom / contain no-repeat;
 }
 /* The empty state should tell an artistic story while keeping instructions readable. */
 .inventory-story .ux-context-panel {
@@ -188,13 +188,13 @@
 .inventory-story .ux-context-panel::before {
   left:0;right:0;top:auto;bottom:0;width:100%;height:220px;
   opacity:.51;
-  background:url('../public/wukong/inventory/treasury-altar-engraving.svg') center bottom / min(100%,390px) auto no-repeat;
+  background:url('/wukong/inventory/treasury-altar-engraving.svg') center bottom / min(100%,390px) auto no-repeat;
   z-index:0;
 }
 .inventory-story .ux-context-panel > *{position:relative;z-index:1}
 .inventory-story .ux-context-empty {
   background:
-    url('../public/wukong/inventory/treasury-gold-motes.png') center bottom/auto 100% no-repeat,
+    url('/wukong/inventory/treasury-gold-motes.png') center bottom/auto 100% no-repeat,
     radial-gradient(ellipse 45% 35% at 50% 19%,rgba(221,157,75,.13),transparent 100%);
 }
 .inventory-story .ux-empty-emblem {
@@ -232,7 +232,7 @@
 .inventory-story .ux-context-panel::before{
   left:16px;right:16px;width:auto;top:auto;bottom:1px;height:36px;
   opacity:.68;
-  background:url('../public/wukong/inventory/treasury-wind-ribbon.svg') center bottom / 100% 100% no-repeat;
+  background:url('/wukong/inventory/treasury-wind-ribbon.svg') center bottom / 100% 100% no-repeat;
 }
 
 /* Inventory category navigation: higher priority for Mods, clearer text. */

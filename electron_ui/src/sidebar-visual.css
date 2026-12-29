@@ -16,7 +16,7 @@
   display:block;flex:none;
   width:58px;height:58px;
   font-size:0;line-height:0;color:transparent;
-  background:url('../public/wukong/navigation/brand.png') center/contain no-repeat;
+  background:url('/wukong/navigation/brand.png') center/contain no-repeat;
   filter:none;
 }
 .shell > .sidebar .brand strong {
@@ -56,14 +56,14 @@
   filter:drop-shadow(0 0 3px rgba(231,165,75,.13));
   transition:filter 180ms ease,opacity 180ms ease;
 }
-.shell > .sidebar nav button:nth-child(1) .nav-icon{background-image:url('../public/wukong/navigation/overview.png')}
-.shell > .sidebar nav button:nth-child(2) .nav-icon{background-image:url('../public/wukong/navigation/inventory.png')}
-.shell > .sidebar nav button:nth-child(3) .nav-icon{background-image:url('../public/wukong/navigation/orders.png')}
-.shell > .sidebar nav button:nth-child(4) .nav-icon{background-image:url('../public/wukong/navigation/orders.png')}
-.shell > .sidebar nav button:nth-child(5) .nav-icon{background-image:url('../public/wukong/navigation/inquiries.png')}
-.shell > .sidebar nav button:nth-child(6) .nav-icon{background-image:url('../public/wukong/navigation/analytics.png')}
-.shell > .sidebar nav button:nth-child(7) .nav-icon{background-image:url('../public/wukong/navigation/relics.png')}
-.shell > .sidebar nav button:nth-child(8) .nav-icon{background-image:url('../public/wukong/navigation/settings.png')}
+.shell > .sidebar nav button:nth-child(1) .nav-icon{background-image:url('/wukong/navigation/overview.png')}
+.shell > .sidebar nav button:nth-child(2) .nav-icon{background-image:url('/wukong/navigation/inventory.png')}
+.shell > .sidebar nav button:nth-child(3) .nav-icon{background-image:url('/wukong/navigation/orders.png')}
+.shell > .sidebar nav button:nth-child(4) .nav-icon{background-image:url('/wukong/navigation/orders.png')}
+.shell > .sidebar nav button:nth-child(5) .nav-icon{background-image:url('/wukong/navigation/inquiries.png')}
+.shell > .sidebar nav button:nth-child(6) .nav-icon{background-image:url('/wukong/navigation/analytics.png')}
+.shell > .sidebar nav button:nth-child(7) .nav-icon{background-image:url('/wukong/navigation/relics.png')}
+.shell > .sidebar nav button:nth-child(8) .nav-icon{background-image:url('/wukong/navigation/settings.png')}
 .shell > .sidebar nav button:hover:not(.active){
   background:linear-gradient(95deg,rgba(206,147,76,.13),rgba(35,50,56,.30) 67%,transparent);
   color:#ffe2b1;border-left-color:rgba(222,164,82,.60);
@@ -218,7 +218,7 @@
 .shell[data-wukong-scene]:not(.wukong-overview) > .sidebar::before {
   inset:auto -10px 0 -10px;
   height:54%;
-  background:url('../public/wukong/hero/sidebar-landscape.webp') center bottom/cover no-repeat;
+  background:url('/wukong/hero/sidebar-landscape.webp') center bottom/cover no-repeat;
   opacity:.44;
   filter:brightness(.68);
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 43%);
