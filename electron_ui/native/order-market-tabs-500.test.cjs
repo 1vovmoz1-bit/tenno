@@ -19,6 +19,6 @@ test('selected order animates and trade mutation is still confirmed',()=>{
   assert.match(src,/if\(confirmed!==action\)/);
 });
 test('double click bypasses price FIFO and updates selected card',()=>{
-  assert.match(src,/window\.tenno\.call\('price_urgent',\{key:item\.key\}\)/);
+  assert.match(src,/window\.tenno\.call\('price_urgent',\{key:item\.key,quote_only:true\}\)/);
   assert.match(src,/window\.tenno\.call\('order_market',\{id:o\.id\}\)/);
 });

@@ -13,7 +13,7 @@ test('no 30-second order overlay, inquiries tab, BUY list or order panel scrolli
  assert.match(css,/\.ux-order-market-context>\.ux-order-panel-animate\{overflow:hidden!important/);
 });
 test('inventory analytics and settings hotkey remain separate',()=>{
- assert.match(ui,/inventoryValuation\(inventory\)/);
+ assert.match(ui,/inventoryStats=payload\.valuation/); // full-snapshot aggregate, never a page slice
  assert.match(ui,/analyticsFocus==='inventory'/);
  assert.match(ui,/overlayHotkeySet\(value\)/);
  assert.match(ui,/showWorldOverlay\(\)/);

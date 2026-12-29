@@ -7,7 +7,7 @@ const {currencyIconUrls}=require('./relic-currency-assets.cjs');
 const {relicLayout,relicSession}=require('./relic-layout.cjs');
 const rewardSession=relicSession();
 const {gameInfoPayload}=require('./game-info-payload.cjs');
-const {GuideWindow,publicCatalog}=require('./guide-window.cjs');
+const {GuideWindow,createGuideReader}=require('./guide-window.cjs');
 const {DEFAULT,GUIDE_DEFAULT,rebindHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
@@ -26,7 +26,6 @@ let relicHotkeyBusy=false;
 let tradeSoundActive=false;
 let worldOverlayWindow=null,worldOverlayTimer=null,worldOverlayKey=DEFAULT,worldOverlayBusy=false;
 let guideKey=GUIDE_DEFAULT;
-let guideRefresh=null;
 let lastWorldState=null,lastWorldReceived=0;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
@@ -94,6 +93,7 @@ async function loginViaLegacyWebView2(){
 
 const watcher=new TradeLogWatcher();
 const engine=new PythonEngine({binary:app.isPackaged?path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe'):null});
+const readGuide=createGuideReader(engine);
 function emit(channel,payload){if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,payload);}
 function overlayMessage(payload){
   try{
@@ -537,14 +537,10 @@ app.whenReady().then(()=>{
   ipcMain.handle('guide-hotkey-get',()=>({ok:true,hotkey:guideKey,active:guideKeyActive}));
   ipcMain.handle('guide-hotkey-set',(event,value)=>event.sender===mainWindow?.webContents?
     setOverlayKey(value,true):{ok:false,error:'Нет доступа'});
-  ipcMain.handle('guide-catalog',async(event,localOnly)=>{
+  ipcMain.handle('guide-catalog',async(event,localOnly,revision)=>{
     if(!guide.owns(event.sender))return {ok:false,error:'Нет доступа'};
-    const read=()=>engine.request('item_database',{local_only:localOnly===true},180000).then(publicCatalog);
-    try{
-      if(localOnly===true)return {ok:true,data:await read()};
-      if(!guideRefresh)guideRefresh=read().finally(()=>{guideRefresh=null;});
-      return {ok:true,data:await guideRefresh};
-    }catch{return {ok:false,error:'Не удалось прочитать справочник. Проверь подключение к движку.'};}
+    try{return {ok:true,data:await readGuide(localOnly,revision)};}
+    catch{return {ok:false,error:'Не удалось прочитать справочник. Проверь подключение к движку.'};}
   });
   ipcMain.handle('guide-close',event=>{if(guide.owns(event.sender))guide.close();});
   ipcMain.handle('world-overlay-show',event=>event.sender===mainWindow?.webContents?

@@ -12,12 +12,34 @@ const execFile=promisify(require('node:child_process').execFile);
 // TENNO_CHROMIUM may point to a local Chrome, Chromium or Edge. Exercise the
 // production Svelte bundle through its normal inventory and double-click flow.
 async function installFixture(){
-  let emit;
+  let emit,items=[],writes=0;
+  const calls=[];
+  const later=(ms=30)=>new Promise(resolve=>setTimeout(resolve,ms));
+  const invalidate=()=>emit({event:'public_cache',value:{inventory:{invalidated:true,state:{inventory_count:items.length}}}});
   window.tenno=new Proxy({
     onBackend(listener){emit=listener;return ()=>{}},
-    call:async cmd=>({ok:true,data:cmd==='inventory'?{items:[]}:{} })
+    call:async(cmd,args={})=>{
+      calls.push({cmd,args});
+      if(cmd==='publish'){writes++;throw new Error('test must never send an order');}
+      if(cmd==='status')return {ok:true,data:{connected:true,verified:true}};
+      if(cmd==='detail'){
+        const data=items.find(i=>i.key===args.key);
+        if(data?.key==='page-100')await later(130); // late A after B has been selected
+        return {ok:!!data,data};
+      }
+      if(cmd==='inventory'){
+        const matches=items.filter(i=>(args.category==='all'||args.category===i.category)&&
+          (!args.keyword||(i.name||i.display_name).includes(args.keyword)));
+        if(args.sort==='sell')matches.sort((a,b)=>b.sell-a.sell);
+        const page=Math.min(args.page,Math.max(0,Math.ceil(matches.length/100)-1));
+        const rows=args.summary_only?[]:matches.slice(page*100,(page+1)*100).map(i=>{
+          const {stats,description,publish_eligible,...row}=i;return row;
+        });
+        return {ok:true,data:{items:rows,page,total:matches.length,priced:matches.length,state:{inventory_count:items.length}}};
+      }
+      return {ok:true,data:{}};
+    }
   },{get(target,key){return target[key] || (key.startsWith('on')?()=>()=>{}:async()=>({ok:true}))}});
-  const later=()=>new Promise(resolve=>setTimeout(resolve,30));
   const results=[];
   const shells=new Map();
   try {
@@ -26,13 +48,47 @@ async function installFixture(){
     const compact=hero.getBoundingClientRect().height===148 && getComputedStyle(document.querySelector('.command-stats')).marginBottom==='10px';
     [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Инвентарь')).click();
     await later();
+    // Real Svelte events with lightweight tiles, on-demand selected detail,
+    // a selection outside the next page, and one-key (not full-row) quotes.
+    items=Array.from({length:205},(_,i)=>({key:'page-'+i,name:'Строка '+String(i).padStart(3,'0'),
+      category:'mods',quantity:4,sell:i+1,slug:'test_'+i,market_id:'id_'+i,tradable:true,
+      publish_eligible:true,description:'Описание '+i,ru_description_ready:true,price_checked:10}));
+    invalidate();await later();
+    const tiles=()=>[...document.querySelectorAll('.ux-item-tile')];
+    const pageButton=()=>document.querySelector('.ux-inventory-pagination button:last-child');
+    if(tiles().length!==100||!pageButton())throw new Error('Missing first bounded page');
+    pageButton().click();await later();tiles()[0].click();tiles()[1].click();await later(150);
+    const title=()=>document.querySelector('.ux-inventory-selected-title').textContent;
+    if(!title().includes('101'))throw new Error('Late selected detail replaced the newer key');
+    const edit=(node,value)=>{node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));};
+    const price=()=>document.querySelector('#inventory-sale-platinum');
+    const quantity=()=>document.querySelector('#inventory-sale-quantity');
+    edit(price(),'71');edit(quantity(),'2');
+    emit({event:'price',value:{key:'page-101',sell:88,buy:77,price_checked:20}});
+    pageButton().click();await later();
+    if(tiles().length!==5||!title().includes('101')||price().value!=='71'||quantity().value!=='2')
+      throw new Error('Page switch/quote discarded selection or edited sale data');
+    const publish=document.querySelector('.ux-inventory-sale-actions button');
+    if(!publish||publish.disabled)throw new Error('Verified selected detail not publish-ready');
+    publish.click();await later();
+    if(!publish.textContent.includes('Подтвердить')||writes)throw new Error('Publication confirmation guard changed');
+    const search=document.querySelector('[aria-label="Поиск по инвентарю"]');
+    edit(search,'020');await later(140);
+    if(tiles().length!==1||!tiles()[0].textContent.includes('020'))throw new Error('Search outside current page failed');
+    edit(search,'');await later(140);
+    const sort=document.querySelector('.ux-list-tools select');sort.value='sell';sort.dispatchEvent(new Event('change',{bubbles:true}));await later();
+    if(!tiles()[0].textContent.includes('204'))throw new Error('Global sort did not affect page 1');
+    items=items.filter(item=>item.key!=='page-101');invalidate();await later();
+    if(price())throw new Error('Removed item remained publishable');
+    sort.value='name';sort.dispatchEvent(new Event('change',{bubbles:true}));await later();
+    if(calls.some(({cmd,args})=>cmd==='inventory'&&args.page_size!==100))throw new Error('Unbounded inventory request');
     for(const [rarity,limit] of [['common',3],['uncommon',5],['rare',10],['common',0]]){
       const ranks=limit?[0,Math.floor(limit/2),limit]:[0];
       for(const rank of ranks){
         const name='Усиленная автоматическая перезарядка обоймы';
         const stats=Array.from({length:limit+1},(_,i)=>[`|DT_FIRE_COLOR| +${10*(1+i)}% к скорострельности`,'Восстанавливает энергию при попадании в голову.']);
         const item={key:'fixture',display_name:name,category:'mods',quantity:1,rarity,rank,fusion_limit:limit,stats,ru_description_ready:true};
-        emit({event:'public_cache',value:{inventory:{items:[item]}}});
+        items=[item];invalidate();
         await later();
         const tile=document.querySelector('.ux-item-tile');
         tile.focus();tile.click();await later();
