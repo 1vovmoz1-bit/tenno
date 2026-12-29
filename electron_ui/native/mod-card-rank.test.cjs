@@ -114,23 +114,86 @@ test('engraved metal detailing is scoped to the mod card and retains its silhoue
   assert.doesNotMatch(segment,/url\(|@import|animation:\s*infinite/);
 });
 
-test('standard metal shells keep their assembly and every item-dependent field separate',()=>{
-  const themes=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
-  for(const rarity of ['common','uncommon','rare']){
-    const svg=fs.readFileSync(path.join(root,'public/wukong/mod-frames',rarity+'.svg'),'utf8');
-    assert.match(svg,/<svg[^>]+viewBox="0 0 232 418"/);
-    assert.doesNotMatch(svg,/<(?:text|image|foreignObject|rect)\b/i);
-    assert.doesNotMatch(svg,/href="(?!#)/);
-    assert.ok(themes.includes(`url('/wukong/mod-frames/${rarity}.svg')`));
-    const groups=['arch','side-posts','rank-plate','art-bezel','type-plate','fusion-base','inlays'];
-    for(const id of groups) assert.ok(svg.includes(`<g id="${id}">`),`${rarity}: ${id}`);
-    const ids=new Set([...svg.matchAll(/ id="([^"]+)"/g)].map(match=>match[1]));
-    for(const [,id] of svg.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.has(id),id);
-    assert.match(svg,/id="art-bezel"[^]*?fill-rule="evenodd"/);
+test('ready reference rims, plates and crests are independent assets for both exact sizes',()=>{
+  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
+  const assets=path.join(root,'public/wukong/mod-frames/reference');
+  for(const rarity of ['common','uncommon','rare','legendary']){
+    for(const height of [418,390]){
+      for(const top of [5,15,21]){
+        const filename=`rim-${rarity}-${height}-top${top}.svg`;
+        const svg=fs.readFileSync(path.join(assets,filename),'utf8');
+        assert.ok(svg.includes(`viewBox="0 0 232 ${height}"`),filename);
+        assert.ok(svg.includes(`width="232" height="${height}"`),filename);
+        assert.doesNotMatch(svg,/<(?:text|image|foreignObject|script)\b/i);
+        assert.doesNotMatch(svg,/href="(?!#)/);
+        assert.ok(svg.includes(`H223Q229 ${top} 229`),filename+' flat top from reference');
+        assert.ok(css.includes(`url('/wukong/mod-frames/reference/${filename}')`));
+      }
+    }
+    for(const [kind,dims] of [['category','202 26'],['capacity','48 23']]){
+      const filename=`${kind}-${rarity}.svg`;
+      const svg=fs.readFileSync(path.join(assets,filename),'utf8');
+      assert.ok(svg.includes('viewBox="0 0 '+dims+'"'));
+      assert.doesNotMatch(svg,/<(?:text|image|foreignObject|script)\b/i);
+      assert.ok(css.includes(`url('/wukong/mod-frames/reference/${filename}')`));
+    }
   }
-  for(const name of ['primed','riven','requiem']){
-    assert.ok(!themes.includes(`/mod-frames/${name}.svg`));
+  for(const f of ['amars_anguish','boreals_hatred','niras_contempt','gladiator_resolve','umbral_vitality']){
+    const crest=fs.readFileSync(path.join(assets,`crest-${f}.webp`));
+    assert.equal(crest.subarray(0,4).toString(),'RIFF');
+    assert.equal(crest.subarray(8,12).toString(),'WEBP');
+    assert.ok(css.includes(`/crest-${f}.webp'`));
   }
+  assert.match(css,/--frame-height:418px/);
+  assert.match(css,/--frame-height:390px/);
+  assert.match(css,/width:232px/);
+  assert.match(css,/clip-path:none/);
+  assert.doesNotMatch(css,/clip-path:shape\(/);
+  // No prototype album, game art, stats, baked item IDs, or full images as frames.
+  assert.ok(fs.readdirSync(assets).every(f=>/^(rim|capacity|category|crest)-/.test(f)));
+});
+
+test('verified set identity selects only its crest, rarity remains independent and unknown stays neutral',async()=>{
+  const {modFramePresentation,modFrameFamily,modFrameRarity,modFrameTypeLabel}=await import(url);
+  const cases=[
+    ['Amar/AmarExilusMod','amar','Common',21],
+    ['Amar/AmarMeleeMod','amar','Rare',21],
+    ['Amar/AmarWarframeMod','amar','Uncommon',21],
+    ['Boreal/BorealExilusMod','boreal','Common',21],
+    ['Boreal/BorealWarframeMod','boreal','Uncommon',21],
+    ['Boreal/BorealMeleeMod','boreal','Rare',21],
+    ['Nira/NiraMeleeMod','nira','Rare',21],
+    ['Nira/NiraExilusMod','nira','Common',21],
+    ['Nira/NiraWarframeMod','nira','Uncommon',21],
+    ['Gladiator/WarframeGladiatorResolveMod','gladiator','Uncommon',15],
+    ['Gladiator/WarframeGladiatorAegisMod','gladiator','Common',15],
+    ['Gladiator/WarframeGladiatorFinesseMod','gladiator','Rare',15],
+    ['Gladiator/MeleeGladiatorMightMod','gladiator','Uncommon',15],
+    ['Gladiator/MeleeGladiatorRushMod','gladiator','Common',15],
+    ['Gladiator/MeleeGladiatorViceMod','gladiator','Rare',15],
+    ['Umbra/WarframeUmbraModA','umbral','Legendary',5],
+    ['Umbra/WarframeUmbraModB','umbral','Legendary',5],
+    ['Umbra/WarframeUmbraModC','umbral','Legendary',5]
+  ];
+  for(const [ref,family,rarity,top] of cases){
+    const game_ref='/Lotus/Upgrades/Mods/Sets/'+ref;
+    assert.deepEqual(modFramePresentation({game_ref,rarity}),{family,rarity:rarity.toLowerCase(),top,layout:'reference'});
+  }
+  assert.equal(modFrameFamily({name:'Мучения Амара',rarity:'Common'}),'plain');
+  assert.equal(modFrameFamily({slug:'amars_anguish',rarity:'Common'}),'plain');
+  assert.equal(modFrameFamily({slug:'amars_anguish',market_id:'fixture'}),'amar');
+  assert.equal(modFrameFamily({game_ref:'/Lotus/Upgrades/Mods/Sets/Amar/AmarSetMod'}),'plain');
+  assert.equal(modFrameFamily({name:'Архонт',rarity:'Legendary'}),'plain');
+  assert.equal(modFrameRarity({rarity:'uncommon'}),'uncommon');
+  assert.equal(modFrameRarity({rarity:'constructor'}),'unknown');
+  assert.equal(modFrameRarity({name:'Прайм'}),'unknown');
+  assert.equal(modFramePresentation({category:'requiem',rarity:'Rare'}).layout,'legacy');
+  assert.equal(modFramePresentation({type:'Riven Mod',rarity:'Common'}).layout,'legacy');
+  assert.equal(modFrameTypeLabel({game_ref:'/Lotus/Upgrades/Mods/Aura/PlayerHealthAuraMod',type:'Warframe Mod'}),'АУРА');
+  assert.equal(modFrameTypeLabel({game_ref:'/Lotus/Upgrades/Mods/Sets/Nira/NiraMeleeMod',type:'Melee Mod'}),'НАБОР · ПЛЕТИ');
+  assert.equal(modFrameTypeLabel({type:'Warframe Mod'}),'ВАРФРЕЙМ');
+  assert.equal(modFrameTypeLabel({type:'Stance Mod'}),'СТОЙКА');
+  assert.equal(modFrameTypeLabel({type:'unknown'}),'МОДИФИКАЦИЯ');
 });
 
 test('each supported cap draws exactly its verified divisions and progress',async()=>{
