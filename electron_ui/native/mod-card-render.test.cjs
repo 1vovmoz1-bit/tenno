@@ -45,7 +45,9 @@ async function installFixture(){
   try {
     while(!emit || !document.querySelector('nav button')) await later();
     const hero=document.querySelector('.wukong-hero');
-    const compact=hero.getBoundingClientRect().height===148 && getComputedStyle(document.querySelector('.command-stats')).marginBottom==='10px';
+    const heroRect=hero.getBoundingClientRect();
+    const statsRect=hero.querySelector('.command-stats').getBoundingClientRect();
+    const compact=heroRect.height>=141 && heroRect.height<=196 && statsRect.top>=heroRect.top && statsRect.bottom<=heroRect.bottom && hero.querySelectorAll('.command-stat').length===3;
     [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Инвентарь')).click();
     await later();
     // Real Svelte events with lightweight tiles, on-demand selected detail,

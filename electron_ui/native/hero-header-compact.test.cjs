@@ -15,15 +15,16 @@ test('overview header has no redundant breadcrumbs or edition subtitles',()=>{
   assert.doesNotMatch(source,/TENNO TRADE · DESKTOP EDITION/);
   assert.match(banner,/<h1>Торговый центр<\/h1>/);
 });
-test('WFM login remains operational, compact and anchored to left of hero',()=>{
-  assert.match(banner,/hero-account-pill/);
-  assert.match(banner,/state\.username\|\|'Гость'/);
-  assert.match(banner,/onclick=\{login\}>WFM ВХОД/);
-  assert.match(banner,/onclick=\{logout\}>ВЫХОД/);
-  assert.doesNotMatch(banner,/hero-account-presence/);
-  assert.match(css,/\.hero-chrome\{\s*position:absolute;z-index:5;top:14px;left:23px/);
-  assert.match(css,/\.hero-account-meta\{display:flex;align-items:center/);
-  assert.doesNotMatch(css,/\.hero-breadcrumb\{/);
+test('one WFM account cluster is available on every page, outside the native drag hit area',()=>{
+  const header=source.slice(source.indexOf('<div class="tenno-window-titlebar'),source.indexOf('<div id="tenno-archive"'));
+  const archive=fs.readFileSync(path.join(ui,'src/archive-desktop.css'),'utf8');
+  assert.match(header,/tt-title-account/);
+  assert.match(header,/state\.username\|\|'Гость'/);
+  assert.match(header,/onclick=\{login\}>Войти в WFM/);
+  assert.match(header,/onclick=\{logout\}>Выйти/);
+  assert.match(archive,/\.tt-title-account\{[^}]*-webkit-app-region:no-drag/);
+  assert.match(archive,/env\(titlebar-area-width/);
+  assert.equal((source.match(/class="tt-title-account"/g)||[]).length,1);
 });
 test('Wukong artwork, decorative line and main overview cards are intact',()=>{
   assert.match(banner,/wukong\/hero\/wukong-hero\.webp/);

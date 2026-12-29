@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="tt-home" viewBox="0 0 24 24"><path d="M2 12 12 2l10 10-10 10z M8 12l4-5 4 5-4 5z M12 2v5m0 10v5" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="tt-inventory" viewBox="0 0 24 24"><path d="M3 7l9-5 9 5v10l-9 5-9-5V7z M3 7l9 5 9-5M12 12v10 M7.5 4.5l9 5v4" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="tt-catalog" viewBox="0 0 24 24"><path d="M12 6C8 3 6 3 2 3v15c4 0 7 0 10 3 3-3 6-3 10-3V3c-4 0-7 0-10 3v15M5 8l4 1M5 12l4 1M15 9l4-1M15 13l4-1" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="tt-orders" viewBox="0 0 24 24"><path d="M3 7h17l-5-5M21 17H4l5 5M3 11v2m18-2v2M12 9l3 3-3 3-3-3z" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="tt-analytics" viewBox="0 0 24 24"><path d="M3 19V12h3v7zm7 0V9h3v10zm7 0V5h3v14zM2 22h20M2 8l7-4 3 1 4-3" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="tt-relics" viewBox="0 0 24 24"><path d="M12 2C7 3 4 8 4 13c0 5 3 9 8 9s8-4 8-9c0-5-3-10-8-11zM12 2l-4 9 4 11 4-11z M4 10l4 1m8 0 4-1M6 18l4-2m4 0 4 2" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="tt-settings" viewBox="0 0 24 24"><path d="M9.8 2h4.4l.7 2.8 2 .8 2.4-1.3 2.4 3-1.5 2.1.5 2 2.1 1.3-.9 3.8-2.9.2-1.3 1.5.2 2.6-3.6 1.5-1.6-2.1h-2l-2 2.1-3.4-1.7.4-2.7-1.3-1.5-2.6-.4-.8-3.8 2.3-1.3.5-2-1.4-2.2 2.6-2.8L7.3 5.5l1.9-.7z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
