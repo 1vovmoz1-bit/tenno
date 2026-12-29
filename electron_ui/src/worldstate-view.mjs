@@ -11,12 +11,17 @@ const fissureTierOrder = new Map([
   ['нео',4],['neo',4],['акси',5],['axi',5]
 ]);
 
+const tierIndex = row => fissureTierOrder.get(String(row?.tier||row?.name||'').trim().toLowerCase()) ?? 6;
+
+export function fissureAccent(row) {
+  return ['requiem','omnia'][tierIndex(row)] || '';
+}
+
 // Do not reorder the state array in place: Svelte receives fresh snapshots
 // each refresh, and already-known fissures can be reused during API outages.
 export function sortFissures(fissures) {
   return [...(Array.isArray(fissures)?fissures:[])].sort((a,b)=>{
-    const tier=x=>fissureTierOrder.get(String(x?.tier||x?.name||'').trim().toLowerCase())??6;
-    const priority=tier(a)-tier(b);
+    const priority=tierIndex(a)-tierIndex(b);
     if(priority)return priority;
     const expiry=x=>Number.isFinite(Number(x?.expiry))&&x?.expiry!=null
       ?Number(x.expiry):Number.POSITIVE_INFINITY;

@@ -166,7 +166,7 @@ def _validated_node_catalog(obj):
         return {}
     result = {}
     for node, data in obj.items():
-        if not isinstance(node, str) or re.fullmatch(r'SolNode\d{1,5}', node) is None:
+        if not isinstance(node, str) or re.fullmatch(r'(?:Sol|Tau)Node\d{1,5}', node) is None:
             continue
         if not isinstance(data, dict):
             continue
@@ -245,7 +245,7 @@ def _node(text):
     raw = str(text or '').strip()
     if not raw:
         return 'Неизвестная локация'
-    if re.fullmatch(r'SolNode\d{1,5}', raw):
+    if re.fullmatch(r'(?:Sol|Tau)Node\d{1,5}', raw):
         known = _NODE_OVERRIDES.get(raw) or _catalog_nodes().get(raw)
         if not known:
             log_world('unmapped_node', field=raw, result='catalog_miss')

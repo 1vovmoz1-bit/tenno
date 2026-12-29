@@ -18,7 +18,7 @@
   import './mod-frame-reforged.css';
   import './mod-frame-duo.css';
   import ModDuoCard from './ModDuoCard.svelte';
-  import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureMode} from './worldstate-view.mjs';
+  import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureAccent, fissureMode} from './worldstate-view.mjs';
 
   const nav=[
     {name:'Обзор',label:'Главная',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
@@ -205,7 +205,7 @@
     inventoryMarket=null;inventoryMarketError='';
     if(!isDesktop() || !(item?.market_id || item?.market_link_slug)){
       inventoryMarketLoading=false;
-      inventoryMarketError='У предмета нет сопоставимого товара WFM.';
+      inventoryMarketError='У предмета нет точного соответствия WFM.';
       return;
     }
     inventoryMarketLoading=true;
@@ -827,7 +827,11 @@
           }
         }
       }
-      if(x.event==='presence'){if(['ready','confirmed'].includes(x.value.name))marketStatus=x.value.detail;notice('WFM статус: '+x.value.detail);}
+      if(x.event==='presence'){
+        if(['ready','confirmed'].includes(x.value.name))marketStatus=x.value.detail;
+        const status={ingame:'В игре',online:'Онлайн',invisible:'Невидимый',unknown:'Неизвестен'};
+        notice('Статус WFM · '+(Object.hasOwn(status,x.value.detail)?status[x.value.detail]:x.value.detail));
+      }
       if(x.event==='order_close_suggested')closeSuggestion=x.value;
       if(x.event==='game_trade'){notice('Подтверждён игровой обмен: '+x.value.name);if(page==='Аналитика')fetchStats();}
       if(x.event==='notice')notice(x.value,true);
@@ -1396,7 +1400,7 @@
             <div class="relic-price-extra"><span>Покупают за</span><b><span class="plat-inline">{#if platinumText(reward?.market?.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.buy)}</span>{:else}<span>—</span>{/if}</span></b></div>
             <div class="relic-price-extra"><span>Дукаты</span><b><span class="plat-inline">{#if reward?.ducats!=null}<img class="tenno-currency-icon" src={ducatIcon} alt=""/>{reward.ducats}{:else}—{/if}</span></b></div>
             <p class="relic-price-status">{reward?.problem||(reward?.market?.status==='unavailable'?'Цена WFM недоступна':reward?.market?.status==='fresh'?(reward.market.sell==null?'Нет доступных продавцов':'Цена из кэша WFM · свежая'):reward?.market?.status==='stale'?'Сохранённая цена · обновляется':reward?.slug?'Цена загружается в фоне':'Ожидание OCR')}</p>
-          </div>{:else}<p class="tt-ocr-empty">Здесь появятся распознанные награды и их цены.</p>{/each}</div>
+          </div>{:else}<p class="tt-ocr-empty">После сканирования здесь появятся награды и цены.</p>{/each}</div>
       </section>
       <header class="tt-section-row tt-world-header"><h2>Мировые события</h2><p class="muted" class:cycle-warning={!!(worldError||worldStatus(world,clockNow))} aria-live="polite">{worldError||worldStatus(world,clockNow)|| (worldRefreshing?'Обновляем мировые события…':'Данные обновляются автоматически каждые 60 секунд')}</p><button onclick={fetchWorld}>Обновить события</button></header>
       <div class="two-col tt-world-panels"><section class="panel"><div class="panelhead"><h2>Циклы и события</h2></div>
@@ -1408,7 +1412,26 @@
         {/each}
       </section><section class="panel"><div class="panelhead"><h2>Разломы Бездны</h2></div><div class="table-scroll fissures"><table><thead><tr><th>УРОВЕНЬ</th><th>МИССИЯ</th><th>МЕСТО</th><th>ДО КОНЦА</th></tr></thead><tbody>
         {#each freshFissures as e (e.identity)}
-          <tr class:fissure-featured={['Реквием','Омния'].includes(e.tier||e.name)}><td class="fissure-tier-cell"><span class="fissure-tier">{e.tier||e.name||'—'}</span><span class="fissure-mode" class:fissure-steel={e.is_hard===true} class:fissure-mode-unknown={e.is_hard==null} title={fissureMode(e.is_hard)}>{fissureMode(e.is_hard)}</span></td><td>{e.mission||e.state||'—'}</td><td>{e.node||'—'}</td><td>{cycleRemaining(e.expiry)}</td></tr>
+          {@const accent=fissureAccent(e)}
+          <tr data-tier={accent}>
+            <td class="fissure-tier-cell">
+              <div class="fissure-id">
+                {#if accent}
+                  <svg aria-hidden="true" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="1.5">
+                    {#if accent==='omnia'}
+                      <circle cx="20" cy="22" r="15" opacity=".55"/>
+                      <path d="M20 2Q21 20 38 22Q21 24 20 42Q19 24 2 22Q19 20 20 2Z"/>
+                      <path d="M20 15L25 22L20 29L15 22Z" fill="currentColor"/>
+                    {:else}
+                      <path d="M20 2L36 18L20 42L4 18Z" opacity=".6"/>
+                      <path d="M4 10L20 26L36 10M10 19L20 35L30 19M20 12V3"/>
+                      <path d="M20 10L24 16L20 20L16 16Z" fill="currentColor"/>
+                    {/if}
+                  </svg>
+                {/if}
+                <div><span class="fissure-tier">{accent==='omnia'?'Омния':accent==='requiem'?'Реквием':e.tier||e.name||'—'}</span><span class="fissure-mode" class:fissure-steel={e.is_hard===true} class:fissure-mode-unknown={e.is_hard==null} title={fissureMode(e.is_hard)}>{fissureMode(e.is_hard)}</span></div>
+              </div>
+            </td><td>{e.mission||e.state||'—'}</td><td>{e.node||'—'}</td><td>{cycleRemaining(e.expiry)}</td></tr>
         {:else}<tr><td colspan="4" class="empty">Нет подтверждённых свежих данных о разломах</td></tr>{/each}
       </tbody></table></div></section></div>
       </div>

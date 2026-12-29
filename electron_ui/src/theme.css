@@ -725,8 +725,26 @@
 .fissures .fissure-mode{display:block;margin-top:4px;font-size:10px;line-height:1.2;color:#a8b9c2;white-space:nowrap}
 .fissures .fissure-mode.fissure-steel{color:#eac185;font-weight:650}
 .fissures .fissure-mode.fissure-mode-unknown{color:#8b9da7}
-.fissures tr.fissure-featured td:first-child{box-shadow:inset 2px 0 #c49a61}
-.fissures tr.fissure-featured .fissure-tier{color:#f0c78c}
+.fissures .fissure-id{display:flex;align-items:center;gap:9px}
+.fissures [data-tier="requiem"]{--rune:#ffb1b8;--flare:#fc4e6544;--haze:#422433}
+.fissures [data-tier="omnia"]{--rune:#89f4e3;--flare:#1fe2c74d;--haze:#103e45}
+.fissures .fissure-id svg{flex:none;width:30px;color:var(--rune);filter:drop-shadow(0 0 5px currentColor)}
+#tenno-archive .fissures tr[data-tier]:not([data-tier=""]){
+  background:radial-gradient(ellipse 138px 65px at 24px 50%,var(--flare),transparent),
+    linear-gradient(105deg,var(--haze),#132630 78%,var(--haze))
+}
+#tenno-archive .fissures td{background:transparent;padding:9px 10px;font-size:13px}
+#tenno-archive .fissures .fissure-tier{color:var(--rune,#e6e9e9);font-size:14px;font-weight:700}
+#tenno-archive .fissures .fissure-mode{font-size:11px}
+#tenno-archive .fissures td:last-child{color:var(--rune,#e6e9e9);font-weight:600}
+#tenno-archive .fissures :is(td,th):last-child{text-align:right}
+#tenno-archive .fissures th{position:sticky;top:0;z-index:2;background:#10232b;box-shadow:0 -5px #10232b}
+#tenno-archive .fissures table{border-spacing:0 4px;border-collapse:separate}
+@media(max-width:1200px){
+  #tenno-archive .fissures :is(td,th){padding:8px 5px}
+  .fissures .fissure-id{gap:5px}
+  .fissures .fissure-id svg{width:22px}
+}
 @media(max-width:600px){.world-cycle-line{grid-template-columns:minmax(65px,1fr) minmax(50px,auto);}.world-cycle-line time{grid-column:2;grid-row:2;}.world-cycle-line span{grid-row:1 / span 2}}
 
 /* My Orders: fixed-size context with internal scroll and read-only price analysis. */
