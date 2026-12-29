@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {publishBlockReason,canPublishItem,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
 import fs from 'node:fs';
+import {modFrameFamily,modRequiemCharges} from './mod-card-theme.mjs';
 const state={connected:true,verified:true,cached_inventory:false};
 const item={slug:'jahuu',market_id:'verified-market-id',quantity:4,
   category:'requiem',charges:null,publish_eligible:true};
@@ -22,7 +23,10 @@ test('exact market ID, stock and backend eligibility remain mandatory',()=>{
 test('single batch charge warning and dedicated publish gate are wired to UI',()=>{
   const ui=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
   assert.match(ui,/preparedKind==='requiem' && skipped\.some\(d=>String\(d\.reason\|\|''\)\.startsWith\('Заряды не удалось'\)/);
-  assert.match(ui,/selected\.category==='requiem' && selected\.charges==null/);
+  assert.match(ui,/modFrame\.family==='requiem' && modRequiemCharges\(selected\)===null\}\s*<small class="ux-warning">Заряды Реквием-мода не определены\./);
+  assert.equal(modFrameFamily(item),'requiem');
+  for(const charges of [null,undefined,-1,4,0.5,'3']) assert.equal(modRequiemCharges({...item,charges}),null);
+  for(const charges of [0,1,2,3]) assert.equal(modRequiemCharges({...item,charges}),charges);
   assert.match(ui,/publishing=true/);
   assert.match(ui,/inventoryPublishReason=\$derived\(publishBlockReason/);
   assert.doesNotMatch(ui,/12 раз|подтверди заряды каждого/);
