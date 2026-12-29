@@ -5,6 +5,7 @@
   import {makeInventoryPager,withQuote} from './inventory-page.mjs';
   import {inventoryValuation} from './inventory-analytics.mjs';
   import ArchiveValuation from './ArchiveValuation.svelte';
+  import SalesPlanner from './SalesPlanner.svelte';
   import ItemDatabase from './ItemDatabase.svelte';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
@@ -42,7 +43,8 @@
   let itemDialog=$state(null),itemDialogTrigger;
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
   let inventoryMarketGeneration=0,inventoryMarketTimer=null;
-  let confirmPreparedStock=$state(false);
+  let confirmPreparedStock=$state(false), preparedId=$state('');
+  let salesPlan=$state.raw(null);
   // Saved inventory is a reminder, not an extra publishing permission.
   // WFM authentication, exact market ID, positive stock, price and quantity still apply.
   let stockToast=$state(false),stockToastTimer=null;
@@ -361,7 +363,7 @@
   async function helperSync(){
     const result=await request('sync_helper',{invalidate_only:true},'Синхронизация из игры — может занять до 2 минут');
     applyInventory(result);
-    if(result){notice(`Инвентарь: ${state.inventory_count} предметов`);if(selected)void loadInventoryPeers(selected);}
+    if(result){prepared=[];closePlanner();notice(`Инвентарь: ${state.inventory_count} предметов`);if(selected)void loadInventoryPeers(selected);}
   }
   function focusItem(item){
     if(!item)return;
@@ -498,12 +500,59 @@
   function closeOverviewOrder(){overviewOrderOpen=false;confirmed='';}
   function clickOverviewOrder(order){if(overviewOrderOpen)showOverviewOrder(order);}
 
-  async function plan(kind){const x=await request('plan',{kind},'Подбираю объявления');if(x){prepared=x.drafts||[];skipped=x.skipped||[];preparedKind=kind;confirmed='';confirmPreparedStock=false;notice(`Подготовлено: ${prepared.length}; пропущено: ${skipped.length}`);}}
-  async function publishPlan(){
-    if(confirmed!=='batch'){confirmed='batch';notice(`Подтверди реальную отправку ${prepared.length} ордеров повторным нажатием`);return;}
+  function closePlanner(){
+    salesPlan=null;
     confirmed='';
-    const x=await request('publish_prepared',{confirm:true,stock_confirmed:confirmPreparedStock},'Публикую пакет на WFM');
-    if(x){prepared=[];notice(x.results.map(r=>`${r.name}: ${r.status} (${r.note})`).join(' | '));await fetchOrders();}
+    preparedId='';
+  }
+  async function openPlanner(patch={}){
+    if(busy||publishing)return false;
+    confirmed='';publishConfirmation=null;prepared=[];preparedId='';confirmPreparedStock=false;
+    const result=await request('plan',{kind:'top',...patch},'Проверяю остатки и ордера');
+    if(!result){
+      if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error};
+      return false;
+    }
+    while(result.rows.length<result.row_count){
+      const next=await request('plan',{plan_id:result.plan_id,offset:result.rows.length},'Загружаю остатки');
+      if(!next?.rows?.length){
+        if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error};
+        return false;
+      }
+      result.rows.push(...next.rows);
+    }
+    if(page!=='Инвентарь')return false;
+    salesPlan=result;
+    preparedId=result.plan_id;
+    return true;
+  }
+  async function plan(kind){
+    if(busy||publishing)return;
+    prepared=[];preparedId='';confirmed='';confirmPreparedStock=false;
+    const x=await request('plan',{kind},'Подбираю объявления');
+    if(x){
+      prepared=x.drafts||[];skipped=x.skipped||[];preparedKind=kind;preparedId=x.plan_id;
+      notice(`Подготовлено: ${prepared.length}; пропущено: ${skipped.length}`);
+    }
+  }
+  async function publishPlan(){
+    if(!preparedId||busy||publishing||(salesPlan&&!salesPlan.can_publish))return;
+    if(confirmed!=='batch'){
+      confirmed='batch';
+      if(!salesPlan)notice(`Подтверди отправку ${prepared.length} ордеров повторным нажатием`);
+      return;
+    }
+    confirmed='';
+    const x=await request('publish_prepared',{confirm:true,plan_id:preparedId,stock_confirmed:confirmPreparedStock},'Публикую пакет на WFM');
+    preparedId='';prepared=[];
+    if(!x){
+      if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error||'Проверь ордера и пересчитай план'};
+      return;
+    }
+    closePlanner();
+    const message=x.results.map(r=>`${r.name}: ${r.status} (${r.note})`).join(' | ');
+    notice(message,x.results.some(r=>r.status==='uncertain'||r.status==='failed'));
+    await fetchOrders();
   }
   async function publish(){
     if(!selected)return;
@@ -689,6 +738,11 @@
     }));
     unsubs.push(window.tenno.onBackend(x=>{
       if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
+      if((x.event==='orders_changed'||x.event==='game_trade') && salesPlan){
+        confirmed='';
+        salesPlan={...salesPlan,can_publish:false,warning:x.event==='game_trade'
+          ?'После обмена синхронизируй инвентарь заново':'Ордера изменились. Пересчитай план'};
+      }
       if(x.event==='orders_changed' && x.value){
         if(Array.isArray(x.value.orders)){
           orders=x.value.orders;state={...state,...x.value.state};overviewOrdersLoaded=true;
@@ -757,6 +811,11 @@
   });
 </script>
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
+{#if salesPlan}
+  <SalesPlanner data={salesPlan} busy={!!busy||publishing} connected={state.connected}
+    confirmed={confirmed==='batch'} onplan={openPlanner} onpublish={publishPlan}
+    onclose={closePlanner} onreset={()=>confirmed=''}/>
+{/if}
 {#if itemCardOpen && selected}
   <dialog class="tenno-item-dialog-backdrop" bind:this={itemDialog} aria-label={'Карточка: '+readable(selected)}
     onclick={e=>{if(e.target===e.currentTarget)void closeItemCard();}}
@@ -1022,7 +1081,7 @@
           <button onclick={prices} disabled={!!busy}>↻ Обновить цены</button>
           </div>
           <div class="ux-list-tools tt-inv-sort"><label>Сортировка <select bind:value={inventorySort} onchange={()=>inventoryPage=0}><option value="name">Название А–Я</option><option value="quantity">Количество ↓</option><option value="sell">Цена продажи ↓</option><option value="buy">Цена покупки ↓</option></select></label></div>
-          <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
+          <button class="ux-gold-button" onclick={()=>openPlanner()} disabled={!!busy||publishing}>✦ Планировщик продаж</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
         </div>
         <div class="ux-filter-strip" aria-label="Категории предметов">

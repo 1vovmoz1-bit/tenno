@@ -72,15 +72,18 @@ class CachedPublicationTests(unittest.TestCase):
             self.engine.publish({'key':self.item.key,'quantity':4,'platinum':12,'stock_confirmed':True})
         self.engine.trade.publish.assert_not_called()
 
-    def test_batch_requires_separate_confirmation(self):
+    def test_cached_batch_is_preview_only_even_with_stock_confirmation(self):
         self.engine._restored_inventory=True
         result=self.engine.plan({'kind':'top'})
         self.assertEqual(len(result['drafts']),1)
-        with self.assertRaisesRegex(ValueError, 'Подтверди наличие'):
+        with self.assertRaisesRegex(ValueError, 'Синхронизируй'):
             self.engine.publish_prepared({'confirm':True})
         self.engine.trade.publish.assert_not_called()
-        result=self.engine.publish_prepared({'confirm':True,'stock_confirmed':True})
-        self.assertEqual(result['results'][0]['status'],'published')
+        self.assertFalse(result['can_publish'])
+        for extra in ({}, {'plan_id':result['plan_id']}):
+            with self.assertRaisesRegex(ValueError, 'Синхронизируй'):
+                self.engine.publish_prepared({'confirm':True, 'stock_confirmed':True, **extra})
+        self.engine.trade.publish.assert_not_called()
 
     def test_verified_snapshot_does_not_require_stock_checkbox(self):
         self.engine.snapshot.verified_for_trading=True

@@ -14,6 +14,9 @@ import queue
 import platform
 import threading
 import time
+from copy import copy
+from functools import wraps
+from uuid import uuid4
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -27,7 +30,10 @@ from market_media import market_media
 from inventory_paging import query_inventory, item_name
 from inventory_media import build_parent_art_index, inventory_art_candidates
 from categories import item_category, is_requiem_mod
-from planner import make_draft, suggest_price, proposals, clean_export, auto_confirm_synced_mod, eligible
+from planner import make_draft, suggest_price, clean_export, auto_confirm_synced_mod, eligible
+from core import fetch_item_detail, load_detail_cache, apply_item_detail
+from prime_sets import PrimeSetCatalog
+from sales_planner import ReserveBook, SaleStock, unsafe_variant
 from market_analysis import fetch_history
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, canonical_item, compatible_order
@@ -91,7 +97,19 @@ class _RelicEvents:
         self.events.put((self, *event))
 
 
+def _serial_sales(method):
+    """Serialize plan edits and submissions without blocking unrelated IPC during HTTP."""
+    @wraps(method)
+    def guarded(self, *args, **kwargs):
+        with self._sales_lock:
+            return method(self, *args, **kwargs)
+    return guarded
+
+
 class Engine:
+    # A single local reserve book is shared by all requests in this backend.
+    _sales_lock = threading.RLock()
+
     def __init__(self):
         self.lock = threading.RLock()
         self.trade = WFMTradeClient()
@@ -126,7 +144,10 @@ class Engine:
         self.inquiries = []
         self.auto = False  # Explicit opt-in; never auto-mutate upon initial launch.
         self.consumed = set()
-        self._prepared = []
+        self._clear_plan()
+        self._sales_dirty = False
+        self._prime_sets = PrimeSetCatalog(CACHE_DIR / 'prime_sets_v1.json')
+        self._inspected_set = None
         self.tail = ChatLogTail()
         self.relic_events = queue.Queue()
         self.relic_roi = DEFAULT_ROI
@@ -536,7 +557,8 @@ class Engine:
         with self.lock:
             self.snapshot = snapshot
             self._restored_inventory = False
-            self._prepared = []
+            self._clear_plan()
+            self._sales_dirty = False
             self.items = snapshot.items
             self._bind_catalog()
             if snapshot.verified_for_trading:
@@ -550,7 +572,8 @@ class Engine:
         with self.lock:
             self.snapshot = snapshot
             self._restored_inventory = False
-            self._prepared = []
+            self._clear_plan()
+            self._sales_dirty = False
             self.items = snapshot.items
             self._bind_catalog()
             if snapshot.verified_for_trading:
@@ -731,10 +754,12 @@ class Engine:
                 if market: row['market_image'] = market_media(market)
             return row
 
+    @_serial_sales
     def login(self, args):
         # Main process sends JWT from a warframe.market-only cookie; never to renderer.
         token = string(args.get('token'), 15000, 'Токен')
         self.trade.connect_with_token(token)
+        self._clear_plan()
         try:
             self.presence.disconnect()
             self.presence = WFMStatusClient(lambda name, detail: send({'event':'presence','value':{'name':name,'detail':detail}}))
@@ -743,7 +768,9 @@ class Engine:
             pass  # Order authentication remains independent of presence WS.
         return self.state()
 
+    @_serial_sales
     def logout(self, _):
+        self._clear_plan()
         self.trade.disconnect()
         self.presence.disconnect()
         with self.lock: self.orders = []
@@ -801,30 +828,125 @@ class Engine:
             return {'mutation_confirmed': True, 'refresh_warning':
                     f'{confirmation}, но список не удалось загрузить. Обнови ордера, не повторяй действие.'}
 
+    @_serial_sales
     def update_order(self, args):
         oid = string(args.get('id'), 128, 'ID ордера')
         price = args.get('platinum'); qty = args.get('quantity')
         if price is not None: number(price, 1, 900000, 'Цена')
         if qty is not None: number(qty, 1, 9999, 'Количество')
-        self.trade.update_order(oid, platinum=price, quantity=qty)
+        guard = {'check_increase': self._check_increase} if qty is not None else {}
+        self.trade.update_order(oid, platinum=price, quantity=qty, **guard)
         return self._after_order_mutation('Ордер обновлён')
 
+    @_serial_sales
     def close_order(self, args):
         oid = string(args.get('id'), 128, 'ID ордера')
         qty = number(args.get('quantity'),1,9999,'Проданное количество')
         # UI explicit confirmation required; no silent auto-repeat after ambiguous failure.
         before = next((o for o in self.trade.my_orders() if str(o.get('id')) == oid), None)
-        self.trade.close_order(oid, qty)
+        try:
+            self.trade.close_order(oid, qty)
+        except MarketUncertainError:
+            self._sales_dirty = True
+            self._clear_plan()
+            raise
+        if before and before.get('type') == 'sell':
+            self._sales_dirty = True
+            self._clear_plan()
         self.journal.add('wfm_changed', order_id=oid,operation='close',before=before,
                          quantity=qty,status='confirmed')
         return self._after_order_mutation('Обмен подтверждён')
 
+    @_serial_sales
     def delete_order(self, args):
         oid = string(args.get('id'),128,'ID ордера')
         self.trade.delete_order(oid)
         self.journal.add('wfm_changed',order_id=oid,operation='delete',status='confirmed')
         return self._after_order_mutation('Ордер удалён')
 
+    def _clear_plan(self):
+        self._prepared = []
+        self._allocation = {}
+        self._plan_id = ''
+        self._plan_rows = []
+
+    def _sale_stock(self, orders, args=None, *, orders_known=True):
+        """Use only owned items, local rules and verified catalog IDs. Never alter Item stock."""
+        with self.lock:
+            items = [copy(i) for i in self.items]
+            catalog = self.catalog
+        rules = ReserveBook(CACHE_DIR / 'sale_reserves_v1.json')
+        details = load_detail_cache()
+        for item in items:
+            if not item.slug or not item.market_id:
+                continue
+            cached = details.get(item.slug)
+            if cached and item.tradable is not False:
+                apply_item_detail(item, cached.get('detail'))
+            price = self.price_cache.get(item, fresh=True)
+            if isinstance(price, dict) and price['timestamp'] > (item.price_checked or 0):
+                self.price_cache.apply(item)
+        # Keep a just-checked set visible even when the player owns none of its parts yet.
+        selected = set(rules.sets)
+        if self._inspected_set:
+            selected.add(self._inspected_set)
+        groups = self._prime_sets.rows(catalog, items, orders, self.price_cache, selected=selected)
+        if args:
+            rules.change(args, items, groups)
+        stock = SaleStock(items, orders, groups, rules, orders_known=orders_known, catalog=catalog)
+        if self._sales_dirty:
+            stock.warning = 'После игрового обмена синхронизируй инвентарь заново'
+        return stock
+
+    def _check_increase(self, order, quantity, others):
+        if not self.snapshot or not self.snapshot.verified_for_trading:
+            raise ValueError('Перед увеличением ордера синхронизируй инвентарь')
+        stock = self._sale_stock(others)
+        matches = [it for it in stock.items.values() if it.market_id == order.get('itemId')
+                   and order.get('rank') in (None, it.rank) and order.get('charges') in (None, it.charges)]
+        if len(matches) != 1 or stock.warning:
+            raise ValueError(stock.warning or 'Не удалось однозначно проверить остаток для ордера')
+        item = matches[0]
+        if item.source == 'PrimeSet':
+            if quantity > item.quantity or item.tradable is not True:
+                raise ValueError('Недостаточно проверенных комплектов для этого ордера')
+            group = next(g for g in stock.groups if g['slug'] == item.slug)
+            matches = [stock.items[p['key']] for p in group['parts']]
+        else:
+            stock.check_quantity(item.key, quantity)
+        if any(unsafe_variant(i) or not eligible(i)[0] for i in matches):
+            raise ValueError('Обмен предмета не подтверждён')
+
+    def _submit_sales(self, drafts, snapshot, kind, allocation=None):
+        if not self.trade.connected:
+            raise ValueError('Сначала войди в Warframe Market')
+        token = snapshot.fingerprint
+
+        def current():
+            return (self.snapshot is snapshot and snapshot.fingerprint == token and not self._sales_dirty
+                    and (snapshot.verified_for_trading or self._restored_inventory))
+
+        def preflight(orders):
+            if not current():
+                raise ValueError('Инвентарь изменился. Синхронизируй его и пересчитай план')
+            stock = self._sale_stock(orders)
+            if stock.warning:
+                raise ValueError(stock.warning)
+            if kind == 'top':
+                # Recompute the *whole* allocation, including virtual sets and all hidden SELLs.
+                def signature(rows):
+                    return [(d.item_key, d.market_id, d.rank, d.charges, d.quantity, d.platinum) for d in rows]
+                if signature(drafts) != signature(stock.recommend(token)) or allocation != stock.allocation():
+                    raise ValueError('Изменились запасы, резервы, цены или ордера. Пересчитай план')
+            else:
+                for draft in drafts:
+                    stock.check_quantity(draft.item_key, draft.quantity)
+            return stock.items
+
+        result = publish_batch(self.trade, drafts, {}, token, is_current=current, preflight=preflight)
+        return {'results':[{'name':d.name,'status':status,'note':note} for d,status,note in result]}
+
+    @_serial_sales
     def publish(self, args):
         key = string(args.get('key'),600,'Предмет')
         qty = number(args.get('quantity'),1,9999,'Количество')
@@ -834,55 +956,98 @@ class Engine:
             snapshot = self.snapshot
         if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory):
             raise ValueError('Для публикации нужен синхронизированный ранее инвентарь, а не неполный снимок')
-        # A recovered, previously verified full inventory may be published
-        # after the existing explicit UI two-click confirmation. It must never
-        # be confused with a partial or otherwise untrusted snapshot.
         if it is None: raise ValueError('Предмет не найден')
-        # An explicit user-priced, one-item listing is a manual decision:
-        # unknown tradability / stale WFM quotes are not extra permission gates.
-        # Known non-tradable products and unsafe variants still fail in eligible().
         draft = make_draft(it, snapshot.fingerprint, platinum=price, quantity=qty,
                            manual_check=True, manual_price=True)
-        if not self.trade.connected: raise ValueError('Сначала войди в Warframe Market')
-        # No automatic POST retry; this is one deliberate user action.
-        with self.lock: mapping = {x.key:x for x in self.items}
-        result = publish_batch(self.trade,[draft],mapping,snapshot.fingerprint)
-        return {'results':[{'name':d.name,'status':status,'note':note} for d,status,note in result]}
+        return self._submit_sales([draft], snapshot, 'single')
 
+    @_serial_sales
     def plan(self, args):
-        kind=str(args.get('kind') or 'top')
-        if kind not in ('top','requiem'):
+        # Page the immutable projection only, never recompute a draft while paging.
+        if 'offset' in args:
+            offset = number(args['offset'], 1, len(self._plan_rows), 'Строка')
+            if not self._plan_id or args.get('plan_id') != self._plan_id:
+                raise ValueError('План изменился. Открой его заново')
+            return {'rows': self._plan_rows[offset:offset+1000]}
+        kind = str(args.get('kind') or 'top')
+        if kind not in ('top', 'requiem'):
             raise ValueError('Неизвестный режим подбора')
         with self.lock:
-            snapshot=self.snapshot
-            rows=list(self.items)
-        if snapshot is None or not (snapshot.verified_for_trading or self._restored_inventory):
-            raise ValueError('Для подготовки продаж нужен полный инвентарь из предыдущей синхронизации')
-        if kind=='requiem':
-            drafts,skipped=requiem_candidates(rows,snapshot.fingerprint)
+            snapshot = self.snapshot
+            if snapshot is None or not (snapshot.verified_for_trading or self._restored_inventory):
+                raise ValueError('Для подготовки продаж нужен полный инвентарь из предыдущей синхронизации')
+            self._clear_plan()
+        if 'refresh_set' in args:
+            slug = string(args['refresh_set'], 126, 'Комплект')
+            self._prime_sets.refresh(slug, self.catalog, self.price_cache)
+            self._inspected_set = slug
+        if 'refresh_item' in args:
+            item = self._item(string(args['refresh_item'], 600, 'Предмет'))
+            if not item or not item.market_id or not item.slug:
+                raise ValueError('Предмет не подтверждён каталогом WFM')
+            probe = copy(item)
+            if probe.tradable is None:
+                fetch_item_detail(probe)
+            self._refresh_inventory_price(probe)
+        known = False
+        orders = []
+        if self.trade.connected:
+            try:
+                orders = self.trade.my_orders()
+                known = isinstance(orders, list)
+            except (RuntimeError, OSError):
+                pass
+        if not known:
+            orders = []
+        if self.snapshot is not snapshot:
+            raise ValueError('Инвентарь изменился. Пересчитай план')
+        stock = self._sale_stock(orders, args, orders_known=known)
+        skipped = []
+        if kind == 'requiem':
+            if stock.warning:
+                raise ValueError(stock.warning)
+            rows = [replace(stock.items[key], quantity=stock.free[key])
+                    for key in stock.rows if key not in stock.direct and
+                    stock.items[key].game_tradable is not False]
+            drafts, skipped = requiem_candidates(rows, snapshot.fingerprint)
         else:
-            drafts=proposals(rows,snapshot.fingerprint,limit=12)
-            skipped=[]
-        self._prepared=drafts[:40]
-        return {'drafts':[{'key':d.item_key,**clean_export(d)} for d in self._prepared],
-                'skipped':[{'name':n,'reason':why} for n,why in skipped[:15]]}
+            drafts = stock.recommend(snapshot.fingerprint)
+        warning = stock.warning
+        if not snapshot.verified_for_trading and kind == 'top':
+            warning = warning or 'Сохранённый снимок. Перед публикацией синхронизируй инвентарь'
+        with self.lock:
+            if self.snapshot is not snapshot:
+                raise ValueError('Инвентарь изменился. Пересчитай план')
+            self._prepared = drafts[:40]
+            self._prepared_kind = kind
+            self._allocation = stock.allocation()
+            self._plan_id = uuid4().hex
+            self._plan_rows = list(stock.rows.values()) if kind == 'top' else []
+            return {'drafts':[{'key':d.item_key, 'reason':d.reason, **clean_export(d)} for d in self._prepared],
+                    'skipped':[{'name':n,'reason':why} for n,why in skipped[:15]],
+                    'rows':self._plan_rows[:1000], 'row_count':len(self._plan_rows),
+                    'sets':stock.groups if kind == 'top' else [], 'warning':warning,
+                    'limit':stock.book.limit, 'plan_id':self._plan_id,
+                    'can_publish':bool(self._prepared and self.trade.connected and not warning)}
 
+    @_serial_sales
     def publish_prepared(self, args):
         if args.get('confirm') is not True:
             raise ValueError('Нужно явное подтверждение публикации')
         with self.lock:
-            snapshot=self.snapshot
-            rows={x.key:x for x in self.items}
-        if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory) or not self._prepared:
-            raise ValueError('Нет подготовленного списка или сохранённого проверенного инвентаря')
-        if not snapshot.verified_for_trading and args.get('stock_confirmed') is not True:
-            raise ValueError('Подтверди наличие и количество всех товаров из подборки')
-        prepared=self._prepared
-        self._prepared=[]  # One attempt, never re-use after uncertain POST.
-        if not self.trade.connected:
-            raise ValueError('Сначала войди в WFM')
-        results=publish_batch(self.trade,prepared,rows,snapshot.fingerprint)
-        return {'results':[{'name':d.name,'status':status,'note':note} for d,status,note in results]}
+            snapshot = self.snapshot
+            if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory) or not self._prepared:
+                raise ValueError('Нет подготовленного списка или сохранённого проверенного инвентаря')
+            if not snapshot.verified_for_trading:
+                if self._prepared_kind == 'top':
+                    raise ValueError('Сохранённый снимок доступен только для просмотра. Синхронизируй инвентарь')
+                if args.get('stock_confirmed') is not True:
+                    raise ValueError('Подтверди наличие и количество всех товаров из подборки')
+            if args.get('plan_id') != self._plan_id:
+                raise ValueError('План устарел. Пересчитай план')
+            prepared, kind, allocation = self._prepared, self._prepared_kind, self._allocation
+            self._clear_plan()  # Never reuse a batch after a failed or uncertain attempt.
+        return self._submit_sales(prepared, snapshot, kind, allocation)
 
     def stats(self, args):
         period = str(args.get('period','30d'))
@@ -1159,6 +1324,10 @@ class Engine:
                 send({'event':'notice','value':'Ошибка обработки EE.log: '+str(exc)[:170]})
 
     def _record_game(self, trade):
+        if trade.offered:
+            with self.lock:
+                self._sales_dirty = True
+                self._clear_plan()
         current = self._order_rows()
         candidates=[]
         for o in current:

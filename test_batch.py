@@ -128,7 +128,7 @@ class TradeabilityDetailsTests(unittest.TestCase):
                 self.assertTrue(fetch_item_detail(self.it,cache))
                 self.assertIs(self.it.tradable,False)
                 self.assertTrue(self.it.variant_unhandled)
-                request.assert_called_once_with('https://api.warframe.market/v2/items/fake_part')
+                request.assert_called_once_with('https://api.warframe.market/v2/item/fake_part')
                 self.assertEqual(load_detail_cache()['fake_part']['detail']['tradable'],False)
                 second=Item('again','MiscItems','/Lotus/Fake/Part',1,slug='fake_part',market_id='market-id')
                 self.assertTrue(fetch_item_detail(second,load_detail_cache()))

@@ -22,7 +22,8 @@ SOURCES = {'MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades', 'SpecialItems',
 def _safe_item(item: Item) -> dict:
     return {'source': item.source, 'game_ref': item.game_ref,
             'quantity': item.quantity, 'equipped_quantity': item.equipped_quantity,
-            'rank': item.rank, 'charges': item.charges}
+            'rank': item.rank, 'charges': item.charges,
+            **({'unverified_quantity': item.unverified_quantity} if item.unverified_quantity else {})}
 
 
 def _atomic_json(path: Path, value: dict) -> None:
@@ -66,15 +67,21 @@ def load_last_snapshot(path: Path = CACHE_PATH) -> tuple[Snapshot, str] | None:
             source, ref = row.get('source'), row.get('game_ref')
             qty, equipped = row.get('quantity'), row.get('equipped_quantity')
             rank, charges = row.get('rank'), row.get('charges')
+            unknown = row.get('unverified_quantity', 0)
             if (source not in SOURCES or not isinstance(ref, str) or
                 not ref.startswith('/Lotus/') or len(ref) > 512 or
                 type(qty) is not int or type(equipped) is not int or
+                type(unknown) is not int or not 0 <= unknown <= 10**9 or
                 not 0 <= qty <= 10**9 or not 0 <= equipped <= 10**9 or
                 (rank is not None and (type(rank) is not int or not 0 <= rank <= 100)) or
                 (charges is not None and (type(charges) is not int or not 0 <= charges <= 100))):
                 return None
+            if source == 'Upgrades' and rank is None:
+                # Earlier cache versions could count unidentified variants as free.
+                unknown, qty = unknown + qty, 0
             items.append(Item(key=f'{source}:{ref}:{rank}', source=source, game_ref=ref,
-                              quantity=qty, equipped_quantity=equipped, rank=rank, charges=charges))
+                              quantity=qty, equipped_quantity=equipped, rank=rank, charges=charges,
+                              unverified_quantity=unknown))
         xp = saved.get('progress_xp')
         xp = {ref: value for ref, value in xp.items()
               if isinstance(ref, str) and ref.startswith('/lotus/') and len(ref) <= 512

@@ -228,7 +228,7 @@ class WFMTradeClient:
         return order
 
     def update_order(self, order_id: str, *, platinum: int | None = None,
-                     quantity: int | None = None) -> dict:
+                     quantity: int | None = None, check_increase=None) -> dict:
         """Patch only requested fields and verify by GET, without mutation retries."""
         self._order_id(order_id)
         changes = {}
@@ -243,7 +243,15 @@ class WFMTradeClient:
         if not changes:
             raise ValueError('Не указаны изменения ордера')
         with self._lock:
-            original = self._owned_order(order_id)
+            orders = self.my_orders()
+            original = next((o for o in orders if str(o.get('id')) == order_id), None)
+            if original is None:
+                raise MarketAPIError('Объявление не найдено среди твоих ордеров WFM')
+            if check_increase and quantity is not None and original.get('type') != 'buy':
+                if original.get('type') != 'sell' or type(original.get('quantity')) is not int:
+                    raise ValueError('Не удалось проверить исходный ордер')
+                if quantity > original['quantity']:
+                    check_increase(original, quantity, [o for o in orders if o is not original])
             bulk = original.get('perTrade')
             final_quantity = changes.get('quantity', original.get('quantity'))
             if type(bulk) is int and bulk > 1 and final_quantity % bulk:
@@ -404,13 +412,18 @@ def requiem_candidates(items, fingerprint, *, min_platinum=5, now=None, insights
     return result,skipped
 
 
-def publish_batch(client:WFMTradeClient, drafts, by_key, fingerprint, progress=None, is_current=None):
+def publish_batch(client:WFMTradeClient, drafts, by_key, fingerprint, progress=None, is_current=None, *, preflight=None):
     """One user-confirmed batch. Abort on uncertain POST; no unsafe automatic replay."""
+    # Validate stock against the exact same authenticated order list used for deduplication.
+    orders = None
+    if preflight is not None:
+        orders = client.my_orders()
+        by_key = preflight(orders)
     errors=validate_batch(drafts,by_key,fingerprint)
     if errors: raise MarketAPIError('Проверка списка: '+ '; '.join(errors[:5]))
     if is_current is not None and not is_current():
         raise MarketAPIError('Инвентарь изменился после подготовки публикации.')
-    orders=client.my_orders()   # checks hidden orders too
+    orders=list(client.my_orders() if orders is None else orders)   # checks hidden orders too
     results=[]
     for i,d in enumerate(drafts,1):
         if is_current is not None and not is_current():

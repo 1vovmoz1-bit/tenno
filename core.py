@@ -71,6 +71,9 @@ class Item:
     game_tradable: bool | None = None
     market_candidate_slug: str = ""  # Display-only, inferred from an exact name; NEVER publish
 
+    # Individually identified mods whose ownership/equipment could not be checked.
+    unverified_quantity: int = 0
+
     @property
     def sell_unit(self) -> float | None:
         if self.best_sell is None: return None
@@ -124,8 +127,10 @@ def collect_equipped_mod_ids(root: dict) -> set[str]:
                     for uid in slots:
                         if isinstance(uid, dict):
                             uid = uid.get('$oid') or uid.get('ItemId')
-                        if isinstance(uid, str) and uid:
-                            equipped.add(uid.lower())
+                            if isinstance(uid, dict):
+                                uid = uid.get('$oid')
+                        if isinstance(uid, str) and uid.strip():
+                            equipped.add(uid.strip().lower())
     return equipped
 
 
@@ -235,6 +240,7 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
         fingerprint = hashlib.sha256(json.dumps(root, ensure_ascii=False,
                             sort_keys=True).encode('utf-8')).hexdigest()
     equipped_ids = collect_equipped_mod_ids(root)
+    seen_mod_ids = set()
     items: dict[tuple[str, str, int | None], Item] = {}
     examined = 0
     protected_mods = 0
@@ -260,22 +266,29 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                 try:
                     parsed = json.loads(fp) if isinstance(fp, str) else fp
                     rank = parsed.get("lvl") if isinstance(parsed, dict) else None
-                    rank = int(rank) if isinstance(rank, (int, float)) else None
+                    rank = int(rank) if (type(rank) in (int, float) and 0 <= rank <= 100
+                                         and int(rank) == rank) else None
                 except (ValueError, TypeError):
                     rank = None
             # Upgrades are individually identified instances. Never offer a copy
             # already fitted to ANY equipment, even in an inactive configuration.
             # If the mod instance has no ID, its equipped state is unknown: block it.
-            reserved = False
+            reserved = unverified = False
             if category == "Upgrades":
                 raw_id = record.get("ItemId")
                 uid = raw_id.get("$oid") if isinstance(raw_id, dict) else raw_id
-                if not isinstance(uid, str) or not uid:
+                uid = uid.strip().lower() if isinstance(uid, str) else ''
+                if not uid:
                     missing_mod_id += count
-                    reserved = True
-                elif uid.lower() in equipped_ids:
+                    unverified = True
+                elif uid in seen_mod_ids:
+                    continue  # An instance ID represents at most one copy.
+                elif uid in equipped_ids:
                     protected_mods += count
                     reserved = True
+                elif count != 1 or rank is None:
+                    unverified = True
+                seen_mod_ids.add(uid)
             # Do not estimate custom prices for Rivens from ordinary mod listings.
             if "random" in game_ref.lower() and "mod" in game_ref.lower():
                 continue
@@ -292,7 +305,9 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                     elif type(rank) is int and 0 <= rank <= 3:
                         it.charges = 3 - rank
                 items[k] = it
-            if reserved:
+            if unverified:
+                items[k].unverified_quantity += count
+            elif reserved:
                 items[k].equipped_quantity += count
             else:
                 items[k].quantity += count
@@ -509,7 +524,7 @@ def apply_item_detail(item: Item, detail: dict) -> bool:
 
 
 def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
-    """Check single item with /v2/items/{slug}; cache 24 h.
+    """Check single item with /v2/item/{slug}; cache 24 h.
 
     Returns True if trade status was supplied, False otherwise.
     Network errors bubble up so callers can display honest progress.
@@ -523,7 +538,7 @@ def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
             and isinstance(cached.get("detail"), dict)):
         return apply_item_detail(item, cached["detail"])
 
-    url = BASE + "/items/" + urllib.parse.quote(item.slug, safe="")
+    url = BASE + "/item/" + urllib.parse.quote(item.slug, safe="")
     response = request_json(url)
     detail = response.get("data") if isinstance(response, dict) else None
     if isinstance(detail, dict) and "item" in detail and isinstance(detail["item"], dict):
