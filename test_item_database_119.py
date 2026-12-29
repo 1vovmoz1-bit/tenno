@@ -19,7 +19,22 @@ class ItemDatabaseTest(unittest.TestCase):
         self.assertIn('Sedna',a['acquisition'])
         self.assertEqual(a['name'],'Wukong')
         b=compact('Primary',[{'uniqueName':'/Lotus/Weapons/Braton','name':'Braton'}])[0]
-        self.assertIn('не указан',b['acquisition'])
+        self.assertEqual(b['acquisition'], '')
+
+    def test_components_resolve_exact_refs_and_deduplicate_refinements(self):
+        from item_database import _merge_sources
+        rows = compact('Primary', [
+            dict(uniqueName='/Lotus/A', name='A', components=[dict(uniqueName='/Lotus/A1')]),
+            dict(uniqueName='/Lotus/B', name='B', components=[dict(uniqueName='/Lotus/B1')]),
+            dict(uniqueName='/Lotus/C', name='C', tags=['Kuva Lich'], buildPrice=10000),
+        ])
+        parts = compact('Components', [dict(uniqueName='/Lotus/A1', name='Stock', drops=[
+            dict(location='Lith B2 Relic (Radiant)'), dict(location='Lith B2 Relic (Intact)')])])
+        _merge_sources(rows, parts)
+        self.assertEqual(rows[0]['acquisition'], 'Приклад — Реликвия Лит B2')
+        self.assertEqual(rows[1]['acquisition'], '')
+        self.assertEqual(rows[2]['acquisition'], 'Лич Кувы')
+        self.assertFalse(any('_component_refs' in row for row in rows))
 
     def test_market_only_exact_name(self):
         frame=self.frame()

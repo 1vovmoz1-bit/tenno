@@ -133,7 +133,7 @@
 #tenno-archive .db-details>:not(.db-detail-top):not(.db-empty) {margin:0 13px}
 #tenno-archive .db-section {display:grid;gap:4px;padding-top:10px}
 #tenno-archive .db-section strong {color:var(--tt-paper);font-size:13px}
-#tenno-archive .db-section p,#tenno-archive .db-section .db-hint {margin:0;color:#c4cfcf;font:12px/1.45 'Segoe UI',sans-serif;overflow-wrap:anywhere}
+#tenno-archive .db-section p,#tenno-archive .db-section .db-hint {margin:0;color:#d2dfdf;font:14px/1.45 var(--tt-ui);overflow-wrap:anywhere}
 #tenno-archive .db-section .db-hint {font-size:11px;color:var(--tt-muted)}
 #tenno-archive .db-weapon-stats>span {display:flex;gap:8px;justify-content:space-between;font-size:12px}
 #tenno-archive .db-overlay-actions,#tenno-archive .db-links {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:10px}

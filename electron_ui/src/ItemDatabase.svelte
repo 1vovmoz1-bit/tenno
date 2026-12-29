@@ -87,7 +87,11 @@
             {#if selected.rarity}<p>Редкость: {selected.rarity}</p>{/if}
           </div>
         {:else}
-          <div class="db-section"><small>ГДЕ ПОЛУЧИТЬ</small><p>{selected.acquisition}</p><span class="db-hint">Подробные условия выпадения проверяй на Wiki.</span></div>
+          {#if selected.acquisition}
+            <div class="db-section"><small>ГДЕ ПОЛУЧИТЬ</small>
+              {#each selected.acquisition.split('\n') as line}<p>{line}</p>{/each}
+            </div>
+          {/if}
         {/if}
         {#if selected.criticalChance!=null || selected.criticalMultiplier!=null || selected.statusChance!=null}
           <div class="db-section db-weapon-stats"><small>ХАРАКТЕРИСТИКИ</small>
