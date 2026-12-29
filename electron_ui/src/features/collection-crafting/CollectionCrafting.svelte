@@ -384,7 +384,8 @@
     font: 14px/1.35 var(--tt-ui, "Segoe UI", Arial, sans-serif);
     font-variant-numeric: tabular-nums;
     height: 100%; min-height: 0; overflow: auto;
-    background: radial-gradient(ellipse at 42% 100%, #173039, transparent 75%), #08151c;
+    background: linear-gradient(#07151b38,#07171bbd 95px,#07171bd9 45%,#07171b88),
+      url('/wukong/hero/archive-dusk.webp') 46% top/cover no-repeat,#08151c;
     display: flex; flex-direction: column;
   }
   .collection, .collection * { box-sizing: border-box; scrollbar-color: #50686b #101e26; scrollbar-width: thin }
@@ -405,9 +406,7 @@
   .mast {
     padding: 0 calc(var(--gap) * 1.5); min-height: clamp(76px, 11.6vh, 118px);
     display: flex; align-items: center; gap: calc(var(--gap) * 1.5); position: relative; flex: none;
-    --banner: url('/wukong/hero/banner-atmosphere.webp');
-    background: linear-gradient(90deg, #0b1c22ed, #0a1c2266 33%, transparent 57%, #0b181de8 77%),
-      var(--banner) center 40%/cover;
+    background: linear-gradient(90deg, #0b1c22ed, #0a1c2266 33%, transparent 57%, #0b181de8 77%);
   }
   .mast::after {
     content: ''; pointer-events: none; position: absolute; inset: auto 0 0; height: 18px; transform: rotate(180deg);
@@ -479,7 +478,7 @@
   .hero {
     display: flex; align-items: center; gap: 10px; padding: 9px var(--gap) 9px 0;
     min-height: clamp(105px, 14vh, 152px); flex: none; border-bottom: 1px solid #9a845a88;
-    background: url('/wukong/archive/mantle.svg') right top/110px auto no-repeat,
+    background: url('/wukong/archive/diadem.svg') center top/110px auto no-repeat,
       radial-gradient(ellipse at 24% 100%, #36575a, transparent 73%), linear-gradient(110deg, #0f282e, #112029);
   }
   .seal { width: 35%; aspect-ratio: 1.8; max-width: 198px; flex: none; display: grid; place-items: center;
@@ -589,7 +588,7 @@
     .piece { flex-wrap: wrap }
     .hero { min-height: 100px }
     .piece b { margin-left: auto }
-    .mast { background-image: linear-gradient(90deg, #0b1c22ed, #0a1c228a 77%), var(--banner) }
+    .mast { background-image: linear-gradient(90deg, #0b1c22ed, #0a1c228a 77%) }
     .library { max-height: 354px }
     .totals b { font-size: 17px }
   }

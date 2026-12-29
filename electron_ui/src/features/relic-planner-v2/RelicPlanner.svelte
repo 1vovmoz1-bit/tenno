@@ -336,7 +336,8 @@
     --edge: clamp(14px, 1.8vw, 28px);
     container-type: inline-size;
     color: #f4ead5;
-    background: var(--tt-wall, #070f14);
+    background: linear-gradient(#07151b38,#07171bbd 95px,#07171bd9 45%,#07171b88),
+      url('/wukong/hero/archive-dusk.webp') 46% top/cover no-repeat,#08151c;
     color-scheme: dark;
     font: 14px/1.35 var(--tt-ui, "Segoe UI", Arial, sans-serif);
     font-variant-numeric: tabular-nums;
@@ -360,8 +361,7 @@
   .mast, .tools, .counts, .cost, .drop-title, .notes { justify-content: space-between; gap: 10px }
   .mast {
     min-height: clamp(68px, 9.6vh, 100px); position: relative; padding: 12px var(--edge);
-    background: linear-gradient(90deg, #0a171bf0, #0a181fcb 25%, #0b242542 53%, #122c3360 65%, #0a141bf2),
-      url('/wukong/section-headers/inventory-landscape-only.webp') center 66%/cover;
+    background: linear-gradient(90deg, #0a171bf0, #0a181fcb 25%, #0b242542 53%, #122c3360 65%, #0a141bf2);
   }
   .mast::after {
     content: ''; position: absolute; inset: auto 0 0; height: 17px; transform: rotate(180deg); pointer-events: none;
@@ -443,7 +443,7 @@
     display: grid; grid-template-columns: 26% minmax(0, 1fr) minmax(0, 30%); gap: 10px; align-items: center;
     min-height: clamp(115px, 15vh, 146px); padding: 18px var(--gap) 16px 7px;
     background: url('/wukong/archive/diadem.svg') top -3px center/126px auto no-repeat,
-      linear-gradient(97deg, #0d242bbb, #092126ee 47%, #10242af7), url('/wukong/archive/ravine.svg') 60% 51%/cover;
+      url('/wukong/archive/grain.svg') 0 0/94px repeat,linear-gradient(97deg,#263f40eb,#10242aee);
     border: 1px solid #94845f88; border-radius: 4px 4px 0 0;
   }
   .seal { display: grid; place-items: center; aspect-ratio: 1.86; background: url('/wukong/archive/aureole.svg') center/contain no-repeat }
