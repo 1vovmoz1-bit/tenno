@@ -14,6 +14,82 @@ export function modCardTheme(item) {
   if (/archon|архонт|galvanized|гальваниз/.test(name)) return 'rare';
   return 'common';
 }
+// The ready reference's metal palette and decorative set crest are independent.
+// Never infer a rarity from a localized title or apply a set ornament to the
+// whole rarity class. Unknown metadata keeps a neutral presentation.
+const RARITY = Object.freeze({
+  common:'common', uncommon:'uncommon', rare:'rare', legendary:'legendary',
+  'обычный':'common', 'обычная':'common', 'необычный':'uncommon', 'необычная':'uncommon',
+  'редкий':'rare', 'редкая':'rare', 'легендарный':'legendary', 'легендарная':'legendary'
+});
+export function modFrameRarity(item) {
+  const value=normalized(item?.rarity).trim();
+  return Object.hasOwn(RARITY,value)?RARITY[value]:'unknown';
+}
+
+// Exact catalog identities only. No prefix, substring or translated-name
+// guessing; an unverified/missing market item never receives a set badge.
+// The game-reference map is extended with verified WFCD identities.
+const SET_SLUGS = Object.freeze({
+  amars_anguish:'amar', boreals_hatred:'boreal', niras_contempt:'nira',
+  gladiator_resolve:'gladiator', umbral_vitality:'umbral',
+  physique:'aura', primed_vigor:'primed'
+});
+// Member uniqueName values verified against WFCD warframe-items Mods.json.
+// The set-root Mod Set Mod records are intentionally excluded.
+const SET_MEMBERS = Object.freeze({
+  amar:['Amar/AmarExilusMod','Amar/AmarMeleeMod','Amar/AmarWarframeMod'],
+  boreal:['Boreal/BorealExilusMod','Boreal/BorealMeleeMod','Boreal/BorealWarframeMod'],
+  nira:['Nira/NiraExilusMod','Nira/NiraMeleeMod','Nira/NiraWarframeMod'],
+  gladiator:['Gladiator/WarframeGladiatorAegisMod','Gladiator/WarframeGladiatorFinesseMod',
+    'Gladiator/MeleeGladiatorMightMod','Gladiator/WarframeGladiatorResolveMod',
+    'Gladiator/MeleeGladiatorRushMod','Gladiator/MeleeGladiatorViceMod'],
+  umbral:['Umbra/WarframeUmbraModA','Umbra/WarframeUmbraModB','Umbra/WarframeUmbraModC']
+});
+const SET_GAME_REFS = Object.freeze(Object.fromEntries([
+  ...Object.entries(SET_MEMBERS).flatMap(([family,refs])=>refs.map(ref=>[
+    ('/Lotus/Upgrades/Mods/Sets/'+ref).toLowerCase(),family])),
+  ['/lotus/upgrades/mods/aura/playerhealthauramod','aura'],
+  ['/lotus/upgrades/mods/warframe/expert/vigormodexpert','primed']
+]));
+const ROOT_REF = value => typeof value==='string'?value.trim().toLowerCase():'';
+function exactFrameFamily(item) {
+  const ref = ROOT_REF(item?.game_ref);
+  if (Object.hasOwn(SET_GAME_REFS,ref)) return SET_GAME_REFS[ref];
+  const slug = typeof item?.slug==='string'?item.slug.toLowerCase():'';
+  return item?.market_id && Object.hasOwn(SET_SLUGS,slug) ? SET_SLUGS[slug] : null;
+}
+const isAuraType=item=>/^(?:aura(?: mod)?|аура)$/i.test(String(item?.type??'').trim());
+export function modFrameFamily(item) {
+  const special=modCardTheme(item);
+  if(special==='riven'||special==='requiem') return special;
+  return exactFrameFamily(item) ?? (isAuraType(item)||ROOT_REF(item?.game_ref).startsWith('/lotus/upgrades/mods/aura/')?'aura':'plain');
+}
+export function modFramePresentation(item) {
+  const family=modFrameFamily(item), rarity=modFrameRarity(item);
+  const legacy=family==='riven'||family==='requiem';
+  const top=['amar','boreal','nira'].includes(family)?21:family==='gladiator'?15:5;
+  return {family,rarity,top,layout:legacy?'legacy':'reference'};
+}
+const TYPE_NAMES = Object.freeze({
+  aura:'АУРА', stance:'СТОЙКА', warframe:'ВАРФРЕЙМ',
+  rifle:'ВИНТОВКА', shotgun:'ДРОБОВИК', pistol:'ПИСТОЛЕТ',
+  melee:'БЛИЖНИЙ БОЙ', whips:'ПЛЕТИ', whip:'ПЛЕТИ', archwing:'АРЧВИНГ',
+  companion:'КОМПАНЬОН', sentinel:'СТРАЖ', kubrow:'КУБРАУ', kavat:'КАВАТ',
+  'beast':'ЗВЕРЬ', 'necramech':'НЕКРАМЕХ',
+  'аура':'АУРА', 'стойка':'СТОЙКА', 'варфрейм':'ВАРФРЕЙМ',
+  'плети':'ПЛЕТИ', 'ближний бой':'БЛИЖНИЙ БОЙ'
+});
+export function modFrameTypeLabel(item) {
+  const type=normalized(item?.type).trim().replace(/\s+mods?$/,'');
+  const family=modFrameFamily(item);
+  const ref=ROOT_REF(item?.game_ref);
+  const exactWhips=ref==='/lotus/upgrades/mods/sets/nira/nirameleemod' || (item?.market_id && item?.slug==='niras_contempt');
+  const label=family==='aura'?'АУРА':exactWhips?'ПЛЕТИ':Object.hasOwn(TYPE_NAMES,type)?TYPE_NAMES[type]:'МОДИФИКАЦИЯ';
+  return ['amar','boreal','nira'].includes(family) && label!=='МОДИФИКАЦИЯ'
+    ? 'НАБОР · '+label : label;
+}
+
 export function sanitizeModCardText(value) {
   return String(value ?? '')
     .replace(/<br\s*\/?>/gi,'\n')

@@ -383,20 +383,3 @@
   border-radius:4px;
   box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 28%,transparent);
 }
-
-/* Each standard family supplies a metal shell. Special families use the styles above. */
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="common"] {
-  --mod-edge:#846044;
-  --mod-glint:#d9bd98;
-  --mod-metal-frame:url('/wukong/mod-frames/common.svg');
-}
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="uncommon"] {
-  --mod-edge:#819da9;
-  --mod-glint:#dce7ea;
-  --mod-metal-frame:url('/wukong/mod-frames/uncommon.svg');
-}
-.tenno-item-dialog .tenno-mod-card[data-mod-theme="rare"] {
-  --mod-edge:#aa844a;
-  --mod-glint:#efd094;
-  --mod-metal-frame:url('/wukong/mod-frames/rare.svg');
-}
