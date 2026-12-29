@@ -5,7 +5,11 @@
   import {makeInventoryPager,withQuote} from './inventory-page.mjs';
   import {inventoryValuation} from './inventory-analytics.mjs';
   import ArchiveValuation from './ArchiveValuation.svelte';
+  import SalesPlanner from './SalesPlanner.svelte';
   import ItemDatabase from './ItemDatabase.svelte';
+  import MarketTerminal from './MarketTerminal.svelte';
+  import {variantText} from './market-terminal.mjs';
+  import {tradeName, tradeMatches, publicationResult} from './trade-labels.mjs';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
@@ -14,7 +18,7 @@
   import './mod-frame-reforged.css';
   import './mod-frame-duo.css';
   import ModDuoCard from './ModDuoCard.svelte';
-  import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureMode} from './worldstate-view.mjs';
+  import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureAccent, fissureMode} from './worldstate-view.mjs';
 
   const nav=[
     {name:'Обзор',label:'Главная',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
@@ -31,8 +35,6 @@
   let inventoryPriceErrors=$state({});
   let modRussianReady=$state(null);
   let modDescriptionStatus=$state({});
-  let modLogText=$state('Открой мод двойным щелчком, затем нажми «Обновить лог».');
-  let modLogBusy=$state(false);
   let selected=$state(null),selectedOrder=$state(null),keyword=$state(''),category=$state('mods'),orderFilter=$state('all');
   let busy=$state(''),busyCommand=$state(''),publishing=$state(false),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state('');
@@ -42,9 +44,9 @@
   let itemDialog=$state(null),itemDialogTrigger;
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
   let inventoryMarketGeneration=0,inventoryMarketTimer=null;
-  let confirmPreparedStock=$state(false);
-  // Saved inventory is a reminder, not an extra publishing permission.
-  // WFM authentication, exact market ID, positive stock, price and quantity still apply.
+  let preparedWarning=$state(''), preparedId=$state('');
+  let salesPlan=$state.raw(null);
+  // A restored inventory is read-only. The Python engine rechecks freshness on confirmation.
   let stockToast=$state(false),stockToastTimer=null;
   function dismissStockToast(){
     stockToast=false;
@@ -57,6 +59,7 @@
   }
   let inventoryPublishReason=$derived(publishBlockReason(
     selected,state,platinum,quantity,{busy,busyCommand,publishing}));
+  let savedView=$derived(state.connected && state.cached_inventory && !!inventoryPublishReason);
   let inventoryPublishReady=$derived(
     !!selected && state.connected &&
     !!selected.slug && !!selected.market_id && !inventoryPublishReason
@@ -72,14 +75,37 @@
   let unsubs=[];
   let overviewOrdersLoaded=$state(false);
   let staleOrdersWarning=$state('');
-  let confirmedOrder=null;
+  let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false);
+  let closeSuggestion=$state(null);
+  const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
+    o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
+  const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
+  function showOrders(market){
+    showMarket=market;confirmed='';
+    if(workspaceElement)workspaceElement.scrollTop=0;
+  }
+  function applyMarketResult(result){
+    prepared=[];closePlanner();
+    if(Array.isArray(result.orders)){
+      orders=result.orders;state={...state,...result.state};overviewOrdersLoaded=true;
+      selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
+      if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
+      if(selectedOrder && page!=='Инвентарь'){
+        platinum=selectedOrder.platinum;
+        quantity=selectedOrder.quantity;
+      }
+    }
+    staleOrdersWarning=result.uncertain?result.message:result.refresh_warning||'';
+    notice(result.message||'WFM подтвердил изменение',!!staleOrdersWarning);
+  }
   let overviewOrderOpen=$state(false);
   let overviewOrderSaveReady=$derived(
     !!selectedOrder && Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
     Number.isInteger(Number(quantity)) && Number(quantity)>=1 && Number(quantity)<=9999 &&
+    Number(quantity)%(selectedOrder.perTrade||1)===0 &&
     (Number(platinum)!==Number(selectedOrder.platinum) || Number(quantity)!==Number(selectedOrder.quantity))
   );
-  // Page-local presentation state. No new WFM API commands are introduced.
+  // Page-local presentation state.
   const INVENTORY_PAGE_SIZE=100;
   let inventorySort=$state('name'), inventoryPage=$state(0), inventoryGridElement=$state(), itemCardOpen=$state(false);
   let relicContents=$state(null), relicContentsError=$state(''), relicContentsLoading=$state(false);
@@ -118,7 +144,7 @@
   };
   // Only the inventory bypasses persistent artwork caches; other pages retain theirs.
   const inventoryPicture=key=>{const image=picture(key);return image?image+'&transient=1':'';};
-  const readable=x=>x?.display_name||x?.name||x?.slug||'Предмет';
+  const readable=tradeName;
   const archonColors={azure:'лазурный',crimson:'багровый',amber:'янтарный',violet:'фиолетовый',topaz:'топазовый',emerald:'изумрудный'};
   const itemName=x=>{
     const original=String(readable(x)).replace(/^(?:<[^>]{1,90}>\s*)+/,'').trim();
@@ -132,11 +158,8 @@
     if(description)return description.length>96?description.slice(0,95).trimEnd()+'…':description;
     return inventoryTypeLabel(x);
   };
-  const orderLabel=o=>{
-    const en=readable(o),ru=String(o?.ru_name||'').trim();
-    return ru && /[A-Za-z]/.test(en) && ru.toLocaleLowerCase('ru')!==en.toLocaleLowerCase('ru')
-      ? `${en} (${ru})` : en;
-  };
+  const orderLabel=tradeName;
+  const orderSide=o=>o?.type==='buy'?'Покупка':o?.type==='sell'?'Продажа':'Неизвестно';
   const isMod=x=>['mods','requiem'].includes(x?.category) || String(x?.type||'').toLowerCase().includes('mod');
   let modCardLines=$derived(descriptionLines(selected, modDescriptionStatus[selected?.key]||'', modRussianReady));
   let modCardDisplayLines=$derived(sanitizeModCardLines(modCardLines));
@@ -182,7 +205,7 @@
     inventoryMarket=null;inventoryMarketError='';
     if(!isDesktop() || !(item?.market_id || item?.market_link_slug)){
       inventoryMarketLoading=false;
-      inventoryMarketError='У предмета нет сопоставимого товара WFM.';
+      inventoryMarketError='У предмета нет точного соответствия WFM.';
       return;
     }
     inventoryMarketLoading=true;
@@ -209,7 +232,7 @@
   function applyInventoryState(value){
     // Inventory reads must not replace a more recent login or order event.
     if(!value)return;
-    for(const key of ['inventory_count','verified','cached_inventory','synced','catalog_count'])
+    for(const key of ['inventory_count','verified','cached_inventory','sell_block_reason','synced','catalog_count'])
       if(Object.hasOwn(value,key))state[key]=value[key];
   }
   const pager=makeInventoryPager({
@@ -250,7 +273,7 @@
     return Number.isFinite(stamp)&&stamp<=Date.now()+300000&&stamp>=Date.now()-days*86400000;
   }).slice(0,4));
   let filteredOrders=$derived(orders.filter(x=>(orderFilter==='all'||(orderFilter==='hidden'?x.visible===false:x.type===orderFilter))&&
-    (!keyword||readable(x).toLocaleLowerCase().includes(keyword.toLocaleLowerCase()))));
+    tradeMatches(x,keyword)));
   let visibleOrders=$derived.by(()=>{
     const rows=[...filteredOrders];
     rows.sort((a,b)=>orderSort==='price_desc'?Number(b.platinum??0)-Number(a.platinum??0):
@@ -302,9 +325,12 @@
     return {label:label||'—',icon:'◌',tone:'unknown'};
   }
 
+  function logActivity(message,isError=false){
+    feed=[{when:new Date().toLocaleTimeString('ru-RU'),message:String(message||''),error:isError},...feed].slice(0,50);
+  }
   function notice(message,isError=false){
     if(isError)error=String(message||'Ошибка'); else info=String(message||'');
-    feed=[{when:new Date().toLocaleTimeString('ru-RU'),message:String(message||''),error:isError},...feed].slice(0,50);
+    logActivity(message,isError);
   }
   async function request(command,args={},label='Загрузка'){
     if(!isDesktop()){notice('Запусти Electron, веб-превью не подключено к Python',true);return null;}
@@ -350,7 +376,7 @@
   function applyInventory(payload){
     if(!payload)return;
     applyInventoryState(payload.state);
-    confirmPreparedStock=false;publishConfirmation=null;
+    preparedId='';prepared=[];preparedWarning='';publishConfirmation=null;
     inventoryPriceErrors={};modDescriptionStatus={};
     inventoryRevision++;
     if(selected){
@@ -361,7 +387,7 @@
   async function helperSync(){
     const result=await request('sync_helper',{invalidate_only:true},'Синхронизация из игры — может занять до 2 минут');
     applyInventory(result);
-    if(result){notice(`Инвентарь: ${state.inventory_count} предметов`);if(selected)void loadInventoryPeers(selected);}
+    if(result){prepared=[];closePlanner();notice(`Инвентарь: ${state.inventory_count} предметов`);if(selected)void loadInventoryPeers(selected);}
   }
   function focusItem(item){
     if(!item)return;
@@ -375,19 +401,6 @@
     // Every click prioritizes this exact item; backend skips fresh cached prices.
     if(item.slug||item.market_link_slug)queueInventoryPrices(false,[item.key],true);
   }
-  async function refreshModLog(){
-    if(!isDesktop())return;
-    modLogBusy=true;
-    try{
-      const reply=await window.tenno.call('mod_localization_log',{limit:70});
-      modLogText=reply?.ok?reply.data?.text||'Записей пока нет.':reply?.error||'Лог недоступен';
-    }catch(e){modLogText=String(e?.message||'Не удалось получить лог');}
-    finally{modLogBusy=false;}
-  }
-  async function copyModLog(){
-    try{await navigator.clipboard.writeText(modLogText);notice('Лог русских описаний скопирован');}
-    catch{notice('Не удалось скопировать лог. Выдели текст вручную.',true);}
-  }
   async function openItemCard(item){
     if(!item)return;
     if(!itemCardOpen)itemDialogTrigger=document.activeElement;
@@ -396,7 +409,6 @@
     await tick();
     if(!itemCardOpen||selected?.key!==item.key||!itemDialog)return;
     if(!itemDialog.open)itemDialog.showModal();
-    modLogText='Нажми «Обновить лог», чтобы увидеть последние запросы перевода.';
     // A double click bypasses the normal inventory FIFO price queue.
     // It is a read-only fetch, so it never publishes a WFM order.
     const generation=++urgentItemGeneration;
@@ -471,10 +483,21 @@
     busy='Завершаю сессию WFM';busyCommand='logout';
     try{
       const x=await window.tenno.logout();
-      publishConfirmation=null;staleOrdersWarning='';state=x;orders=[];selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
+      publishConfirmation=null;staleOrdersWarning='';closeSuggestion=null;state=x;orders=[];selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
     }catch(e){notice(e.message,true);}finally{busy='';busyCommand='';}
   }
-  async function fetchOrders(){const x=await request('orders',{},'Загружаю объявления WFM');if(x){staleOrdersWarning='';orders=x.orders||[];overviewOrdersLoaded=true;state={...state,...x.state};selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();notice(`${orders.length} ордеров получено`);}}
+  async function fetchOrders(){
+    info='';
+    const x=await request('orders',{},'Загружаю объявления WFM');
+    if(!x)return;
+    staleOrdersWarning='';
+    orders=x.orders||[];
+    overviewOrdersLoaded=true;
+    state={...state,...x.state};
+    selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
+    if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
+    logActivity(`${orders.length} ордеров получено`);
+  }
   function pickOrder(o){
     if(!o)return;
     selectedOrder=o;quantity=o.quantity||1;platinum=o.platinum||1;
@@ -498,65 +521,129 @@
   function closeOverviewOrder(){overviewOrderOpen=false;confirmed='';}
   function clickOverviewOrder(order){if(overviewOrderOpen)showOverviewOrder(order);}
 
-  async function plan(kind){const x=await request('plan',{kind},'Подбираю объявления');if(x){prepared=x.drafts||[];skipped=x.skipped||[];preparedKind=kind;confirmed='';confirmPreparedStock=false;notice(`Подготовлено: ${prepared.length}; пропущено: ${skipped.length}`);}}
-  async function publishPlan(){
-    if(confirmed!=='batch'){confirmed='batch';notice(`Подтверди реальную отправку ${prepared.length} ордеров повторным нажатием`);return;}
+  function closePlanner(){
+    salesPlan=null;
     confirmed='';
-    const x=await request('publish_prepared',{confirm:true,stock_confirmed:confirmPreparedStock},'Публикую пакет на WFM');
-    if(x){prepared=[];notice(x.results.map(r=>`${r.name}: ${r.status} (${r.note})`).join(' | '));await fetchOrders();}
+    preparedId='';
+  }
+  async function openPlanner(patch={}){
+    if(busy||publishing)return false;
+    confirmed='';publishConfirmation=null;prepared=[];preparedId='';preparedWarning='';
+    const result=await request('plan',{kind:'top',...patch},'Проверяю остатки и ордера');
+    if(!result){
+      if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error};
+      return false;
+    }
+    while(result.rows.length<result.row_count){
+      const next=await request('plan',{plan_id:result.plan_id,offset:result.rows.length},'Загружаю остатки');
+      if(!next?.rows?.length){
+        if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error};
+        return false;
+      }
+      result.rows.push(...next.rows);
+    }
+    if(page!=='Инвентарь')return false;
+    salesPlan=result;
+    preparedId=result.plan_id;
+    return true;
+  }
+  async function plan(kind){
+    if(busy||publishing)return;
+    prepared=[];preparedId='';confirmed='';preparedWarning='';
+    const x=await request('plan',{kind},'Подбираю объявления');
+    if(x){
+      prepared=x.drafts||[];skipped=x.skipped||[];preparedKind=kind;
+      preparedWarning=x.warning||(!x.can_publish && prepared.length?'Пересчитай план перед публикацией.':'');
+      preparedId=x.can_publish?x.plan_id:'';
+      notice(preparedWarning||`Подготовлено ${prepared.length} · пропущено ${skipped.length}`);
+    }
+  }
+  async function publishPlan(){
+    if(!preparedId||busy||publishing||(salesPlan&&!salesPlan.can_publish))return;
+    if(confirmed!=='batch'){
+      confirmed='batch';
+      if(!salesPlan)notice(`Подтверди отправку ${prepared.length} ордеров повторным нажатием`);
+      return;
+    }
+    confirmed='';
+    const x=await request('publish_prepared',{confirm:true,plan_id:preparedId},'Публикую пакет на WFM');
+    preparedId='';prepared=[];
+    if(!x){
+      if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error||'Проверь ордера и пересчитай план'};
+      return;
+    }
+    closePlanner();
+    const message=x.results.map(r=>publicationResult(r)).join(' | ');
+    await fetchOrders();
+    notice(message,x.results.some(r=>r.status==='uncertain'||r.status==='failed'));
   }
   async function publish(){
-    if(!selected)return;
+    if(!selected || publishing)return;
     if(!inventoryPublishReady){publishConfirmation=null;notice(inventoryPublishReason||'Публикация сейчас недоступна',true);return;}
     const current=publicationPayload(selected,platinum,quantity);
     if(!samePublication(publishConfirmation,current)){
-      publishConfirmation=current;
+      publishConfirmation=null;
       if(state.cached_inventory || selected.tradable!==true)remindStock();
+      const review=await request('market_preview',{...current,action:'create',type:'sell'},'Проверяю цену и остаток');
+      if(review?.ticket && samePublication(current,publicationPayload(selected,platinum,quantity))){
+        publishConfirmation={...current,ticket:review.ticket,summary:review.summary};
+      }
       return;
     }
-    // Send only the payload the user saw when requesting confirmation.
-    const confirmedPayload=publishConfirmation;
+    const {ticket}=publishConfirmation;
     publishConfirmation=null;
     publishing=true;
-    let result=null;
     try{
-      const reply=await window.tenno.call('publish',confirmedPayload);
+      const reply=await window.tenno.call('market_confirm',{ticket,confirmed:true});
       if(!reply?.ok)throw new Error(reply?.error||'WFM не подтвердил публикацию');
-      result=reply.data;
-    }catch(err){notice(String(err?.message||err).slice(0,240),true);}
-    finally{publishing=false;}
-    if(result){
-      notice((result.results||[]).map(r=>`${r.name}: ${r.status} · ${r.note}`).join(' | '));
-      await fetchOrders();
-    }
+      applyMarketResult(reply.data);
+    }catch(err){
+      staleOrdersWarning=String(err?.message||err).slice(0,360);
+      notice(staleOrdersWarning,true);
+    }finally{publishing=false;}
   }
   async function orderAction(action){
-    if(!selectedOrder)return;
-    if(staleOrdersWarning){notice(staleOrdersWarning);return;}
+    if(!selectedOrder || busy)return;
+    if(staleOrdersWarning){notice(staleOrdersWarning,true);return;}
     if(action==='update' && !overviewOrderSaveReady){notice('Укажи корректные новые цену или количество',true);return;}
     const id=selectedOrder.id;
-    const args=action==='update'?{id,platinum:Number(platinum),quantity:Number(quantity)}:action==='close'?{id,quantity:Number(quantity)}:{id};
-    if(confirmedOrder?.id!==id || confirmedOrder?.platinum!==args.platinum ||
-        confirmedOrder?.quantity!==args.quantity)confirmed='';
+    const args={id,action};
+    if(action==='update')args.platinum=Number(platinum);
+    if(action==='update'||action==='close')args.quantity=Number(quantity);
+    if(action==='visibility')args.visible=selectedOrder.visible===false;
+    const signature=JSON.stringify(args);
+    if(confirmedOrder?.signature!==signature)confirmed='';
     if(confirmed!==action){
-      confirmedOrder=args;
+      const review=await request('market_preview',args,'Сверяю ордер с WFM');
+      if(!review?.ticket || selectedOrder?.id!==id ||
+         (action==='update' && args.platinum!==Number(platinum)) ||
+         (args.quantity!=null && args.quantity!==Number(quantity)))return;
+      confirmedOrder={...review,signature,url:wfmItemUrl(selectedOrder)};
       confirmed=action;
-      notice('Повтори нажатие, чтобы подтвердить '+({update:'изменение',close:'списание',delete:'удаление'}[action]||action));
+      await tick();
+      if(confirmed===action && !orderDialog.open)orderDialog.showModal();
       return;
     }
-    confirmed='';
-    confirmedOrder=null;
-    const cmd=action==='update'?'order_update':action==='close'?'order_close':'order_delete';
-    const result=await request(cmd,args,'Изменение WFM (без автоповтора)');
-    if(result){
-      if(Array.isArray(result.orders)){
-        orders=result.orders;state={...state,...result.state};
-        selectedOrder=orders.find(o=>o.id===id)||null;
-        if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
-      }
-      staleOrdersWarning=result.refresh_warning||'';
-      notice(staleOrdersWarning||'WFM подтвердил изменение');
-    }
+    const ticket=confirmedOrder.ticket;
+    cancelOrder();
+    const result=await request('market_confirm',{ticket,confirmed:true},'Сверяю результат с WFM');
+    if(result)applyMarketResult(result);
+    else staleOrdersWarning=error||'Обнови список ордеров и проверь обмены на WFM.';
+  }
+  function cancelOrder(){
+    confirmed='';confirmedOrder=null;orderDialog.close();
+  }
+  async function reviewExchange(){
+    const match=closeSuggestion;
+    if(!match||busy)return;
+    closeSuggestion=null;
+    showOrders(false);
+    await choosePage('Мои ордера');
+    const order=orders.find(o=>o.id===match.id);
+    if(!order){notice('Ордер изменился. Проверь историю обменов на WFM.',true);return;}
+    pickOrder(order);
+    quantity=match.quantity;
+    await orderAction('close');
   }
   async function autoSwitch(){const x=await request('auto',{enabled:!state.auto},'Настраиваю автоучёт');if(x){state={...state,...x};notice(`Автоучёт: ${state.auto?'включён':'выключен'}`);}}
   async function fetchStats(){const x=await request('stats',{period},'Считаю историю обменов');if(x){report=x.personal;history=(x.history||[]).filter(e=>e?.event==='game_trade');}}
@@ -689,6 +776,15 @@
     }));
     unsubs.push(window.tenno.onBackend(x=>{
       if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
+      if((x.event==='orders_changed'||x.event==='game_trade') && prepared.length){
+        preparedId='';confirmed='';
+        preparedWarning=x.event==='game_trade'?'После обмена синхронизируй инвентарь заново':'Ордера изменились. Пересчитай план';
+      }
+      if((x.event==='orders_changed'||x.event==='game_trade') && salesPlan){
+        confirmed='';
+        salesPlan={...salesPlan,can_publish:false,warning:x.event==='game_trade'
+          ?'После обмена синхронизируй инвентарь заново':'Ордера изменились. Пересчитай план'};
+      }
       if(x.event==='orders_changed' && x.value){
         if(Array.isArray(x.value.orders)){
           orders=x.value.orders;state={...state,...x.value.state};overviewOrdersLoaded=true;
@@ -745,7 +841,12 @@
           }
         }
       }
-      if(x.event==='presence'){if(['ready','confirmed'].includes(x.value.name))marketStatus=x.value.detail;notice('WFM статус: '+x.value.detail);}
+      if(x.event==='presence'){
+        if(['ready','confirmed'].includes(x.value.name))marketStatus=x.value.detail;
+        const status={ingame:'В игре',online:'Онлайн',invisible:'Невидимый',unknown:'Неизвестен'};
+        notice('Статус WFM · '+(Object.hasOwn(status,x.value.detail)?status[x.value.detail]:x.value.detail));
+      }
+      if(x.event==='order_close_suggested')closeSuggestion=x.value;
       if(x.event==='game_trade'){notice('Подтверждён игровой обмен: '+x.value.name);if(page==='Аналитика')fetchStats();}
       if(x.event==='notice')notice(x.value,true);
     }));
@@ -757,6 +858,11 @@
   });
 </script>
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
+{#if salesPlan}
+  <SalesPlanner data={salesPlan} busy={!!busy||publishing} connected={state.connected}
+    confirmed={confirmed==='batch'} onplan={openPlanner} onpublish={publishPlan}
+    onclose={closePlanner} onreset={()=>confirmed=''}/>
+{/if}
 {#if itemCardOpen && selected}
   <dialog class="tenno-item-dialog-backdrop" bind:this={itemDialog} aria-label={'Карточка: '+readable(selected)}
     onclick={e=>{if(e.target===e.currentTarget)void closeItemCard();}}
@@ -800,7 +906,7 @@
         </div>
       {:else if isMod(selected)}
         {#if modFrame.layout==='duo'}
-          <ModDuoCard item={selected} title={readable(selected)} image={inventoryPicture(selected.image)}
+          <ModDuoCard item={selected} title={readable(selected)} image={inventoryImageSource(selected,inventoryPicture)}
             lines={modCardDisplayLines} version={modCardVersion} presentation={modFrame}
             fusion={modCardFusion} rankFallback={modCardRankFallback} rankStage={modCardRankStage}
             polarity={modCardPolarity} drain={modCardDrain}/>
@@ -810,22 +916,26 @@
             {#if modCardPolarity}
               <span class="tenno-mod-polarity" role="img" title={`Полярность: ${modCardPolarity.name}`} aria-label={`Полярность: ${modCardPolarity.name}`}>{modCardPolarity.glyph}</span>
             {:else}
-              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else}<span class="tenno-mod-polarity tenno-mod-unknown" aria-hidden="true">—</span>{/if}
+              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else if modCardDrain !== null}<span class="tenno-mod-polarity tenno-mod-unknown" aria-hidden="true">—</span>{/if}
             {/if}
             <span class="tenno-mod-rank-value">{selected.rank!=null?`РАНГ ${selected.rank}`:'МОД'}</span>
             {#if modCardDrain !== null}
               <span class="tenno-mod-drain" title="Затраты вместимости без учёта полярности слота" aria-label={`Затраты вместимости: ${modCardDrain}, без учёта полярности слота`}>{modCardDrain}</span>
             {:else}
-              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else}<span class="tenno-mod-drain tenno-mod-unknown" aria-hidden="true">—</span>{/if}
+              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else if !modCardPolarity}<span class="tenno-mod-drain tenno-mod-unknown" aria-hidden="true">—</span>{/if}
             {/if}
           </div>
-          <div class="tenno-mod-image">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}
-            {#if modFrame.layout==='reference'}<span class="tenno-mod-wash" aria-hidden="true"></span><span class="tenno-mod-light" aria-hidden="true"></span>{/if}
+          <div class="tenno-mod-image">
+            <span aria-hidden="true">◇</span>
+            {#if inventoryImageSource(selected,inventoryPicture)}
+              <img src={inventoryImageSource(selected,inventoryPicture)} alt={readable(selected)}
+                onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>
+            {/if}
           </div>
           {#if modFrame.layout==='reference'}<div class="tenno-mod-crest" aria-hidden="true"></div>{/if}
           <div class="tenno-mod-copy">
-            <div class="tenno-mod-name" class:tenno-mod-long-name={readable(selected).length>26} title={readable(selected)}>{readable(selected)}</div>
-            <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} title={modCardDisplayLines.join('\n')} aria-label="Описание мода">
+            <div class="tenno-mod-name" class:tenno-mod-long-name={readable(selected).length>26}>{readable(selected)}</div>
+            <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} aria-label="Описание мода">
               {#each modCardDisplayLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
             </div>
           </div>
@@ -848,20 +958,10 @@
       <div class="tenno-item-dialog-data">
         {#if !isMod(selected)}<h2>{readable(selected)}</h2>{/if}
         <p>В наличии: {selected.quantity} · {#if modFrame.family==='requiem'}Заряды: {modRequiemCharges(selected)===null?'не определены':`${modRequiemCharges(selected)} из 3`}{:else}Ранг: {selected.rank??'—'}{/if}</p>
-        <div class="ux-price-pair tenno-item-market-strip"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
-        <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цена проверена {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
-        <div class="ux-market-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
-        <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/> 
-        {#if isMod(selected)}
-          <details class="tenno-mod-log" ontoggle={e=>{if(e.currentTarget.open)void refreshModLog();}}>
-            <summary>Лог русского описания</summary>
-            <div class="tenno-mod-log-actions">
-              <button onclick={refreshModLog} disabled={modLogBusy}>{modLogBusy?'Загружаю…':'↻ Обновить лог'}</button>
-              <button onclick={copyModLog}>Скопировать</button>
-            </div>
-            <pre aria-label="Диагностика русского описания">{modLogText}</pre>
-          </details>
-        {/if}
+        <div class="ux-price-pair tenno-item-market-strip"><div><span>Продажа</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>Покупка</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
+        <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цены на {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
+        <div class="ux-market-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM ↗':'Найти на WFM ↗'}</a></div>
+        <WfmQuickQuotes {platinumIcon} market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError}/>
         <button class="ux-full" onclick={closeItemCard}>Закрыть карточку</button>
       </div>
       {/if}
@@ -869,7 +969,7 @@
   </dialog>
 {/if}
 <div class="tenno-window-titlebar tt-titlebar" class:tt-native={isDesktop()} aria-label="Заголовок окна Tenno Trade">
-  <span class="tt-title-brand">TENNO TRADE</span>
+  <img class="tt-title-brand" src="./wukong/navigation/wordmark.svg" alt="TENNO TRADE" draggable="false"/>
   {#if error || busy || info}
     <details class="tt-notice" class:tt-error={!!error}>
       <summary title={error||busy||info} aria-label={'Сообщение приложения: '+(error||busy||info)}><span role="status">{error||busy||info}</span></summary>
@@ -882,7 +982,7 @@
 </div>
 <div id="tenno-archive" class="shell tt-archive" class:wukong-overview={page==='Обзор'} class:ux-workspace={['Инвентарь','Мои ордера','Аналитика'].includes(page)} class:inventory-story={page==='Инвентарь'} data-wukong-scene={page}>
   <aside class="sidebar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><div><strong>TENNO TRADE</strong><em>by Monkeyking</em></div></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><div class="brand-name"><img src="./wukong/navigation/wordmark.svg" alt="TENNO TRADE" draggable="false"/><em>by Monkeyking</em></div></div>
     <nav aria-label="Разделы приложения">{#each nav as item}<button class:active={page===item.name} aria-current={page===item.name?'page':undefined} onclick={()=>choosePage(item.name)}><svg class="tt-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><use href={'./wukong/archive/navigation.svg#tt-'+archiveIcons[item.name]}/></svg>{item.label||item.name}</button>{/each}</nav>
   </aside>
   <main class="workspace" bind:this={workspaceElement}>
@@ -910,7 +1010,20 @@
       </header>
     {:else}
       <div class="pagehead">
-        <div><h1>{page}</h1></div>
+        <div><h1>{page==='Мои ордера'?'Торговый терминал':page}</h1></div>
+        {#if page==='Мои ордера'}
+          <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label="Режим торговли">
+            <button class:active={!showMarket} aria-pressed={!showMarket} onclick={()=>showOrders(false)}>Мои ордера</button>
+            <button class:active={showMarket} aria-pressed={showMarket} onclick={()=>showOrders(true)}>Рынок WFM</button>
+          </div>
+        {/if}
+      </div>
+    {/if}
+    {#if closeSuggestion}
+      <div class="exchange-suggestion" role="status">
+        <span>Игровой обмен · {closeSuggestion.name} · {closeSuggestion.quantity} шт.</span>
+        <button onclick={reviewExchange} disabled={!!busy}>Проверить закрытие на WFM</button>
+        <button aria-label="Скрыть предложение закрытия" onclick={()=>closeSuggestion=null}>×</button>
       </div>
     {/if}
     {#if page==='Обзор'}
@@ -925,7 +1038,7 @@
                     title={overviewOrderOpen?'Нажми один раз для выбора ордера':'Дважды нажми для открытия ордера'}
                     onclick={()=>clickOverviewOrder(o)} ondblclick={()=>showOverviewOrder(o)}
                     onkeydown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showOverviewOrder(o);}}}>
-                  <td class="order-name" title={orderLabel(o)}>{orderLabel(o)}</td><td><span class:buy={o.type==='buy'} class="order-type">{o.type==='buy'?'BUY':'SELL'}</span></td><td>{o.quantity??'—'}</td><td class="gold-number"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}</span>{:else}<span>—</span>{/if}</span></td><td><span class:disabled={o.visible===false} class="order-badge">{o.visible===false?'Скрыт':'Активен'}</span></td>
+                  <td class="order-name" title={orderLabel(o)}>{orderLabel(o)}</td><td><span class:buy={o.type==='buy'} class="order-type">{orderSide(o)}</span></td><td>{o.quantity??'—'}</td><td class="gold-number"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}</span>{:else}<span>—</span>{/if}</span></td><td><span class:disabled={o.visible===false} class="order-badge">{o.visible===false?'Скрыт':'Активен'}</span></td>
                   <td><button class="mini-order" aria-label={'Открыть ордер: '+orderLabel(o)} title={overviewOrderOpen?'Показать ордер':'Дважды нажми для открытия'}
                     onclick={e=>{e.stopPropagation();clickOverviewOrder(o);}}
                     ondblclick={e=>{e.stopPropagation();showOverviewOrder(o);}}
@@ -955,7 +1068,7 @@
                   <div class="overview-order-identity"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="order-badge" class:disabled={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
                   <div class="overview-order-metrics" aria-label="Цена и количество ордера — можно изменить">
                     <div>
-                      <label for="overview-order-price-input">Цена, пл.</label>
+                      <label for="overview-order-price-input">{lotLabel(selectedOrder)}</label>
                       <div class="overview-order-edit-metric">
                         <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
                         <input id="overview-order-price-input" aria-label="Цена ордера в платине" type="number" inputmode="numeric" min="1" max="900000" step="1" bind:value={platinum} oninput={()=>{confirmed='';}} disabled={!!busy}/>
@@ -976,7 +1089,7 @@
                     <button onclick={()=>orderAction('close')} disabled={!!staleOrdersWarning||!!busy}>{confirmed==='close'?'Подтвердить обмен':'Отметить обмен'}</button>
                     <button class="danger" onclick={()=>orderAction('delete')} disabled={!!staleOrdersWarning||!!busy}>{confirmed==='delete'?'Подтвердить удаление':'Удалить ордер'}</button>
                   </div>
-                  {#if selectedOrder.slug}<a class="overview-order-market" href={'https://warframe.market/items/'+selectedOrder.slug} target="_blank" rel="noreferrer">Открыть на Warframe Market ↗</a>{/if}
+                  <a class="overview-order-market" href={wfmItemUrl(selectedOrder)} target="_blank" rel="noreferrer">Открыть на Warframe Market ↗</a>
                   <p class="overview-order-safety">Операции WFM требуют подтверждения. Повторной отправки при ошибке нет.</p>
                 </div>
                 <div class="overview-sync-actions"><button class="overview-sync-button" onclick={helperSync} disabled={!!busy} title="Получить свежий инвентарь из Warframe">↻ Синхронизировать инвентарь</button></div>
@@ -1022,7 +1135,7 @@
           <button onclick={prices} disabled={!!busy}>↻ Обновить цены</button>
           </div>
           <div class="ux-list-tools tt-inv-sort"><label>Сортировка <select bind:value={inventorySort} onchange={()=>inventoryPage=0}><option value="name">Название А–Я</option><option value="quantity">Количество ↓</option><option value="sell">Цена продажи ↓</option><option value="buy">Цена покупки ↓</option></select></label></div>
-          <button class="ux-gold-button" onclick={()=>plan('top')} disabled={!!busy}>✦ Подобрать 12</button>
+          <button class="ux-gold-button" onclick={()=>openPlanner()} disabled={!!busy||publishing}>✦ Планировщик продаж</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
         </div>
         <div class="ux-filter-strip" aria-label="Категории предметов">
@@ -1042,12 +1155,12 @@
           {/each}
         </div>
         {#if prepared.length}
-          <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||(state.cached_inventory&&!confirmPreparedStock)}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
-            {#if state.cached_inventory}<label class="ux-verify-line"><input type="checkbox" bind:checked={confirmPreparedStock}/> Подтверждаю, что все товары из подборки есть в указанном количестве.</label>{/if}
+          <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||!preparedId||!!preparedWarning||!!state.sell_block_reason}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
+            {#if preparedWarning || state.sell_block_reason}<p class="ux-warning" role="status">{preparedWarning || state.sell_block_reason}</p>{/if}
             {#if preparedKind==='requiem' && skipped.some(d=>String(d.reason||'').startsWith('Заряды не удалось'))}
               <p class="ux-warning">Часть Реквием-модов пропущена: заряды не определены из инвентаря. Остальные можно выставить одним подтверждением. Отдельно проверять каждый мод не требуется.</p>
             {/if}
-            <div class="ux-plan-items">{#each prepared as d}<div><span>{d.item}</span><span>{d.quantity} шт.</span><strong><span class="plat-inline">{#if platinumText(d.platinum_total)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(d.platinum_total)}</span>{:else}<span>—</span>{/if}</span></strong></div>{/each}</div>
+            <div class="ux-plan-items">{#each prepared as d}<div><span>{tradeName(d)} · Продажа{variantText(d)?' · '+variantText(d):''}</span><span>{d.quantity} шт. × {d.platinum_per_unit} пл.</span><strong><span class="plat-inline">{#if platinumText(d.platinum_total)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(d.platinum_total)}</span>{:else}<span>—</span>{/if}</span></strong></div>{/each}</div>
           </section>
         {/if}
         <div class="ux-dual-layout">
@@ -1055,12 +1168,12 @@
             <div class="tt-grid-info" aria-label="Сведения об инвентаре"><span>В выборке <b>{inventoryMatchingCount}</b></span><span>В инвентаре <b>{state.inventory_count}</b></span><span>С ценой <b>{inventoryPricedCount}</b></span><span class="tt-grid-status">{state.verified?'Инвентарь проверен':state.cached_inventory?'Сохранённый снимок':'Режим просмотра'}</span></div>
             <div class="ux-card-grid ux-inventory-only-cards" bind:this={inventoryGridElement}>
               {#each inventoryRows as row (row.key)}
-                <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)} title="Один щелчок — цена; двойной — карточка или награды реликвии">
+                <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)}>
                   <span class="ux-thumb" class:ux-mod-thumb={isMod(row)}>{#if inventoryImageSource(row, inventoryPicture)}<img src={inventoryImageSource(row, inventoryPicture)} alt="" loading="lazy" onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,row,inventoryPicture)}/>{:else}◇{/if}</span>
                   <strong title={readable(row)}>{readable(row)}</strong>
                   <span class="tt-stock" aria-label={'В наличии: '+row.quantity}>×{row.quantity}</span>
                   <span class="ux-tile-meta">{isMod(row)&&row.rank!=null && row.category!=='requiem'?'Ранг '+row.rank:inventoryTypeLabel(row)}</span>
-                  <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет SELL-предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
+                  <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
                 </button>
               {:else}<div class="ux-empty-state">{inventoryPending?'Читаю страницу инвентаря…':'По этому фильтру предметы не найдены. Измени категорию или поиск.'}</div>{/each}
             </div>
@@ -1076,18 +1189,21 @@
             {#if selected}
               <div class="tt-sale-scroll">
             <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2 class="ux-inventory-selected-title" title={selected?itemName(selected):'Выбери предмет'}>{selected?itemName(selected):'Выбери предмет'}</h2></div></div>
-              <div class="ux-context-title ux-inventory-product-card">
-                <div class="ux-context-art">{#if inventoryImageSource(selected, inventoryPicture)}<img src={inventoryImageSource(selected, inventoryPicture)} alt={itemName(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>{:else}◈{/if}</div>
+              <div class="ux-context-title ux-inventory-product-card" class:tt-mod-preview={isMod(selected)} data-rarity={isMod(selected)?modFrame.rarity:undefined}>
+                <button class="ux-context-art ux-inventory-open-card" type="button" onclick={()=>openItemCard(selected)}
+                  aria-label={selected.category==='relics'?'Открыть награды реликвии':'Открыть карточку '+itemName(selected)}>
+                  {#if inventoryImageSource(selected, inventoryPicture)}
+                    <img src={inventoryImageSource(selected, inventoryPicture)} alt="" onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>
+                  {:else}◈{/if}
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7V2h5m2 0h5v5m0 2v5H9m-2 0H2V9" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+                </button>
                 <div class="ux-inventory-product-info">
                   {#if isMod(selected)}
                     <div class="ux-inventory-mod-meta">
-                      <span>МОД</span>
                       {#if modFrame.family==='requiem'}<b>Заряды: {modRequiemCharges(selected)===null?'—':`${modRequiemCharges(selected)}/3`}</b>{:else if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
                     </div>
                     {#if (Array.isArray(selected.stats) && selected.stats.length>0) || String(selected.description||'').trim()}
-                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardDisplayLines.join(' • ')}>{modCardDisplayLines.join(' • ')}</p>
-                    {:else}
-                      <p class="ux-inventory-product-description ux-inventory-mod-empty">Двойной щелчок — описание эффекта</p>
+                      <p class="ux-inventory-product-description ux-inventory-mod-effect">{modCardDisplayLines.join(' • ')}</p>
                     {/if}
                   {:else}
                     <p class="ux-inventory-product-description" title={itemDescription(selected)}>{itemDescription(selected)}</p>
@@ -1098,27 +1214,24 @@
                   {/if}
                 </div>
               </div>
-              <button class="outline ux-inventory-open-card" type="button" onclick={()=>openItemCard(selected)}>{selected.category==='relics'?'Открыть награды реликвии':'Открыть карточку'}</button>
                 <div class="ux-detail-body ux-inventory-sale-detail">
-                <div class="ux-inventory-price-note" title="Цена проверяется автоматически при выборе предмета. Свежий результат сохраняется локально.">
-                  {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
-                  {#if selected.price_reference_only} · справочная{/if}
-                </div>
-                <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/>
-                {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
-                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
+                {#if inventoryPriceErrors[selected.key] || selected.price_scope==='visible' || !selected.market_link_slug}
+                  <div class="ux-inventory-price-note" role="status">{inventoryPriceErrors[selected.key] || (!selected.market_link_slug?'Нет соответствия на WFM':'Цена включает офлайн-ордера')}</div>
+                {/if}
+                <WfmQuickQuotes {platinumIcon} market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError}/>
+                {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Только справочная цена</p>{/if}
+                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM ↗':'Найти на WFM ↗'}</a></div>
 
                 </div>
               </div>
               <div class="ux-inventory-sale-actions tt-sale-footer">
-                <div class="ux-inventory-sale-metrics ux-inventory-unified-metrics" aria-label="Цена, количество и рыночные ориентиры">
+                <div class="ux-inventory-sale-metrics ux-inventory-unified-metrics" aria-label="Цена и количество">
                   <div>
-                    <label for="inventory-sale-platinum">Цена продажи, пл.</label>
+                    <label for="inventory-sale-platinum">Цена за шт., пл.</label>
                     <div class="ux-inventory-editable-value">
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
                       <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;publishConfirmation=null;}} disabled={!!busy}/>
                     </div>
-                    <small class="ux-inventory-market-hint" title="Проверенные публичные предложения онлайн, за одну штуку; не завершённые сделки">WFM: продают {fmt(inventoryMarket?.best_sell)} · покупают {fmt(inventoryMarket?.best_buy)} пл./шт.</small>
                   </div>
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
@@ -1126,32 +1239,39 @@
                       <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{publishConfirmation=null;}} disabled={!!busy}/>
                       <span class="ux-inventory-quantity-unit">шт.</span>
                     </div>
-                    <small class="ux-inventory-stock-hint">По снимку: {selected.quantity} шт.</small>
                   </div>
                 </div>
-                <div class="tt-sale-total"><span>Итого</span><strong>{Number.isSafeInteger(platinum)&&platinum>0&&Number.isSafeInteger(quantity)&&quantity>0?(platinum*quantity).toLocaleString('ru-RU')+' пл.':'—'}</strong></div>
-                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady} title={inventoryPublishReason||'Готово к публикации'}>{publicationConfirmed?`Подтвердить: ${publishConfirmation.quantity} шт. × ${publishConfirmation.platinum} пл.`:'Выставить на продажу'}</button>
-                  {#if inventoryPublishReason}<small class="ux-warning">{inventoryPublishReason}</small>{/if}
+                {#if Number.isSafeInteger(platinum) && platinum>0 && Number.isSafeInteger(quantity) && quantity>1}
+                  <output class="tt-sale-total" for="inventory-sale-platinum inventory-sale-quantity" aria-label="Сумма продажи">
+                    {quantity} × {platinum} пл. <strong>{(platinum*quantity).toLocaleString('ru-RU')} пл.</strong>
+                  </output>
+                {/if}
+                  {#if publicationConfirmed}<small class="order-explain">{publishConfirmation.summary}</small>{/if}
+                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady} title={inventoryPublishReason||'Готово к публикации'}>{publicationConfirmed?`Подтвердить: ${publishConfirmation.quantity} шт. × ${publishConfirmation.platinum} пл.`:savedView?'Продажа после синхронизации':'Выставить на продажу'}</button>
+                  {#if inventoryPublishReason && !savedView}<small class="ux-warning">{inventoryPublishReason}</small>{/if}
               </div>
             {:else}
-              <div class="ux-context-empty"><div class="ux-empty-emblem">◇</div><h3>Выбери карточку</h3><p>Один щелчок покажет цену. Двойной — мод или награды реликвии.</p></div>
+              <div class="ux-context-empty"><div class="ux-empty-emblem">◇</div><h3>Выбери карточку</h3><p>Двойной щелчок откроет подробности.</p></div>
             {/if}
           </aside>
         </div>
       </div>
     {:else if page==='Мои ордера'}
       <div class="ux-page tt-orders" aria-label="Управление ордерами">
-        <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>choosePage('Инвентарь')}>+ Новый ордер</button></div>
-        {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning}</p>{/if}
-        <div class="ux-mini-stats ux-orders-stats"><div><span>ВСЕГО ОРДЕРОВ</span><strong>{orders.length}</strong></div><div><span>АКТИВНЫЕ SELL</span><strong>{totals.sell}</strong></div><div><span>АКТИВНЫЕ BUY</span><strong>{totals.buy}</strong></div><div><span>СКРЫТЫЕ</span><strong>{totals.hidden}</strong></div></div>
+        {#if showMarket}
+          <MarketTerminal {state} {busy} onresult={applyMarketResult}/>
+        {:else}
+        <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders(true)}>+ Новый ордер</button></div>
+        {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning} <a href="https://warframe.market/" target="_blank" rel="noreferrer">WFM ↗</a></p>{/if}
+        <div class="ux-mini-stats ux-orders-stats"><div><span>ВСЕГО ОРДЕРОВ</span><strong>{orders.length}</strong></div><div><span>НА ПРОДАЖУ</span><strong>{totals.sell}</strong></div><div><span>НА ПОКУПКУ</span><strong>{totals.buy}</strong></div><div><span>СКРЫТЫЕ</span><strong>{totals.hidden}</strong></div></div>
         <div class="ux-dual-layout">
           <section class="ux-feature-panel ux-list-panel">
             <div class="ux-section-head"><div><span class="ux-heading-symbol">⇄</span><h2>Мои объявления WFM</h2><span class="ux-counter">{visibleOrders.length}</span></div><span class="ux-head-hint">Обновление по запросу</span></div>
-            <div class="ux-tabs" role="group" aria-label="Фильтры ордеров">{#each [['all','Все'],['sell','SELL'],['buy','BUY'],['hidden','Скрытые']] as f}<button class:active={orderFilter===f[0]} onclick={()=>orderFilter=f[0]}>{f[1]}</button>{/each}</div>
+            <div class="ux-tabs" role="group" aria-label="Фильтры ордеров">{#each [['all','Все'],['sell','Продажа'],['buy','Покупка'],['hidden','Скрытые']] as f}<button class:active={orderFilter===f[0]} onclick={()=>orderFilter=f[0]}>{f[1]}</button>{/each}</div>
             <div class="ux-list-tools"><div class="ux-view-toggle" role="group" aria-label="Режим отображения"><button class:active={orderMode==='table'} onclick={()=>orderMode='table'}>☷ Таблица</button><button class:active={orderMode==='status'} onclick={()=>orderMode='status'}>▦ По статусу</button></div><label>Сортировка <select bind:value={orderSort}><option value="name">Название А–Я</option><option value="price_desc">Цена ↓</option><option value="price_asc">Цена ↑</option><option value="quantity">Количество ↓</option></select></label></div>
             {#if orderMode==='table'}
               <div class="ux-table-scroll"><table class="ux-data-table"><thead><tr><th>ПРЕДМЕТ</th><th>ТИП</th><th>ШТ.</th><th>ЦЕНА</th><th>СТАТУС</th><th></th></tr></thead><tbody>
-                {#each visibleOrders as o (o.id)}<tr class:selected={selectedOrder?.id===o.id} class="ux-selectable-order-row" onclick={()=>pickOrder(o)}><td><button class="ux-row-item" title={orderLabel(o)} onclick={e=>{e.stopPropagation();pickOrder(o);}}>{orderLabel(o)}</button></td><td><span class="ux-type-pill" class:ux-buy={o.type==='buy'}>{o.type?.toUpperCase()}</span></td><td>{o.quantity}</td><td class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}</span>{:else}<span>—</span>{/if}</span></td><td><span class="ux-status-pill" class:ux-muted-status={o.visible===false}>{o.visible===false?'Скрыт':'Активен'}</span></td><td><button class="ux-row-arrow" aria-label={'Показать ордер: '+orderLabel(o)} title="Показать ордер" onclick={e=>{e.stopPropagation();pickOrder(o);}}><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M5 3h8v8"/></svg></button></td></tr>
+                {#each visibleOrders as o (o.id)}<tr class:selected={selectedOrder?.id===o.id} class="ux-selectable-order-row" onclick={()=>pickOrder(o)}><td><button class="ux-row-item" title={orderLabel(o)} onclick={e=>{e.stopPropagation();pickOrder(o);}}>{orderLabel(o)}</button></td><td><span class="ux-type-pill" class:ux-buy={o.type==='buy'}>{orderSide(o)}</span></td><td>{o.quantity}</td><td class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}{o.perTrade>1?' / '+o.perTrade+' шт.':''}</span>{:else}<span>—</span>{/if}</span></td><td><span class="ux-status-pill" class:ux-muted-status={o.visible===false}>{o.visible===false?'Скрыт':'Активен'}</span></td><td><button class="ux-row-arrow" aria-label={'Показать ордер: '+orderLabel(o)} title="Показать ордер" onclick={e=>{e.stopPropagation();pickOrder(o);}}><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M5 3h8v8"/></svg></button></td></tr>
                 {:else}<tr><td class="ux-empty-cell" colspan="6">Нет ордеров для выбранного фильтра. Попробуй обновить список.</td></tr>{/each}
               </tbody></table></div>
             {:else}
@@ -1159,7 +1279,7 @@
                 {#each [{name:'Активные',hidden:false},{name:'Скрытые',hidden:true}] as group}
                   <div class="ux-status-group"><h3>{group.name} <span>{visibleOrders.filter(o=>(o.visible===false)===group.hidden).length}</span></h3>
                     {#each visibleOrders.filter(o=>(o.visible===false)===group.hidden) as o (o.id)}
-                      <button class="ux-order-tile" class:selected={selectedOrder?.id===o.id} onclick={()=>pickOrder(o)}><span><strong title={orderLabel(o)}>{orderLabel(o)}</strong><small>{o.type?.toUpperCase()} · {o.quantity} шт.</small></span><span class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}</span>{:else}<span>—</span>{/if}</span> →</span></button>
+                      <button class="ux-order-tile" class:selected={selectedOrder?.id===o.id} onclick={()=>pickOrder(o)}><span><strong title={orderLabel(o)}>{orderLabel(o)}</strong><small>{orderSide(o)} · {o.quantity} шт.</small></span><span class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}{o.perTrade>1?' / '+o.perTrade+' шт.':''}</span>{:else}<span>—</span>{/if}</span> →</span></button>
                     {:else}<p class="ux-empty-compact">Нет ордеров</p>{/each}
                   </div>
                 {/each}
@@ -1172,6 +1292,7 @@
               {#key selectedOrder.id}
                 <div class="ux-order-panel-animate">
                   <div class="ux-order-selected"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="ux-status-pill" class:ux-muted-status={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
+                  <small class="order-identity">{orderSide(selectedOrder)} · {selectedOrder.quantity} шт. {ownVariant(selectedOrder)?' · '+ownVariant(selectedOrder):''}</small>
                   <div class="tenno-order-compact-market" aria-label="Три нижних цены продажи WFM">
                     <div class="tenno-compact-market-label"><span>Продают онлайн · за 1 шт.</span><a href={wfmItemUrl(selectedOrder)} target="_blank" rel="noreferrer">WFM ↗</a></div>
                     {#if orderMarketLoading}<p class="ux-empty-compact">Получаю предложения…</p>
@@ -1186,18 +1307,25 @@
                     {:else}<p class="ux-empty-compact">{orderMarketError||'Нет предложений онлайн'}</p>{/if}
                   </div>
                   <div class="tenno-order-compact-edit">
-                    <label>Твоя цена, пл.<input type="number" min="1" bind:value={platinum} oninput={()=>{confirmed='';}}/></label>
-                    <label>Количество<input type="number" min="1" bind:value={quantity} oninput={()=>{confirmed='';}}/></label>
+                    <label>{lotLabel(selectedOrder)}<input type="number" min="1" disabled={!!busy} bind:value={platinum} oninput={()=>{confirmed='';}}/></label>
+                    <label>Количество<input type="number" min="1" disabled={!!busy} bind:value={quantity} oninput={()=>{confirmed='';}}/></label>
                   </div>
-                  {#if selectedOrder.type==='sell'}
-                    <button class="ux-gold-button ux-full tenno-compact-update" onclick={()=>orderAction('update')} disabled={!!staleOrdersWarning||!!busy}>{confirmed==='update'?'Подтвердить изменение':'Сохранить изменения'}</button>
-                  {:else}<p class="ux-warning">BUY-ордер редактируется через WFM.</p>{/if}
+                  <button class="ux-gold-button ux-full tenno-compact-update" onclick={()=>orderAction('update')} disabled={!!staleOrdersWarning||!!busy||!overviewOrderSaveReady}>Сохранить изменения</button>
+                  <div class="order-tools">
+                    <button onclick={()=>orderAction('visibility')} disabled={!!staleOrdersWarning||!!busy}>{selectedOrder.visible===false?'Вернуть на рынок':'Скрыть'}</button>
+                    <button onclick={()=>orderAction('close')} disabled={!!staleOrdersWarning||!!busy||!Number.isInteger(quantity)||quantity<1||quantity>selectedOrder.quantity||quantity%(selectedOrder.perTrade||1)!==0}>
+                      {quantity===selectedOrder.quantity?'Закрыть весь ордер':'Закрыть '+(quantity||0)+' шт.'}
+                    </button>
+                    <button class="danger" onclick={()=>orderAction('delete')} disabled={!!staleOrdersWarning||!!busy}>Удалить</button>
+                  </div>
+                  <small class="order-explain">Для частичного обмена введи количество. Удаление не записывает сделку.</small>
                 </div>
               {/key}
-            {:else}<div class="ux-context-empty"><div class="ux-empty-emblem">⇄</div><h3>Выбери ордер</h3><p>Одно нажатие покажет продажу и предложения покупателей справа.</p><span>{orders.length} ордеров загружено</span></div>{/if}
+            {:else}<div class="ux-context-empty"><div class="ux-empty-emblem">⇄</div><h3>Выбери ордер</h3><p>Выбери строку, чтобы увидеть цены продавцов и изменить ордер.</p><span>{orders.length} ордеров загружено</span></div>{/if}
           </aside>
         </div>
-        <label class="ux-auto-setting"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Автоучёт только подтверждённых игровых обменов <span>При совпадении с ордером: последняя шт. — закрытие, иначе списание проданного количества. Неоднозначные сделки не списываются.</span></label>
+        <label class="ux-auto-setting"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Предлагать закрытие после обмена <span>Проверяй количество перед подтверждением на WFM.</span></label>
+        {/if}
       </div>
     {:else if page==='Аналитика'}
       <div class="ux-page" aria-label="Аналитика инвентаря и торговых операций">
@@ -1286,7 +1414,7 @@
             <div class="relic-price-extra"><span>Покупают за</span><b><span class="plat-inline">{#if platinumText(reward?.market?.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.buy)}</span>{:else}<span>—</span>{/if}</span></b></div>
             <div class="relic-price-extra"><span>Дукаты</span><b><span class="plat-inline">{#if reward?.ducats!=null}<img class="tenno-currency-icon" src={ducatIcon} alt=""/>{reward.ducats}{:else}—{/if}</span></b></div>
             <p class="relic-price-status">{reward?.problem||(reward?.market?.status==='unavailable'?'Цена WFM недоступна':reward?.market?.status==='fresh'?(reward.market.sell==null?'Нет доступных продавцов':'Цена из кэша WFM · свежая'):reward?.market?.status==='stale'?'Сохранённая цена · обновляется':reward?.slug?'Цена загружается в фоне':'Ожидание OCR')}</p>
-          </div>{:else}<p class="tt-ocr-empty">Здесь появятся распознанные награды и их цены.</p>{/each}</div>
+          </div>{:else}<p class="tt-ocr-empty">После сканирования здесь появятся награды и цены.</p>{/each}</div>
       </section>
       <header class="tt-section-row tt-world-header"><h2>Мировые события</h2><p class="muted" class:cycle-warning={!!(worldError||worldStatus(world,clockNow))} aria-live="polite">{worldError||worldStatus(world,clockNow)|| (worldRefreshing?'Обновляем мировые события…':'Данные обновляются автоматически каждые 60 секунд')}</p><button onclick={fetchWorld}>Обновить события</button></header>
       <div class="two-col tt-world-panels"><section class="panel"><div class="panelhead"><h2>Циклы и события</h2></div>
@@ -1298,7 +1426,26 @@
         {/each}
       </section><section class="panel"><div class="panelhead"><h2>Разломы Бездны</h2></div><div class="table-scroll fissures"><table><thead><tr><th>УРОВЕНЬ</th><th>МИССИЯ</th><th>МЕСТО</th><th>ДО КОНЦА</th></tr></thead><tbody>
         {#each freshFissures as e (e.identity)}
-          <tr class:fissure-featured={['Реквием','Омния'].includes(e.tier||e.name)}><td class="fissure-tier-cell"><span class="fissure-tier">{e.tier||e.name||'—'}</span><span class="fissure-mode" class:fissure-steel={e.is_hard===true} class:fissure-mode-unknown={e.is_hard==null} title={fissureMode(e.is_hard)}>{fissureMode(e.is_hard)}</span></td><td>{e.mission||e.state||'—'}</td><td>{e.node||'—'}</td><td>{cycleRemaining(e.expiry)}</td></tr>
+          {@const accent=fissureAccent(e)}
+          <tr data-tier={accent}>
+            <td class="fissure-tier-cell">
+              <div class="fissure-id">
+                {#if accent}
+                  <svg aria-hidden="true" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="1.5">
+                    {#if accent==='omnia'}
+                      <circle cx="20" cy="22" r="15" opacity=".55"/>
+                      <path d="M20 2Q21 20 38 22Q21 24 20 42Q19 24 2 22Q19 20 20 2Z"/>
+                      <path d="M20 15L25 22L20 29L15 22Z" fill="currentColor"/>
+                    {:else}
+                      <path d="M20 2L36 18L20 42L4 18Z" opacity=".6"/>
+                      <path d="M4 10L20 26L36 10M10 19L20 35L30 19M20 12V3"/>
+                      <path d="M20 10L24 16L20 20L16 16Z" fill="currentColor"/>
+                    {/if}
+                  </svg>
+                {/if}
+                <div><span class="fissure-tier">{accent==='omnia'?'Омния':accent==='requiem'?'Реквием':e.tier||e.name||'—'}</span><span class="fissure-mode" class:fissure-steel={e.is_hard===true} class:fissure-mode-unknown={e.is_hard==null} title={fissureMode(e.is_hard)}>{fissureMode(e.is_hard)}</span></div>
+              </div>
+            </td><td>{e.mission||e.state||'—'}</td><td>{e.node||'—'}</td><td>{cycleRemaining(e.expiry)}</td></tr>
         {:else}<tr><td colspan="4" class="empty">Нет подтверждённых свежих данных о разломах</td></tr>{/each}
       </tbody></table></div></section></div>
       </div>
@@ -1323,7 +1470,7 @@
           <section class="tt-trade-settings"><h2>Торговля и безопасность</h2>
             <div class="tt-pref-row"><div><label for="market-status">Статус на Warframe Market</label><p>Видимость для других участников рынка.</p></div>
               <select id="market-status" value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div>
-            <div class="tt-pref-row"><div><label for="archive-trade-auto">Автоучёт подтверждённых обменов</label><p>Списывается только количество из однозначно подтверждённого игрового обмена. При перезапуске автоучёт выключается.</p></div>
+            <div class="tt-pref-row"><div><label for="archive-trade-auto">Предлагать закрытие после обмена</label><p>При точном совпадении приложение подставит количество и запросит подтверждение. После перезапуска функция выключена.</p></div>
               <label class="tt-toggle" for="archive-trade-auto"><input id="archive-trade-auto" type="checkbox" checked={state.auto} onchange={autoSwitch}/><span>{state.auto?'Включён':'Выключен'}</span></label></div>
             <div class="tt-pref-row"><div><strong>Сессия WFM</strong><p>{state.connected?(state.username||'WFM')+' · Подключено':'Отключено'}</p></div><button disabled={!state.connected} onclick={logout}>Завершить WFM-сессию</button></div>
             <p class="muted">Если WFM вернёт ошибку, повторная отправка ордера потребует ручного действия.</p>
@@ -1340,6 +1487,19 @@
         {/if}
       </div>
     {/if}
+    <dialog class="order-review" aria-label="Подтверждение операции WFM" bind:this={orderDialog}
+      oncancel={e=>{e.preventDefault();cancelOrder();}}>
+      {#if confirmedOrder}
+        <h2>Проверь операцию на WFM</h2>
+        <p>{confirmedOrder.summary}</p>
+        <div><a href={confirmedOrder.url} target="_blank" rel="noopener noreferrer">Открыть WFM ↗</a>
+          <button onclick={cancelOrder}>Отмена</button>
+          <button class="ux-gold-button" disabled={!!busy||!!staleOrdersWarning} onclick={()=>orderAction(confirmed)}>
+            {confirmed==='delete'?'Подтвердить удаление':confirmed==='close'?'Подтвердить обмен':'Подтвердить изменение'}
+          </button>
+        </div>
+      {/if}
+    </dialog>
     <footer>Интеграция с WFM: действия с ордерами проверяются сервером · Объём закрытых ордеров ≠ подтверждённые сделки · История сохраняется локально</footer>
   </main>
 </div>
@@ -1353,3 +1513,33 @@
     <button class="tenno-stock-toast-close" type="button" onclick={dismissStockToast} aria-label="Закрыть предупреждение">×</button>
   </div>
 {/if}
+
+<style>
+  #tenno-archive .pagehead .order-tabs{margin:0 0 0 auto;gap:14px;border:0}
+  #tenno-archive .pagehead .order-tabs button{font-size:14px}
+  #tenno-archive .order-review{margin:auto;padding:24px;width:min(540px,90vw);border:1px solid var(--tt-bronze);
+    border-radius:4px;background:var(--tt-major);color:var(--tt-paper);box-shadow:var(--tt-panel-shadow)}
+  .order-review::backdrop{background:#020a11c9}
+  .order-review h2{margin:0;font-size:23px}
+  .order-review p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.75;font-size:14px}
+  .order-review>div,.exchange-suggestion,.order-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .order-review a{color:var(--tt-gold);margin-right:auto;font-size:13px}
+  .order-review button,.order-tools button,.exchange-suggestion button{min-height:32px;padding:6px 9px;font-size:12px}
+  .exchange-suggestion{margin-bottom:10px;padding:8px 12px;color:var(--tt-paper);background:var(--tt-panel);border:1px solid var(--tt-bronze)}
+  .exchange-suggestion span{margin-right:auto}
+  .order-tools button{flex:1 1 auto;padding:5px 6px}
+  .order-tools .danger{color:var(--tt-red)}
+  .order-identity,.order-explain{color:var(--tt-muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+  .order-identity{color:var(--tt-gold)}
+  #tenno-archive .tt-orders .ux-data-table{min-width:0;width:100%}
+  #tenno-archive .tt-orders .ux-data-table :is(th,td){padding-inline:6px}
+  #tenno-archive .tt-orders .ux-row-item{max-width:100%;font-size:13px;overflow-wrap:anywhere}
+  #tenno-archive .tt-orders .ux-order-selected strong{font:600 15px/1.3 var(--tt-ui);max-height:none;overflow-wrap:anywhere}
+  #tenno-archive .tt-orders .tenno-order-compact-edit label{font-size:12px}
+  #tenno-archive .tt-orders .ux-order-market-context{height:auto;max-height:none;overflow:visible}
+  #tenno-archive .tt-orders .ux-order-market-context .ux-order-compact-head{display:none}
+  @media(max-height:750px){
+    #tenno-archive .tt-orders .ux-order-panel-animate{gap:6px}
+    .order-tools button{font-size:11px}
+  }
+</style>

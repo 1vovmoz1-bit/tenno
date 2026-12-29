@@ -736,7 +736,9 @@ def read_reward_slot(image):
     if ink is None:
         return ''
     prepared = ImageOps.expand(prepared.crop(ink), border=5, fill=255)
-    prepared = prepared.resize((prepared.width * 2, prepared.height * 2))
+    # Bilinear edges keep bilingual Tesseract from misreading Cyrillic
+    # glyphs as Latin on the binary title mask (e.g. Сома → Coma).
+    prepared = prepared.resize((prepared.width * 2, prepared.height * 2), Image.Resampling.BILINEAR)
     pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
     try:
         # Russian-first can render the English word Prime as Cyrillic Рите

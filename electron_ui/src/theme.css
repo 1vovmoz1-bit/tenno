@@ -9,7 +9,6 @@
 /* WUKONG COMMAND CENTER: overview only. Other pages preserve current styles. */
 .wukong-overview{background:#080f17}
 .wukong-overview .sidebar{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,#08121b 0%,#0d1923 53%,#090d10 100%);border-right:1px solid #9f743e}
-.wukong-overview .sidebar:before{content:"";position:absolute;inset:auto -12px 0 -12px;height:68%;background:url('/wukong/hero/sidebar-landscape.webp') center bottom/155% auto no-repeat;opacity:.75;z-index:-1;mask-image:linear-gradient(transparent,#000 34%)}
 .wukong-overview .sidebar:after{content:"";pointer-events:none;position:absolute;inset:0;border-right:1px solid #edb864;background:linear-gradient(180deg,transparent 0%,rgba(7,13,17,.1) 52%,rgba(7,13,17,.08) 100%);z-index:-1}
 .wukong-overview .sidebar nav button.active{background:linear-gradient(100deg,rgba(177,119,44,.36),rgba(40,32,23,.76));border:1px solid #cd9b53;border-left:3px solid #ffcf75;box-shadow:0 0 17px rgba(238,173,70,.14),inset 0 0 12px rgba(230,160,54,.1)}
 .wukong-overview .workspace{padding:18px 26px 42px;background:radial-gradient(ellipse at 60% 0,rgba(110,70,24,.13),transparent 48%),#080f17}
@@ -33,7 +32,7 @@
   margin:7px -5px 15px;display:flex;align-items:center;
   overflow:hidden;position:relative;border-radius:7px;
   border:1px solid rgba(202,148,72,.77);
-  background:linear-gradient(90deg,#081119 0%,rgba(8,17,25,.82) 23%,rgba(8,17,25,.07) 58%,rgba(8,17,25,.15)),url('/wukong/hero/banner-atmosphere.webp') center 49%/cover no-repeat;
+  background:linear-gradient(90deg,#081119 0%,rgba(8,17,25,.82) 23%,rgba(8,17,25,.07) 58%,rgba(8,17,25,.15));
   box-shadow:inset 0 1px rgba(255,223,145,.3),inset 0 -18px 25px rgba(5,10,17,.65),0 7px 24px rgba(0,0,0,.43),0 0 22px rgba(181,118,43,.1);
 }
 .wukong-hero::before{
@@ -664,11 +663,6 @@
 @media(prefers-reduced-motion:reduce){.ux-order-panel-animate{animation:none}}
 
 /* Compact opt-in diagnostic view for Russian mod text; no visual change until expanded. */
-.tenno-mod-log{margin-top:12px;color:#a9bcc6;font-size:12px;border-top:1px solid #425062;padding-top:8px}
-.tenno-mod-log summary{cursor:pointer;color:#dfb576;padding:5px 0;user-select:none}
-.tenno-mod-log-actions{display:flex;gap:6px;margin:7px 0}
-.tenno-mod-log-actions button{flex:1;padding:6px 8px;font-size:11px;border:1px solid #715c3b;background:#152732;color:#f0d6ad;border-radius:4px}
-.tenno-mod-log pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:145px;overflow:auto;padding:8px;background:#07131c;border:1px solid #304753;border-radius:4px;color:#c0ced4;font:10px/1.55 Consolas,monospace}
 
 /* Adaptive mod text: keep the existing artwork/frame, never let Russian text
    invade the fusion/rarity strip. Actual glyph measurements select the size. */
@@ -730,8 +724,26 @@
 .fissures .fissure-mode{display:block;margin-top:4px;font-size:10px;line-height:1.2;color:#a8b9c2;white-space:nowrap}
 .fissures .fissure-mode.fissure-steel{color:#eac185;font-weight:650}
 .fissures .fissure-mode.fissure-mode-unknown{color:#8b9da7}
-.fissures tr.fissure-featured td:first-child{box-shadow:inset 2px 0 #c49a61}
-.fissures tr.fissure-featured .fissure-tier{color:#f0c78c}
+.fissures .fissure-id{display:flex;align-items:center;gap:9px}
+.fissures [data-tier="requiem"]{--rune:#ffb1b8;--flare:#fc4e6544;--haze:#422433}
+.fissures [data-tier="omnia"]{--rune:#89f4e3;--flare:#1fe2c74d;--haze:#103e45}
+.fissures .fissure-id svg{flex:none;width:30px;color:var(--rune);filter:drop-shadow(0 0 5px currentColor)}
+#tenno-archive .fissures tr[data-tier]:not([data-tier=""]){
+  background:radial-gradient(ellipse 138px 65px at 24px 50%,var(--flare),transparent),
+    linear-gradient(105deg,var(--haze),#132630 78%,var(--haze))
+}
+#tenno-archive .fissures td{background:transparent;padding:9px 10px;font-size:13px}
+#tenno-archive .fissures .fissure-tier{color:var(--rune,#e6e9e9);font-size:14px;font-weight:700}
+#tenno-archive .fissures .fissure-mode{font-size:11px}
+#tenno-archive .fissures td:last-child{color:var(--rune,#e6e9e9);font-weight:600}
+#tenno-archive .fissures :is(td,th):last-child{text-align:right}
+#tenno-archive .fissures th{position:sticky;top:0;z-index:2;background:#10232b;box-shadow:0 -5px #10232b}
+#tenno-archive .fissures table{border-spacing:0 4px;border-collapse:separate}
+@media(max-width:1200px){
+  #tenno-archive .fissures :is(td,th){padding:8px 5px}
+  .fissures .fissure-id{gap:5px}
+  .fissures .fissure-id svg{width:22px}
+}
 @media(max-width:600px){.world-cycle-line{grid-template-columns:minmax(65px,1fr) minmax(50px,auto);}.world-cycle-line time{grid-column:2;grid-row:2;}.world-cycle-line span{grid-row:1 / span 2}}
 
 /* My Orders: fixed-size context with internal scroll and read-only price analysis. */

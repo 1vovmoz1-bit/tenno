@@ -32,6 +32,20 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(loaded.items[1].equipped_quantity, 1)
         self.assertEqual(loaded.items[1].rank, 0)
         self.assertTrue(saved)
+    def test_warm_snapshot_restores_display_names_only(self):
+        sn = self.sample()
+        item = sn.items[0]
+        attach_catalog([item], [dict(id='wfm-id', slug='wfm_listing', gameRef=item.game_ref,
+            i18n={'en': {'name': 'Display Title'}, 'ru': {'name': 'Чертёж детали'}},
+            aliases=['Альтернативное название'])])
+        save_last_snapshot(sn, self.path)
+        restored, _ = load_last_snapshot(self.path)
+        row = restored.items[0]
+        self.assertEqual((row.name, row.name_ru, row.name_en, row.aliases),
+                         ('Чертёж детали', 'Чертёж детали', 'Display Title', ['Альтернативное название']))
+        self.assertEqual((row.slug, row.market_id, row.tradable), ('', '', None))
+        self.assertFalse(restored.verified_for_trading)
+
     def test_cache_never_contains_ids_or_auth_data(self):
         sn = self.sample()
         save_last_snapshot(sn, self.path)
@@ -96,6 +110,16 @@ class NameResolutionTests(unittest.TestCase):
             ref = original[0]['uniqueName'].lower()
             self.assertEqual(data[ref]['name'], 'Lith C3 Relic (Exceptional)')
             self.assertEqual(data[ref]['imageName'], 'lith-c3-relic.png')
+
+    def test_original_inventory_title_and_alias_survive_rebinding_without_game_name(self):
+        item = Item('r', 'Recipes', '/Lotus/Types/Recipes/Part', 2, name='Original Inventory Title')
+        market = dict(id='wfm-id', slug='wfm_part', gameRef=item.game_ref,
+                      i18n={'en': {'name':'Market Title'}}, aliases=['Public Alias'])
+        metadata = {item.game_ref.lower(): {'name_ru':'Чертёж детали'}}
+        for _ in range(2):
+            attach_catalog([item], [market], metadata=metadata)
+            self.assertEqual((item.name, item.name_en, item.game_name), ('Чертёж детали', 'Market Title', ''))
+            self.assertEqual(set(item.aliases), {'Original Inventory Title', 'Public Alias'})
 
     def test_stored_name_survives_wfm_remap(self):
         it=Item('x','MiscItems','/Lotus/Types/Items/MiscItems/Ferrite',2)

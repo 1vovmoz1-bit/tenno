@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 466 52" role="img" aria-label="Tenno Trade">
+  <title>Tenno Trade</title>
+  <defs>
+    <linearGradient id="gold" x2="0" y2="100%">
+      <stop stop-color="#b58a4c"/>
+      <stop offset=".18" stop-color="#f8dda0"/>
+      <stop offset=".42" stop-color="#fff0c7"/>
+      <stop offset=".68" stop-color="#e0b370"/>
+      <stop offset=".85" stop-color="#c49354"/>
+      <stop offset="1" stop-color="#f1d594"/>
+    </linearGradient>
+    <path id="T" d="M1 1Q4 3 10 3H31Q37 3 40 1L41 15H39L34 7H24V41L31 46H10L17 41V7H7L2 15H0Z"/>
+    <path id="E" d="M0 7H29L30 17H28L24 10H11V24H22L25 19H26V32H25L22 27H11V42H25L30 34H32L30 46H0L5 42V11Z"/>
+    <path id="N" d="M0 7H11L33 35V11L27 7H42L37 11V48H35L9 16V42L15 46H0L5 42V11Z"/>
+  </defs>
+  <g fill="url(#gold)" fill-rule="evenodd">
+    <use href="#T" x="1"/>
+    <use href="#E" x="49"/>
+    <use href="#N" x="88"/>
+    <use href="#N" x="136"/>
+    <path transform="translate(8)" d="M197 6C209 6 217 14 217 26C217 38 209 47 197 47S177 39 177 27S185 6 197 6ZM196 9C188 9 184 16 184 26S189 44 198 44C206 44 210 37 210 27S205 9 196 9Z"/>
+    <use href="#T" x="246"/>
+    <path transform="translate(14)" d="M280 7H298C307 7 312 11 312 17C312 23 308 26 302 28L312 41L320 47C312 47 308 46 304 41L295 29H291V42L297 46H280L285 42V11ZM291 10V26H296C302 26 305 23 305 18C305 13 302 10 296 10Z"/>
+    <path transform="translate(16)" d="M320 46L325 42L340 5H342L357 42L362 46H345L350 42L346 32H333L329 42L334 46ZM334 29H345L339.5 15Z"/>
+    <path transform="translate(18)" d="M365 7H382C397 7 405 14 405 26C405 39 396 46 382 46H365L370 42V11ZM376 10V42L382 43C392 43 398 37 398 27C398 16 392 10 381 10Z"/>
+    <use href="#E" x="432"/>
+  </g>
+</svg>

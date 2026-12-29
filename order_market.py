@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 import threading
 import time
+from collections import OrderedDict
+from concurrent.futures import Future
 from datetime import datetime, timezone
 from statistics import mean, median
 from urllib.parse import quote
@@ -18,18 +20,18 @@ _IDENTIFIER = re.compile(r'^[a-zA-Z0-9_-]{1,128}$')
 _ONLINE = {'online', 'ingame', 'in_game'}
 
 
-def _variant_match(row, variant):
-    for field in ('rank', 'charges', 'subtype'):
+def _variant_match(row, variant, *, exact=False):
+    for field in ('rank', 'charges', 'subtype', 'amber_stars', 'cyan_stars'):
         requested = variant.get(field)
         if requested is None or requested == '':
             continue
-        if field in ('rank', 'charges'):
+        if field != 'subtype':
             if type(requested) is not int or not 0 <= requested <= 100:
                 return False
             actual = row.get(field)
-            if actual is None and field == 'rank' and requested == 0:
+            if not exact and actual is None and field == 'rank' and requested == 0:
                 actual = 0  # WFM may omit the default unranked variant.
-            if actual != requested:
+            if type(actual) is not int or actual != requested:
                 return False
         elif str(row.get(field) or '') != str(requested):
             return False
@@ -83,38 +85,56 @@ def price_guidance(market, *, own_price, own_per_trade=1, side='sell'):
                        'Твоя цена близка к текущему конкурентному диапазону.')}
 
 
-def parse_market_orders(payload, *, variant=None, own_name='', max_list=12):
+def _listings(payload):
     data = payload.get('data') if isinstance(payload, dict) else None
-    if not isinstance(data, list):
+    if not isinstance(data, list) or payload.get('error'):
         raise ValueError('WFM не вернул список объявлений')
-    variant = variant or {}
-    entries = {'buy': [], 'sell': []}
-    for order in data[:4000]:
-        if not isinstance(order, dict) or order.get('type') not in entries:
-            continue
-        if not _variant_match(order, variant):
+    entries = []
+    for order in data:
+        if not isinstance(order, dict) or order.get('type') not in ('buy', 'sell') or order.get('visible') is False:
             continue
         user = order.get('user') if isinstance(order.get('user'), dict) else {}
         name = user.get('ingameName') or user.get('slug') or ''
         if not isinstance(name, str):
             name = ''
         slug = user.get('slug') if isinstance(user.get('slug'), str) else ''
-        if own_name and (slug.casefold() == own_name.casefold() or name.casefold() == own_name.casefold()):
-            continue
         price = order.get('platinum')
         qty = order.get('quantity')
-        batch = order.get('perTrade') or 1
-        if type(price) is not int or not 1 <= price <= 900000 or type(batch) is not int or batch < 1:
+        batch = order.get('perTrade')
+        if batch is None:
+            batch = 1
+        if type(price) is not int or not 1 <= price <= 900000 or type(batch) is not int or not 1 <= batch <= 6:
             continue
         if type(qty) is not int or qty < 1:
             continue
-        status = str(user.get('status') or 'offline').lower()
-        entries[order['type']].append({
+        status = str(user.get('status') or '').lower()
+        listing = {
             'name': name[:90] or 'Игрок WFM', 'slug': slug[:128],
-            'status': status if status in _ONLINE else 'offline',
+            'status': status if status == 'offline' or status in _ONLINE else 'unknown',
             'platinum': price, 'per_trade': batch, 'unit_price': round(price / batch, 2),
             'quantity': qty, 'updated_at': _updated_timestamp(order),
-        })
+            'subtype': order.get('subtype') if isinstance(order.get('subtype'), str) else None,
+            'link': 'https://warframe.market/profile/' + quote(slug, safe='') if _IDENTIFIER.fullmatch(slug) else None,
+        }
+        for field, remote in (('rank', 'rank'), ('charges', 'charges'),
+                              ('amber_stars', 'amberStars'), ('cyan_stars', 'cyanStars')):
+            value = order.get(remote)
+            if value is not None and (type(value) is not int or value < 0):
+                break
+            listing[field] = value
+        else:
+            entries.append((order['type'], listing))
+    return entries
+
+
+def _summarize(listings, *, variant, own_name, max_list, include_book=False):
+    entries = {'buy': [], 'sell': []}
+    own = own_name.casefold()
+    for side, row in listings:
+        if own and own in (row['slug'].casefold(), row['name'].casefold()):
+            continue
+        if _variant_match(row, variant, exact=include_book):
+            entries[side].append(row)
     sell_online = [r for r in entries['sell'] if r['status'] in _ONLINE]
     buy_online = [r for r in entries['buy'] if r['status'] in _ONLINE]
     buying = sorted(entries['buy'], key=lambda r:(r['status'] not in _ONLINE, -r['unit_price']))
@@ -136,7 +156,7 @@ def parse_market_orders(payload, *, variant=None, own_name='', max_list=12):
     else:
         recent = sorted(sell_online, key=lambda r:r['unit_price'])[:3]
         recent_type = 'lowest'
-    return {
+    result = {
         'average_sell': round(mean(x['unit_price'] for x in sell_online), 1) if sell_online else None,
         'sell_online_count': len(sell_online),
         'best_sell': min((x['unit_price'] for x in sell_online), default=None),
@@ -153,33 +173,86 @@ def parse_market_orders(payload, *, variant=None, own_name='', max_list=12):
         'checked': time.time(),
     }
 
+    if include_book:
+        selling = sorted(entries['sell'], key=lambda r: (r['status'] not in _ONLINE, r['unit_price']))
+        def book_rows(sorted_rows):
+            return [dict(row, unit_price=row['platinum'] / row['per_trade']) for row in sorted_rows[:40]]
+        result.update(buyers=book_rows(buying), sellers=book_rows(selling), sell_total=len(selling))
+    return result
+
+
+def parse_market_orders(payload, *, variant=None, own_name='', max_list=12):
+    return _summarize(_listings(payload), variant=variant or {}, own_name=own_name, max_list=max_list)
+
 
 class PublicOrderMarket:
     def __init__(self, *, loader=request_json, clock=time.time, ttl=90):
-        self.loader=loader
-        self.clock=clock
-        self.ttl=ttl
-        self.lock=threading.RLock()
-        self.cache={}
+        self.loader = loader
+        self.clock = clock
+        self.ttl = ttl
+        self.lock = threading.RLock()
+        self.cache = OrderedDict()
+        self.pending = {}
+        self.retry = set()
 
-    def fetch(self, *, item_id='', slug='', rank=None, charges=None, subtype=None, own_name='', force=False):
+    def _snapshot(self, path, force):
+        with self.lock:
+            cached = self.cache.get(path)
+            if not force and cached and path not in self.retry and 0 <= self.clock() - cached[0] < self.ttl:
+                self.cache.move_to_end(path)
+                return cached
+            future = self.pending.get(path)
+            if future is None:
+                self.pending[path] = future = Future()
+                leader = True
+            else:
+                leader = False
+        if not leader:
+            return future.result()
+        try:
+            rows = _listings(self.loader(BASE + path))
+            snapshot = self.clock(), rows
+            with self.lock:
+                self.retry.discard(path)
+                self.cache[path] = snapshot
+                self.cache.move_to_end(path)
+                while len(self.cache) > 100 or sum(len(value[1]) for value in self.cache.values()) > 24000:
+                    removed, _ = self.cache.popitem(last=False)
+                    self.retry.discard(removed)
+            future.set_result(snapshot)
+            return snapshot
+        except Exception as exc:
+            with self.lock:
+                if path in self.cache:
+                    self.retry.add(path)
+            future.set_exception(exc)
+            raise
+        finally:
+            with self.lock:
+                del self.pending[path]
+
+    def fetch(self, *, item_id='', slug='', rank=None, charges=None, subtype=None, own_name='', force=False,
+              amber_stars=None, cyan_stars=None, include_book=False, allow_stale=False):
         if item_id and _IDENTIFIER.fullmatch(item_id):
-            path='/orders/itemId/'+quote(item_id, safe='')
+            path = '/orders/itemId/' + quote(item_id, safe='')
         elif slug and _IDENTIFIER.fullmatch(slug):
-            path='/orders/item/'+quote(slug, safe='')
+            path = '/orders/item/' + quote(slug, safe='')
         else:
             raise ValueError('Нет достоверного идентификатора предмета WFM')
-        variant={'rank':rank,'charges':charges,'subtype':subtype}
-        key=(path,rank,charges,subtype,own_name.casefold())
-        with self.lock:
-            cached=self.cache.get(key)
-            if not force and cached and self.clock()-cached[0]<self.ttl:
-                return dict(cached[1])
-        data=self.loader(BASE+path)
-        parsed=parse_market_orders(data,variant=variant,own_name=own_name)
-        parsed['checked']=self.clock()
-        with self.lock:
-            self.cache[key]=(self.clock(),parsed)
-            if len(self.cache)>1000:
-                self.cache={k:v for k,v in self.cache.items() if self.clock()-v[0]<self.ttl}
-        return dict(parsed)
+        stale = False
+        try:
+            checked, rows = self._snapshot(path, force)
+        except (OSError, RuntimeError, ValueError):
+            with self.lock:
+                cached = self.cache.get(path)
+            if not allow_stale or cached is None:
+                raise
+            checked, rows = cached
+            stale = True
+        variant = {'rank': rank, 'charges': charges, 'subtype': subtype,
+                   'amber_stars': amber_stars, 'cyan_stars': cyan_stars}
+        result = _summarize(rows, variant=variant, own_name=own_name, max_list=12, include_book=include_book)
+        result['checked'] = checked
+        if include_book:
+            result.update(stale=stale, ttl=self.ttl)
+        return result

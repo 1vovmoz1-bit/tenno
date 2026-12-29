@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
 from resource_guide import FISH, MINERALS, guide_for
+from catalog_sources_ru import PARTS, source_ru
 
 CATEGORIES = ('Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
               'Arch-Melee', 'Archwing', 'SentinelWeapons', 'Fish', 'Resources')
@@ -27,30 +28,82 @@ def _str(value, size=180):
     return value.strip()[:size] if isinstance(value, str) else ''
 
 
-def _acquisition(item):
-    """Hints come from source drop tables; absence must stay unknown."""
-    sources = []
-    def collect(drops):
-        if isinstance(drops, list):
-            for drop in drops:
-                if not isinstance(drop, dict):
-                    continue
-                location = _str(drop.get('location'), 100)
-                if location and location not in sources:
-                    sources.append(location)
-                if len(sources) >= 3:
-                    return
-    collect(item.get('drops'))
-    for component in (item.get('components') or [])[:12]:
-        if isinstance(component, dict):
-            collect(component.get('drops'))
-        if len(sources) >= 3:
+def _locations(drops):
+    result = []
+    for drop in drops if isinstance(drops, list) else ():
+        if not isinstance(drop, dict):
+            continue
+        location = _str(drop.get('location'), 110)
+        # One relic can have four refinement rows for the same reward.
+        match = re.fullmatch(r'(Lith|Meso|Neo|Axi|Requiem) (\w+) Relic(?: \(\w+\))?', location)
+        if match:
+            era = {'Lith':'Лит', 'Meso':'Мезо', 'Neo':'Нео', 'Axi':'Акси', 'Requiem':'Реквием'}
+            location = 'Реликвия ' + era[match[1]] + ' ' + match[2]
+        location = location.replace(', Rotation ', ', ротация ')
+        if location and location not in result:
+            result.append(location)
+        if len(result) == 3:
             break
-    if sources:
-        return 'Источники частей: ' + ', '.join(sources)
-    if item.get('isPrime') is True:
-        return 'Prime: чертежи и части обычно получают из реликвий; уточни доступность на Wiki.'
-    return 'Точный способ получения не указан в каталоге; см. Wiki.'
+    return result
+
+
+def _parts(item):
+    parts = item.get('components')
+    return [v for v in parts[:24] if isinstance(v, dict)] if isinstance(parts, list) else []
+
+
+def _acquisition(item):
+    lines = _locations(item.get('drops'))
+    for part in _parts(item):
+        lines.extend(_locations(part.get('drops')))
+    hints = []
+    tags = item.get('tags')
+    if isinstance(tags, list):
+        for tag, title in [('Kuva Lich', 'Лич Кувы'), ('Technocyte Coda', 'Техноцит Кода'),
+                           ('Baro', 'Баро Ки’Тиир'), ('Syndicate', 'Синдикаты'),
+                           ('Invasion Reward', 'Награда за вторжение')]:
+            if tag in tags:
+                hints.append(title)
+    if any('/ClanTech/' in _str(v.get('uniqueName')) for v in _parts(item)):
+        hints.append('Исследование в додзё клана')
+    if lines:
+        hints.append(' · '.join(dict.fromkeys(lines))[:320])
+    # Blueprint cost alone does not distinguish the market from dojo research.
+    cost = item.get('bpCost')
+    if type(cost) is int and cost > 0:
+        hints.append('Чертёж — ' + f'{cost:,}'.replace(',', ' ') + ' кр.')
+    market = item.get('marketCost')
+    if not hints and type(market) is int and market > 0:
+        hints.append(f'Магазин — {market} пл.')
+    if not hints and len(_parts(item)) > 1 and item.get('buildPrice'):
+        hints.append('Сборка в кузнице')
+    return '\n'.join(hints)
+
+
+def _component_sources(rows):
+    parts = {}
+    for part in rows:
+        key = _normalized_ref(part['ref'])
+        locations = part.get('locations')
+        if isinstance(locations, list) and all(isinstance(v, str) for v in locations):
+            parts[key] = PARTS.get(part['name'], part['name']) + ' — ' + ', '.join(map(source_ru, locations))
+    return parts
+
+
+def _merge_sources(rows, components):
+    index = _component_sources(components)
+    for row in rows:
+        keys = row.pop('_component_refs', [])
+        lines = list(dict.fromkeys(index[key] for key in keys if isinstance(key, str) and key in index))
+        hint = source_ru(row.get('acquisition') or '')
+        # A stale pre-join cache can still be opened offline.
+        if hint.startswith(('Точный способ получения не указан', 'Prime: чертежи и части')):
+            hint = ''
+        if lines:
+            if hint.startswith(('Сборка в кузнице', 'Магазин —')):
+                hint = ''
+            hint = '\n'.join(filter(None, [hint, *lines[:6]]))
+        row['acquisition'] = hint
 
 
 def compact(category, items):
@@ -61,6 +114,11 @@ def compact(category, items):
             continue
         ref, name = item.get('uniqueName'), _str(item.get('name'))
         if not isinstance(ref, str) or not ref.startswith('/Lotus/') or not name:
+            continue
+        if category == 'Components':
+            locations = _locations(item.get('drops'))
+            if locations:
+                result.append({'ref': ref, 'category': category, 'name': name, 'locations': locations})
             continue
         guide = guide_for(category, name) if category in ('Fish', 'Resources') else None
         if category in ('Fish', 'Resources') and guide is None:
@@ -93,6 +151,9 @@ def compact(category, items):
             'statusChance': item.get('procChance') if not guide and type(item.get('procChance')) in (int, float) else None,
             'tradable': item.get('tradable') is True,
         }
+        if not guide:
+            info['_component_refs'] = [_normalized_ref(v['uniqueName']) for v in _parts(item)
+                                  if isinstance(v.get('uniqueName'), str) and v['uniqueName'].startswith('/Lotus/')]
         if guide:
             info.update(guide)
         result.append(info)
@@ -116,7 +177,9 @@ def _cached_category(file):
 def _read_category(category, directory, refresh=False, local_only=False, stale=None):
     file = directory / (category + '.json')
     previous = _cached_category(file)
-    if previous is not None and not refresh and time.time() - file.stat().st_mtime < TTL:
+    legacy = (previous and category not in ('Fish', 'Resources', 'Components')
+              and '_component_refs' not in previous[0])
+    if previous is not None and not legacy and not refresh and time.time() - file.stat().st_mtime < TTL:
         return previous
     if local_only:
         if previous is None:
@@ -159,14 +222,18 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
 
 
 def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None):
-    all_rows, failed = [], []
+    all_rows, failed, components = [], [], []
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='tenno-encyclopedia') as workers:
-        jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale):cat for cat in CATEGORIES}
+        jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale):cat for cat in (*CATEGORIES, 'Components')}
         for job in as_completed(jobs):
             try:
-                all_rows.extend(job.result())
+                if jobs[job] == 'Components':
+                    components = job.result()
+                else:
+                    all_rows.extend(job.result())
             except Exception:
                 failed.append(jobs[job])
+    _merge_sources(all_rows, components)
     # The shipped reference is independently usable on a first, offline launch.
     # Preserve canonical IDs and media from WFCD whenever those records exist.
     guides = {**FISH, **MINERALS}
@@ -243,6 +310,11 @@ def guide_catalog(rows, known_revision, failed, stale):
     digest = hashlib.blake2b(digest_size=16)
     for index, row in enumerate(rows):
         public = {field: row[field] for field in GUIDE_FIELDS if isinstance(row.get(field), str)}
+        # Keep the existing public schema while displaying the same RU copy as the database.
+        if row.get('description_ru'):
+            public['description'] = row['description_ru']
+        elif 'description' in public and not re.search('[а-яё]', public['description'], re.I):
+            public.pop('description')
         digest.update(json.dumps(public, ensure_ascii=True, separators=(',', ':')).encode('ascii'))
         digest.update(b'\n')
         rows[index] = public

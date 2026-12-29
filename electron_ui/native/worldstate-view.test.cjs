@@ -62,6 +62,13 @@ test('Requiem/Omnia remain at top regardless of timer and stable within tier',as
   assert.deepEqual(sortFissures(null),[]);
 });
 
+test('special fissures keep distinct marks for localized and English tiers', async()=>{
+  const {fissureAccent}=await view;
+  for (const tier of ['Омния','Omnia']) assert.equal(fissureAccent({tier}),'omnia');
+  for (const name of ['Реквием','Requiem']) assert.equal(fissureAccent({name}),'requiem');
+  for (const tier of ['Лит','Neo',null]) assert.equal(fissureAccent({tier}),'');
+});
+
 test('mode says Steel Path only when API explicitly supplies true',async()=>{
   const {fissureMode}=await view;
   assert.equal(fissureMode(true),'Стальной путь');

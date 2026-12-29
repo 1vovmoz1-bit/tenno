@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {API,forwardApiCall}=require('./api-commands.cjs');
 const ui=fs.readFileSync(path.resolve(__dirname,'../src/App.svelte'),'utf8');
+const market=fs.readFileSync(path.resolve(__dirname,'../src/MarketTerminal.svelte'),'utf8');
 const main=fs.readFileSync(path.resolve(__dirname,'main.cjs'),'utf8');
 const bridge=fs.readFileSync(path.resolve(__dirname,'../../electron_bridge.py'),'utf8');
 
@@ -45,3 +46,14 @@ test('real IPC forwarder sends previously blocked requests to Python engine',asy
 });
 
 test('item database read-only command is on allowlist', async()=>{assert.ok(API.has('item_database'));const r=await forwardApiCall({request:async(c)=>({command:c})},'item_database',{});assert.equal(r.data.command,'item_database');});
+
+test('terminal reads, preview and ticket confirmation are explicit; direct mutations stay closed', async()=>{
+  for(const name of ['market_search','market_book','market_preview','market_confirm']){
+    assert.ok(market.includes("call('"+name+"'"));
+    assert.ok(bridge.includes("'"+name+"':"));
+    const reply=await forwardApiCall({request:async(c,a)=>[c,a]},name,{item_id:'тест'});
+    assert.deepEqual(reply,{ok:true,data:[name,{item_id:'тест'}]});
+  }
+  for(const name of ['order_update','order_close','order_delete','publish'])
+    assert.equal(API.has(name),false);
+});

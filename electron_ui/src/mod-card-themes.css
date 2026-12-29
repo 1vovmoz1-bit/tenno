@@ -368,6 +368,8 @@
 }
 .tenno-item-dialog .tenno-mod-card .tenno-mod-name {
   padding-top:10px;
+  /* Keep long titles wheel-scrollable without overlaying the last glyph. */
+  scrollbar-width:none;
   background:none;
 }
 .tenno-item-dialog .tenno-mod-card .tenno-mod-name::after {

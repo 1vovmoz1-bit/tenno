@@ -6,9 +6,8 @@
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"] {
   --frame-height:418px;
   --frame-top:5px;
-  --panel:158px;
+  --panel:209px;
   --art-pos:30%;
-  --tint-opacity:.31;
   --crest-image:none;
   --crest-width:79px;
   --crest-height:40px;
@@ -81,7 +80,7 @@
     object-position:50% var(--art-pos);
     filter:none;
   }
-  & .tenno-mod-image > span:not(.tenno-mod-wash):not(.tenno-mod-light) {position:absolute;inset:0;display:grid;place-items:center}
+  & .tenno-mod-image > span {position:absolute;inset:0;display:grid;place-items:center}
   & .tenno-mod-image::before {content:none}
   & .tenno-mod-image::after {
     content:"";
@@ -90,18 +89,6 @@
     background:linear-gradient(to bottom,#080c153d,transparent 14%,transparent 86%,#080b1122),
       linear-gradient(90deg,#090b1122,transparent 8% 92%,#090b1122);
     box-shadow:inset 0 2px 6px #000b;
-  }
-  & .tenno-mod-image .tenno-mod-wash,
-  & .tenno-mod-image .tenno-mod-light {
-    position:absolute;inset:0;
-    pointer-events:none;
-    background:var(--tint);
-    mix-blend-mode:color;
-    opacity:var(--tint-opacity);
-  }
-  & .tenno-mod-image .tenno-mod-light {
-    background:radial-gradient(ellipse 75% 100% at 43% 46%,transparent 36%,var(--tint));
-    mix-blend-mode:screen;opacity:.27;
   }
   & .tenno-mod-crest {
     z-index:4;
@@ -134,7 +121,7 @@
   & .tenno-mod-rank .tenno-mod-rank-value {
     position:absolute;
     left:9px;top:calc(var(--frame-top) + 15px);
-    font-size:10px;font-weight:700;letter-spacing:.5px;
+    font-size:11px;font-weight:700;letter-spacing:.4px;
     line-height:14px;color:var(--paper);
     text-shadow:0 1px 2px #000;
   }
@@ -154,7 +141,9 @@
   }
   & .tenno-mod-rank .tenno-mod-drain {right:20px;min-width:18px;font-size:16px}
   & .tenno-mod-rank .tenno-mod-polarity {right:7px;min-width:12px;font-size:14px}
-  & .tenno-mod-rank .tenno-mod-unknown {opacity:.55}
+  & .tenno-mod-rank .tenno-mod-unknown {opacity:.65}
+  & .tenno-mod-rank:not(:has(.tenno-mod-drain)) .tenno-mod-polarity{right:18px}
+  & .tenno-mod-rank:not(:has(.tenno-mod-polarity)) .tenno-mod-drain {right:16px}
   & .tenno-mod-copy {
     z-index:3;left:9px;right:9px;
     top:calc(100% - var(--panel) - 7px);bottom:62px;
@@ -169,11 +158,13 @@
     flex:0 0 auto;
     max-width:100%;
     max-height:54px;
+    width:100%;
+    overflow-wrap:anywhere;
     overflow:auto;
     margin:0;padding:0;
     background:none;
     color:var(--paper);
-    font:400 21px/1.14 'Roboto','Segoe UI',system-ui,sans-serif;
+    font:600 19px/1.18 'Manrope','Segoe UI',system-ui,sans-serif;
     letter-spacing:-.4px;
     text-shadow:0 1px 2px #000;
     text-wrap:balance;
@@ -187,7 +178,7 @@
     display:grid;align-content:safe center;
     border:0;
     color:var(--paper);
-    font:400 15px/1.2 'Roboto','Segoe UI',system-ui,sans-serif;
+    font:500 15px/1.2 'Manrope','Segoe UI',system-ui,sans-serif;
     text-shadow:0 1px 2px #000;
     overflow:auto;
   }
@@ -205,7 +196,7 @@
     filter:drop-shadow(0 1px 1px #000b);
     box-shadow:none;
     color:var(--paper);
-    font:700 12px/1 'Roboto','Segoe UI',system-ui,sans-serif;
+    font:700 12px/1 'Manrope','Segoe UI',system-ui,sans-serif;
     letter-spacing:.45px;
   }
   & .tenno-mod-type::before,
@@ -241,7 +232,7 @@
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-rarity="common"] {
-  --tone:#402e29;--lo:#241b1b;--paper:#ffddca;--ink:#e9c2ad;--tint:#ca6935;
+  --tone:#402e29;--lo:#241b1b;--paper:#ffddca;--ink:#e9c2ad;
   --capacity-plate:url('/wukong/mod-frames/reference/capacity-common.svg');
   --type-plate:url('/wukong/mod-frames/reference/category-common.svg');
 }
@@ -262,7 +253,7 @@
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"]:is([data-mod-rarity="uncommon"],[data-mod-rarity="unknown"]) {
-  --tone:#29323f;--lo:#19212a;--paper:#edf2ff;--ink:#cdd8ea;--tint:#486ac6;
+  --tone:#29323f;--lo:#19212a;--paper:#edf2ff;--ink:#cdd8ea;
   --capacity-plate:url('/wukong/mod-frames/reference/capacity-uncommon.svg');
   --type-plate:url('/wukong/mod-frames/reference/category-uncommon.svg');
 }
@@ -283,7 +274,7 @@
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-rarity="rare"] {
-  --tone:#493923;--lo:#281c12;--paper:#fff0ce;--ink:#ffdda3;--tint:#ecac24;
+  --tone:#493923;--lo:#281c12;--paper:#fff0ce;--ink:#ffdda3;
   --capacity-plate:url('/wukong/mod-frames/reference/capacity-rare.svg');
   --type-plate:url('/wukong/mod-frames/reference/category-rare.svg');
 }
@@ -304,7 +295,7 @@
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-rarity="legendary"] {
-  --tone:#173538;--lo:#07151b;--paper:#ecfffc;--ink:#c4f7f1;--tint:#69dcf4;
+  --tone:#173538;--lo:#07151b;--paper:#ecfffc;--ink:#c4f7f1;
   --capacity-plate:url('/wukong/mod-frames/reference/capacity-legendary.svg');
   --type-plate:url('/wukong/mod-frames/reference/category-legendary.svg');
 }
@@ -325,59 +316,71 @@
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="amar"] {
-  --panel:213px;--art-pos:27%;--tint-opacity:0.13;
+  --panel:213px;--art-pos:27%;
   --crest-image:url('/wukong/mod-frames/reference/crest-amars_anguish.webp');
   --crest-width:123px;--crest-height:41.8849px;--crest-top:1px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="boreal"] {
-  --panel:196px;--art-pos:10%;--tint-opacity:0.14;
+  --panel:209px;--art-pos:10%;
   --crest-image:url('/wukong/mod-frames/reference/crest-boreals_hatred.webp');
   --crest-width:131px;--crest-height:39.9526px;--crest-top:1px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="nira"] {
-  --panel:196px;--art-pos:10%;--tint-opacity:0.12;
+  --panel:209px;--art-pos:10%;
   --crest-image:url('/wukong/mod-frames/reference/crest-niras_contempt.webp');
   --crest-width:125px;--crest-height:40.8007px;--crest-top:1px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="plain"][data-mod-rarity="common"] {
-  --panel:146px;--art-pos:22%;--tint-opacity:0.19;
+  --panel:209px;--art-pos:22%;
   --crest-image:url('/wukong/mod-frames/reference/crest-vitality.svg');
   --crest-width:79px;--crest-height:40px;--crest-top:0px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="plain"][data-mod-rarity="rare"] {
-  --panel:158px;--art-pos:30%;--tint-opacity:0.47;
+  --panel:209px;--art-pos:30%;
   --crest-image:url('/wukong/mod-frames/reference/crest-vigor.svg');
   --crest-width:79px;--crest-height:40px;--crest-top:0px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="aura"] {
-  --panel:158px;--art-pos:0%;--tint-opacity:0.28;
+  --panel:209px;--art-pos:0%;
   --crest-image:url('/wukong/mod-frames/reference/crest-physique.svg');
   --crest-width:79px;--crest-height:40px;--crest-top:0px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="gladiator"] {
-  --panel:197px;--art-pos:18%;--tint-opacity:0.31;
+  --panel:209px;--art-pos:18%;
   --crest-image:url('/wukong/mod-frames/reference/crest-gladiator_resolve.webp');
   --crest-width:117px;--crest-height:33.2675px;--crest-top:1px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="umbral"] {
-  --panel:213px;--art-pos:0%;--tint-opacity:0.26;
+  --panel:213px;--art-pos:0%;
   --crest-image:url('/wukong/mod-frames/reference/crest-umbral_vitality.webp');
   --crest-width:112px;--crest-height:32.6897px;--crest-top:0px;
 }
 
 .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"]:is([data-mod-family="primed"],[data-mod-family="plain"][data-mod-rarity="legendary"]) {
-  --panel:158px;--art-pos:30%;--tint-opacity:0.61;
+  --panel:209px;--art-pos:30%;
   --crest-image:url('/wukong/mod-frames/reference/crest-primed_vigor.svg');
   --crest-width:79px;--crest-height:40px;--crest-top:0px;
 }
 
 @media (max-height:620px) {
   .tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"] {--frame-height:390px;--frame-rim:var(--rim-390)}
+}
+
+/* Primed metalwork and five bright facets, independent of the mod illustration. */
+.tenno-item-dialog .tenno-mod-card[data-mod-frame="reference"][data-mod-family="primed"] {
+  --tone:#193940;--lo:#08131c;--paper:#f0fffe;
+  & .tenno-mod-crest {overflow:hidden;filter:drop-shadow(0 0 2px #abffff)}
+  & .tenno-mod-crest::before {
+    content:"";position:absolute;left:36.5px;top:2px;width:6px;height:6px;transform:rotate(45deg);
+    background:white;border:1px solid #9edce4;box-sizing:border-box;
+    box-shadow:-7px 7px #d5faff,-14px 14px white,7px -7px #d5faff,14px -14px white;
+  }
+  & .tenno-mod-fusion {filter:drop-shadow(0 0 3px #8dfaff)}
 }

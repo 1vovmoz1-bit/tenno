@@ -6,7 +6,7 @@ const API=new Set([
   'status','inventory','catalog_sync','metadata_sync','sync_helper',
   'price','price_urgent','prices','prices_start','detail','inventory_market','order_market',
   'relic_contents','item_database','mod_localization_start','mod_localization_item','mod_localization_log',
-  'orders','order_update','order_close','order_delete','publish',
+  'orders','market_search','market_book','market_preview','market_confirm',
   'plan','publish_prepared','stats','cost_set','market_week','world',
   'auto','wfm_status','relic_scan','relic_roi','relic_auto'
 ]);

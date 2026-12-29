@@ -1,4 +1,6 @@
-"""Cached (previously verified) inventory publishing and confirmed trade accounting."""
+"""Cached inventory preview and rejection of publication and confirmed trade accounting."""
+import tempfile
+from pathlib import Path
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -11,7 +13,9 @@ from wfm_trade import WFMTradeClient
 
 class CachedPublicationTests(unittest.TestCase):
     def setUp(self):
-        with patch('electron_bridge.TradeJournal') as journal, \
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        with patch('electron_bridge.CACHE_DIR', Path(cache.name)), patch('electron_bridge.TradeJournal') as journal, \
              patch('electron_bridge.CostBasis'), \
              patch('electron_bridge.load_last_snapshot', return_value=None), \
              patch('electron_bridge.threading.Thread'):
@@ -26,7 +30,7 @@ class CachedPublicationTests(unittest.TestCase):
         self.item.best_sell = 12
         self.item.price_checked = time.time()
         self.engine.items = [self.item]
-        self.engine.snapshot = Snapshot(None, None, 'yesterday', [self.item], 100,
+        self.engine.snapshot = Snapshot(None, None, time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime()), [self.item], 100,
                                         fingerprint='stored-fingerprint', verified_for_trading=False)
         self.engine.trade = Mock(connected=True, my_orders=Mock(return_value=[]),
                                  publish=Mock(return_value={'id':'order-1'}))
@@ -40,47 +44,50 @@ class CachedPublicationTests(unittest.TestCase):
             self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':12,'stock_confirmed':True})
         self.engine.trade.publish.assert_not_called()
 
-    def test_recovered_inventory_publishes_without_extra_stock_checkbox(self):
+    def test_recovered_inventory_never_publishes_even_with_a_manual_price(self):
         self.engine._restored_inventory=True
         self.assertTrue(self.engine.state()['cached_inventory'])
-        result=self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':12})
-        self.assertEqual(result['results'][0]['status'],'published')
-        self.engine.trade.publish.assert_called_once()
+        for flag in (True, None, False):
+            self.item.tradable=flag
+            self.item.price_checked=None
+            with self.assertRaisesRegex(ValueError, 'Синхронизируй'):
+                self.engine.publish({'key':self.item.key,'quantity':1,'platinum':17,'stock_confirmed':True})
+        self.engine.trade.my_orders.assert_not_called()
+        self.engine.trade.publish.assert_not_called()
 
-    def test_recovered_unknown_tradability_and_stale_quote_manual_price(self):
-        self.engine._restored_inventory=True
+    def test_fresh_manual_price_cannot_bypass_unconfirmed_tradability(self):
+        self.engine.snapshot.verified_for_trading=True
         self.item.tradable=None
         self.item.price_checked=None
-        result=self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':17})
-        self.assertEqual(result['results'][0]['status'],'published')
-        self.engine.trade.publish.assert_called_once()
-        draft=self.engine.trade.publish.call_args.args[0]
-        self.assertEqual(draft.platinum,17)
-        self.assertTrue(draft.is_manual_tradability)
-        self.assertTrue(draft.manual_price)
+        with self.assertRaises(ValueError):
+            self.engine.publish({'key':self.item.key,'quantity':1,'platinum':17})
+        self.engine.trade.publish.assert_not_called()
 
     def test_known_nontradable_remains_rejected(self):
-        self.engine._restored_inventory=True
+        self.engine.snapshot.verified_for_trading=True
         self.item.tradable=False
         with self.assertRaisesRegex(ValueError, 'tradable=false'):
             self.engine.publish({'key':self.item.key,'quantity':1,'platinum':12})
         self.engine.trade.publish.assert_not_called()
 
-    def test_cached_quantity_limit_still_enforced(self):
-        self.engine._restored_inventory=True
+    def test_quantity_limit_still_enforced(self):
+        self.engine.snapshot.verified_for_trading=True
         with self.assertRaisesRegex(ValueError, 'Количество'):
             self.engine.publish({'key':self.item.key,'quantity':4,'platinum':12,'stock_confirmed':True})
         self.engine.trade.publish.assert_not_called()
 
-    def test_batch_requires_separate_confirmation(self):
+    def test_cached_batch_is_preview_only_even_with_stock_confirmation(self):
         self.engine._restored_inventory=True
         result=self.engine.plan({'kind':'top'})
         self.assertEqual(len(result['drafts']),1)
-        with self.assertRaisesRegex(ValueError, 'Подтверди наличие'):
+        with self.assertRaisesRegex(ValueError, 'Синхронизируй'):
             self.engine.publish_prepared({'confirm':True})
         self.engine.trade.publish.assert_not_called()
-        result=self.engine.publish_prepared({'confirm':True,'stock_confirmed':True})
-        self.assertEqual(result['results'][0]['status'],'published')
+        self.assertFalse(result['can_publish'])
+        for extra in ({}, {'plan_id':result['plan_id']}):
+            with self.assertRaisesRegex(ValueError, 'Синхронизируй'):
+                self.engine.publish_prepared({'confirm':True, 'stock_confirmed':True, **extra})
+        self.engine.trade.publish.assert_not_called()
 
     def test_verified_snapshot_does_not_require_stock_checkbox(self):
         self.engine.snapshot.verified_for_trading=True
@@ -90,7 +97,9 @@ class CachedPublicationTests(unittest.TestCase):
 
 class AutoCloseTests(unittest.TestCase):
     def setUp(self):
-        with patch('electron_bridge.TradeJournal') as journal, \
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        with patch('electron_bridge.CACHE_DIR', Path(cache.name)), patch('electron_bridge.TradeJournal') as journal, \
              patch('electron_bridge.CostBasis'), \
              patch('electron_bridge.load_last_snapshot',return_value=None), \
              patch('electron_bridge.threading.Thread'):
@@ -115,18 +124,20 @@ class AutoCloseTests(unittest.TestCase):
                              offered_platinum=0,received_platinum=10*qty,
                              seen_at=seen_at or time.time())
 
-    def test_successful_single_item_decrements_one(self):
+    def test_successful_single_item_suggests_one_for_confirmation(self):
         with patch('electron_bridge.send') as send:
             self.engine._record_game(self.trade())
-        self.engine.close_order.assert_called_once_with({'id':'my-order','quantity':1})
-        self.assertIn('orders_changed',[call.args[0]['event'] for call in send.call_args_list])
+        self.engine.close_order.assert_not_called()
+        send.assert_any_call({'event':'order_close_suggested',
+                              'value':{'id':'my-order','quantity':1,'name':'Prime Part'}})
 
-    def test_successful_last_item_closes_one_quantity(self):
+    def test_successful_last_item_suggests_full_close_for_confirmation(self):
         self.engine.orders[0]['quantity']=1
         with patch('electron_bridge.send') as send:
             self.engine._record_game(self.trade())
-        self.engine.close_order.assert_called_once_with({'id':'my-order','quantity':1})
-        self.assertIn('orders_changed',[call.args[0]['event'] for call in send.call_args_list])
+        self.engine.close_order.assert_not_called()
+        send.assert_any_call({'event':'order_close_suggested',
+                              'value':{'id':'my-order','quantity':1,'name':'Prime Part'}})
         # WFMTradeClient.close_order verifies that qty=1 creates a close transaction
         # and leaves no active order (test_order_management_076.py).
 
@@ -144,10 +155,11 @@ class AutoCloseTests(unittest.TestCase):
 
     def test_duplicate_trade_event_does_not_reclose(self):
         trade=self.trade()
-        with patch('electron_bridge.send'):
+        with patch('electron_bridge.send') as send:
             self.engine._record_game(trade)
             self.engine._record_game(trade)
-        self.engine.close_order.assert_called_once()
+        self.engine.close_order.assert_not_called()
+        self.assertEqual(sum(call.args[0]['event']=='order_close_suggested' for call in send.call_args_list), 1)
 
     def test_cancelled_dialog_not_recorded_as_success(self):
         detector=TradeDetector()

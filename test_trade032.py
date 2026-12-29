@@ -38,6 +38,23 @@ def requiem(name='Риз', price=8, quantity=4, charged=True, source='RawUpgrade
     return it
 
 class TradingTests(unittest.TestCase):
+    def test_login_does_not_expose_unverified_session_to_status_readers(self):
+        observed = []
+        fake = FakeTransport()
+
+        def transport(method, url, headers, body):
+            observed.append((client.connected, client.token, client.username))
+            return fake(method, url, headers, body)
+
+        client = WFMTradeClient(transport)
+        client.connect_with_token('DEMO_KEY')
+        self.assertEqual(observed, [(False, None, '')] * 2)
+        with self.assertRaises(MarketAPIError):
+            client.connect_with_token('BAD_KEY')
+        self.assertEqual(observed[-1], (True, 'DEMO_KEY', ''))
+        self.assertEqual(client.token, 'DEMO_KEY')
+        self.assertEqual(client.session_revision, 1)
+
     def test_confirmed_session_then_real_publish(self):
         fake=FakeTransport();client=WFMTradeClient(fake)
         client.connect_with_token('DEMO_KEY')

@@ -103,10 +103,18 @@ const isAuraType=item=>/^(?:aura(?: mod)?|аура)$/i.test(String(item?.type??'
 export function modFrameFamily(item) {
   const special=modCardTheme(item);
   if(special==='riven'||special==='requiem') return special;
-  return exactFrameFamily(item) ?? (isAuraType(item)||ROOT_REF(item?.game_ref).startsWith('/lotus/upgrades/mods/aura/')?'aura':'plain');
+  const known=exactFrameFamily(item);
+  if(known) return known;
+  // Only a bound primed_* listing or a verified Legendary mod with a standalone
+  // Prime word can select this crest. Never override a set, Riven or Requiem.
+  const title=[item?.name,item?.display_name,item?.name_en,item?.name_ru].join(' ');
+  if((item?.market_id && /^primed_[a-z0-9_]+$/i.test(item.slug)) ||
+     (modFrameRarity(item)==='legendary' && /(?:^|\s)(?:primed|прайм)(?:$|[\s:])/iu.test(title)))return 'primed';
+  return isAuraType(item)||ROOT_REF(item?.game_ref).startsWith('/lotus/upgrades/mods/aura/')?'aura':'plain';
 }
 export function modFramePresentation(item) {
-  const family=modFrameFamily(item), rarity=modFrameRarity(item);
+  const family=modFrameFamily(item);
+  const rarity=family==='primed'?'legendary':modFrameRarity(item);
   const duo=family==='riven'||family==='requiem';
   const top=['amar','boreal','nira'].includes(family)?21:family==='gladiator'?15:5;
   return {family,rarity,top,layout:duo?'duo':'reference'};

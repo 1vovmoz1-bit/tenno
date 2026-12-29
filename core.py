@@ -21,6 +21,7 @@ from typing import Any
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from categories import is_requiem_mod
 from diagnostics import log_event, log_exception
+from item_names import apply_names, localized_names
 
 KEY = b"LEO-ALEC\tEO-ALEC"
 IV = b"12FGB36-LE3-q=9\x00"
@@ -71,6 +72,12 @@ class Item:
     game_tradable: bool | None = None
     market_candidate_slug: str = ""  # Display-only, inferred from an exact name; NEVER publish
 
+    # Individually identified mods whose ownership/equipment could not be checked.
+    unverified_quantity: int = 0
+    name_ru: str = ""
+    name_en: str = ""
+    aliases: list[str] = field(default_factory=list)
+
     @property
     def sell_unit(self) -> float | None:
         if self.best_sell is None: return None
@@ -97,6 +104,7 @@ class Snapshot:
     progress_xp: dict[str, int] = field(default_factory=dict)
     progress_known: bool = False
     owned_equipment: set[str] = field(default_factory=set)
+    game_sync: int = 0  # LastInventorySync UTC seconds, never the full ObjectId
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:
@@ -124,8 +132,10 @@ def collect_equipped_mod_ids(root: dict) -> set[str]:
                     for uid in slots:
                         if isinstance(uid, dict):
                             uid = uid.get('$oid') or uid.get('ItemId')
-                        if isinstance(uid, str) and uid:
-                            equipped.add(uid.lower())
+                            if isinstance(uid, dict):
+                                uid = uid.get('$oid')
+                        if isinstance(uid, str) and uid.strip():
+                            equipped.add(uid.strip().lower())
     return equipped
 
 
@@ -235,6 +245,7 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
         fingerprint = hashlib.sha256(json.dumps(root, ensure_ascii=False,
                             sort_keys=True).encode('utf-8')).hexdigest()
     equipped_ids = collect_equipped_mod_ids(root)
+    seen_mod_ids = set()
     items: dict[tuple[str, str, int | None], Item] = {}
     examined = 0
     protected_mods = 0
@@ -260,22 +271,29 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                 try:
                     parsed = json.loads(fp) if isinstance(fp, str) else fp
                     rank = parsed.get("lvl") if isinstance(parsed, dict) else None
-                    rank = int(rank) if isinstance(rank, (int, float)) else None
+                    rank = int(rank) if (type(rank) in (int, float) and 0 <= rank <= 100
+                                         and int(rank) == rank) else None
                 except (ValueError, TypeError):
                     rank = None
             # Upgrades are individually identified instances. Never offer a copy
             # already fitted to ANY equipment, even in an inactive configuration.
             # If the mod instance has no ID, its equipped state is unknown: block it.
-            reserved = False
+            reserved = unverified = False
             if category == "Upgrades":
                 raw_id = record.get("ItemId")
                 uid = raw_id.get("$oid") if isinstance(raw_id, dict) else raw_id
-                if not isinstance(uid, str) or not uid:
+                uid = uid.strip().lower() if isinstance(uid, str) else ''
+                if not uid:
                     missing_mod_id += count
-                    reserved = True
-                elif uid.lower() in equipped_ids:
+                    unverified = True
+                elif uid in seen_mod_ids:
+                    continue  # An instance ID represents at most one copy.
+                elif uid in equipped_ids:
                     protected_mods += count
                     reserved = True
+                elif count != 1 or rank is None:
+                    unverified = True
+                seen_mod_ids.add(uid)
             # Do not estimate custom prices for Rivens from ordinary mod listings.
             if "random" in game_ref.lower() and "mod" in game_ref.lower():
                 continue
@@ -292,19 +310,22 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                     elif type(rank) is int and 0 <= rank <= 3:
                         it.charges = 3 - rank
                 items[k] = it
-            if reserved:
+            if unverified:
+                items[k].unverified_quantity += count
+            elif reserved:
                 items[k].equipped_quantity += count
             else:
                 items[k].quantity += count
     sync = "Неизвестно"
+    game_sync = 0
     oid = root.get("LastInventorySync", {})
     if isinstance(oid, dict):
         oid = oid.get("$oid", "")
-    if isinstance(oid, str) and len(oid) >= 8:
-        try:
-            sync = datetime.fromtimestamp(int(oid[:8], 16), tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-        except (ValueError, OverflowError, OSError):
-            pass
+    if isinstance(oid, str) and len(oid) == 24 and all(c in "0123456789ABCDEFabcdef" for c in oid):
+        stamp = int(oid[:8], 16)
+        if 0 < stamp <= time.time():
+            game_sync = stamp
+            sync = datetime.fromtimestamp(stamp, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     # Mastery progress exists independently from currently equipped/owned items.
     # The helper's inventory.json exposes XPInfo: sold items may still be mastered.
     from item_metadata import _normalized_ref
@@ -334,7 +355,7 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
     left = root.get("TradesRemaining")
     result = Snapshot(mastery_rank=mr if isinstance(mr, int) else None,
                       trades_left=left if isinstance(left, int) else None,
-                      synced_utc=sync, items=list(items.values()), examined_records=examined,
+                      synced_utc=sync, game_sync=game_sync, items=list(items.values()), examined_records=examined,
                       fingerprint=fingerprint, protected_mods=protected_mods,
                       mod_instances_without_id=missing_mod_id,
                       progress_xp=progress, progress_known=progress_known,
@@ -450,26 +471,42 @@ def _detail_cache_path() -> Path:
     return CACHE_DIR / DETAIL_CACHE_FILE
 
 
-def load_detail_cache() -> dict[str, dict]:
-    """Public metadata only. No usernames, tokens or inventory details."""
+_detail_write_lock = threading.Lock()
+
+
+def load_detail_cache(*, include_stale=False) -> dict[str, dict]:
+    """Public item capabilities and labels. Keep a week of history for offline browsing."""
     try:
         cache = json.loads(_detail_cache_path().read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return {}
     if not isinstance(cache, dict):
         return {}
-    return {slug: rec for slug,rec in cache.items()
+    now = time.time()
+    max_age = 7 * DETAILS_TTL if include_stale else DETAILS_TTL
+    return {slug: rec for slug, rec in cache.items()
             if isinstance(slug, str) and isinstance(rec, dict)
-            and isinstance(rec.get("timestamp"), (int, float))
-            and time.time()-rec["timestamp"] <= DETAILS_TTL}
+            and type(rec.get("timestamp")) in (int, float)
+            and 0 <= now - rec["timestamp"] <= max_age}
 
 
 def save_detail_cache(cache: dict[str, dict]) -> None:
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = _detail_cache_path()
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    from tempfile import NamedTemporaryFile
+    # Concurrent requests for different items may finish in either order.
+    with _detail_write_lock:
+        current = load_detail_cache(include_stale=True)
+        for slug, record in cache.items():
+            if record["timestamp"] >= current.get(slug, {}).get("timestamp", 0):
+                current[slug] = record
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=CACHE_DIR, delete=False)
+        tmp = Path(stream.name)
+        try:
+            with stream:
+                json.dump(current, stream, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, _detail_cache_path())
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def apply_item_detail(item: Item, detail: dict) -> bool:
@@ -484,6 +521,8 @@ def apply_item_detail(item: Item, detail: dict) -> bool:
         return False
     if isinstance(detail.get("id"), str) and item.market_id and detail["id"] != item.market_id:
         return False
+    if item.market_id and item.slug and (detail.get("id"), detail.get("slug")) == (item.market_id, item.slug):
+        apply_names(item, detail=detail)
     flag = detail.get("tradable")
     if isinstance(flag, bool):
         item.tradable = flag
@@ -508,22 +547,20 @@ def apply_item_detail(item: Item, detail: dict) -> bool:
     return isinstance(flag, bool)
 
 
-def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
-    """Check single item with /v2/items/{slug}; cache 24 h.
-
-    Returns True if trade status was supplied, False otherwise.
-    Network errors bubble up so callers can display honest progress.
-    """
+def market_detail_record(item: Item, cache: dict, *, by_id=False, force=False) -> dict:
+    """Get full structural metadata. ID-based lookups verify both catalog identifiers."""
     if not item.slug:
         raise ValueError("Предмет не сопоставлен с рынком")
-    cache = cache if cache is not None else load_detail_cache()
     cached = cache.get(item.slug)
-    if (isinstance(cached, dict) and isinstance(cached.get("timestamp"), (int, float))
-            and time.time()-cached["timestamp"] <= DETAILS_TTL
-            and isinstance(cached.get("detail"), dict)):
-        return apply_item_detail(item, cached["detail"])
-
-    url = BASE + "/items/" + urllib.parse.quote(item.slug, safe="")
+    if not force and isinstance(cached, dict) and type(cached.get("timestamp")) in (int, float):
+        detail = cached.get("detail")
+        if (0 <= time.time() - cached["timestamp"] < DETAILS_TTL and isinstance(detail, dict)
+                and (not by_id or (detail.get("id"), detail.get("slug")) == (item.market_id, item.slug))):
+            return cached
+    # Maintain the legacy slug-based lookup for existing inventory callers.
+    path = ("/itemId/" + urllib.parse.quote(item.market_id, safe="") if by_id else
+            "/item/" + urllib.parse.quote(item.slug, safe=""))
+    url = BASE + path
     response = request_json(url)
     detail = response.get("data") if isinstance(response, dict) else None
     if isinstance(detail, dict) and "item" in detail and isinstance(detail["item"], dict):
@@ -534,13 +571,23 @@ def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
         raise RuntimeError("Ответ рынка относится к другому предмету")
     if isinstance(detail.get("id"), str) and item.market_id and detail["id"] != item.market_id:
         raise RuntimeError("Несовпадение идентификатора предмета")
-    # Store only structural metadata needed for tradeability and variant safety.
+    if by_id and (detail.get("id"), detail.get("slug")) != (item.market_id, item.slug):
+        raise RuntimeError("Ответ WFM не подтверждает ID и адрес выбранного товара")
+    # Keep only capabilities and public labels, never the entire i18n payload.
     fields = ("slug", "id", "tradable", "bulkTradable", "setRoot", "subtypes",
               "maxCharges", "maxAmberStars", "maxCyanStars", "maxRank")
     clean = {k:detail[k] for k in fields if k in detail}
+    labels = localized_names(detail, fallback="")
+    clean.update({k: labels[k] for k in ("name_ru", "name_en", "aliases") if labels[k]})
     cache[item.slug] = {"timestamp": time.time(), "detail": clean}
-    save_detail_cache(cache)
-    return apply_item_detail(item, clean)
+    save_detail_cache({item.slug: cache[item.slug]})
+    return cache[item.slug]
+
+
+def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
+    cache = cache if cache is not None else load_detail_cache()
+    record = market_detail_record(item, cache)
+    return apply_item_detail(item, record["detail"])
 
 
 def _market_name_key(name: str) -> str:
@@ -591,7 +638,7 @@ def _possible_market_candidate(it: Item, market_by_name: dict[str,list[dict]]) -
     return row.get('slug','')
 
 
-def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
+def attach_catalog(items: list[Item], catalog: list[dict], *, metadata=None) -> tuple[int, int]:
     """Exact gameRef matching only. Never guess identities from names."""
     from item_metadata import _normalized_ref
     by_ref: dict[str, list[dict]] = defaultdict(list)
@@ -607,13 +654,14 @@ def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
     recognized = 0
     ambiguous = 0
     for it in items:
+        ref = _normalized_ref(it.game_ref)
+        matches = by_ref.get(ref, [])
+        apply_names(it, matches[0] if len(matches) == 1 else None, metadata.get(ref) if metadata else None)
         it.slug = it.market_id = it.market_candidate_slug = ""
-        it.name = it.game_name or ""
         it.tradable = it.game_tradable
         it.bulk = it.variant_unhandled = it.set_root = False
         it.max_charges = None
         it.best_sell = it.best_buy = it.price_checked = None
-        matches = by_ref.get(_normalized_ref(it.game_ref), [])
         # When identical gameRefs correspond to multiple variants, refuse to guess.
         if len(matches) != 1:
             if len(matches) > 1: ambiguous += 1
@@ -625,10 +673,6 @@ def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
         if it.rank is not None and it.rank > 0 and not isinstance(max_rank, int):
             # Could be mod without explicit rank in list; query may support rank later.
             pass
-        trans = m.get("i18n") or {}
-        ru = trans.get("ru") or {}
-        en = trans.get("en") or {}
-        it.name = ru.get("name") or en.get("name") or m["slug"].replace("_", " ")
         it.slug = m["slug"]
         it.market_id = m.get("id", "") if isinstance(m.get("id"), str) else ""
         it.tradable = m.get("tradable") if isinstance(m.get("tradable"), bool) else None

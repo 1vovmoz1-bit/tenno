@@ -1,5 +1,6 @@
 <script>
   import {onMount, tick} from 'svelte';
+  import {sanitizeModCardText} from './mod-card-theme.mjs';
   import {categories, catalogImage, searchCatalog} from './catalog-search.mjs';
 
   let query=$state(''), category=$state('all'), items=$state.raw([]), position=$state(0);
@@ -139,7 +140,7 @@
         <div class="how"><h2><i class="glyph" data-icon="Локация" aria-hidden="true"></i>Получение</h2><p>{item.acquisition}</p></div>
        {/if}
        {#if expanded && item.description}
-        <p class="description">{item.description}</p>
+        <p class="description">{sanitizeModCardText(item.description)}</p>
        {/if}
       </div>
      {/key}

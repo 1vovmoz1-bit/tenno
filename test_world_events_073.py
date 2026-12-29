@@ -21,6 +21,14 @@ EXAMPLE = {
  ]
 }
 class EventWorldstateTests(unittest.TestCase):
+ def test_tau_node_display(self):
+  from unittest.mock import patch
+  from world_events import _node, _validated_node_catalog
+  nodes = _validated_node_catalog({'TauNode155': {'value': 'Test (Lua)'}})
+  with patch('world_events._catalog_nodes', return_value=nodes), patch('world_events.log_world'):
+   self.assertEqual(_node('TauNode155'), 'Test (Луа)')
+   self.assertEqual(_node('TauNode999'), 'Локация не определена')
+
  def test_parse_cycles_and_russian_labels(self):
   cycles,fissures=normalize(EXAMPLE)
   self.assertEqual([(x.key,x.state) for x in cycles[:4]], [('earth','День'),('cetus','Ночь'),('vallis','Тепло'),('cambion','Вом')])

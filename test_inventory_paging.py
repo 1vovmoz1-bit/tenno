@@ -10,6 +10,7 @@ from electron_bridge import Engine
 def fixture(count=4000, chars=240):
     engine = Engine.__new__(Engine)
     engine.lock = threading.RLock()
+    engine._sales_changed_at = 0
     engine._catalog_refresh_lock = threading.Lock()
     engine._catalog_stamp = None
     engine.snapshot = engine._art_index_source = None
@@ -29,6 +30,47 @@ def fixture(count=4000, chars=240):
 
 
 class InventoryPaging(unittest.TestCase):
+    def test_mod_illustration_is_shared_without_importing_variant_stats_or_market_frames(self):
+        e = fixture(1)
+        item = e.items[0]
+        item.name = 'Quick Thinking'
+        row = dict(id=item.market_id, gameRef=item.game_ref, tags=['mod', 'rare', 'warframe'],
+                   i18n={'en': {'name': item.name, 'icon': 'full-card.png'}})
+        e.market_by_id[item.market_id] = row
+        beginner = dict(name=item.name, category='Mods', rarity='Common', imageName='clean.jpg',
+                        fusionLimit=3, baseDrain=4, description_ru='Учебный вариант')
+        e.metadata = {'beginner': beginner}
+        detail = e._row(item)
+        self.assertEqual(detail['images'], ['clean.jpg'])
+        self.assertEqual(e._row(item, details=False)['images'], detail['images'])
+        self.assertEqual(detail['rarity'], 'Rare')
+        self.assertEqual((detail['fusion_limit'], detail['base_drain'], detail['description']), (None, None, ''))
+        e.metadata = {'beginner': beginner, 'other': dict(beginner, imageName='other.jpg')}
+        self.assertEqual(e._row(item)['images'], [])
+        e.metadata = {'beginner': beginner}
+        row['gameRef'] = '/Lotus/Other'
+        self.assertEqual(e._row(item)['images'], [])
+        self.assertIsNone(e._row(item)['rarity'])
+        e.metadata = {item.game_ref.lower(): dict(beginner, imageName='original.jpg')}
+        self.assertEqual(e._row(item)['images'], ['original.jpg'])
+        self.assertEqual(e._row(item)['rarity'], 'Common')
+
+    def test_late_russian_metadata_and_original_names_find_the_same_inventory_item(self):
+        e = fixture(2)
+        item = e.items[0]
+        from core import attach_catalog
+        row = dict(id='wfm-id', slug='unrelated_listing', gameRef=item.game_ref,
+                   i18n={'en': {'name': 'Market Title'}, 'ru': {'name': 'Название на рынке'}},
+                   search_aliases=['Название из чата'])
+        item.game_name = 'WFCD Original Title'
+        attach_catalog([item], [row])
+        e.metadata[item.game_ref.lower()].update(name='WFCD Original Title', name_ru='Игровой перевод')
+        for term in ('WFCD Original Title', 'Market Title', 'игровой перевод', 'из чата', 'на рынке'):
+            result = e.dispatch('inventory', {'keyword':term})
+            self.assertEqual([x['key'] for x in result['items']], [item.key])
+            self.assertEqual(result['items'][0]['name'], 'Название на рынке')
+        self.assertEqual((item.name_ru, item.name_en), ('Название на рынке', 'Market Title'))
+
     def test_large_page_never_projects_whole_inventory(self):
         e = fixture(4205)
         with patch.object(e, '_row', wraps=e._row) as project:

@@ -16,6 +16,7 @@ test('read-only price refresh does not block, sync and publishing do',()=>{
   assert.match(publishBlockReason(item,state,8,1,{publishing:true}),/выполняется/);
 });
 test('exact market ID, stock and backend eligibility remain mandatory',()=>{
+  assert.match(publishBlockReason(item,{...state,cached_inventory:true,verified:false},8,1),/синхронизируй/);
   assert.match(publishBlockReason({...item,market_id:''},state,8,1),/ID/);
   assert.match(publishBlockReason({...item,publish_eligible:false,publish_block_reason:'Нельзя обменять'},state,8,1),/Нельзя/);
   assert.match(publishBlockReason(item,state,8,5),/Количество/);
@@ -49,7 +50,8 @@ test('price refresh between clicks requires a new confirmation and exactly one w
   const writes=[];
   const ctx={publicationPayload,samePublication,selected:{key:'mod-1',tradable:true},
     state:{},inventoryPublishReady:true,publishing:false,platinum:70,quantity:2,
-    publishConfirmation:null,notice(){},fetchOrders:async()=>{},
+    publishConfirmation:null,notice(){},applyMarketResult(){},
+    request:async(cmd,payload)=>{assert.equal(cmd,'market_preview');return {ticket:'price-'+payload.platinum};},
     window:{tenno:{call:async(cmd,payload)=>{writes.push([cmd,payload]);return {ok:true,data:{}};}}}};
   runInNewContext(app.slice(app.indexOf('  async function publish(){'), app.indexOf('  async function orderAction(')),ctx);
   await ctx.publish();
@@ -57,7 +59,7 @@ test('price refresh between clicks requires a new confirmation and exactly one w
   await ctx.publish();
   assert.equal(writes.length,0);
   await ctx.publish();
-  assert.deepEqual(writes,[['publish',{key:'mod-1',platinum:10,quantity:2}]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)),[['market_confirm',{ticket:'price-10',confirmed:true}]]);
 });
 
 test('late inventory updates leave order fields alone and order changes require reconfirmation',async()=>{
@@ -66,7 +68,12 @@ test('late inventory updates leave order fields alone and order changes require 
   const writes=[];
   const ctx={page:'Мои ордера',selectedOrder:{id:'a'},platinum:70,quantity:1,confirmed:'',
     staleOrdersWarning:'',overviewOrderSaveReady:true,confirmedOrder:null,notice(){},
-    request:async(cmd,payload)=>{writes.push([cmd,payload]);return {refresh_warning:'stale'};}};
+    busy:'',wfmItemUrl:()=>'',tick:async()=>{},orderDialog:{open:false,close(){this.open=false;},showModal(){this.open=true;}},
+    applyMarketResult(result){ctx.staleOrdersWarning=result.refresh_warning;},
+    request:async(cmd,payload)=>{
+      if(cmd==='market_preview')return {ticket:[payload.id,payload.platinum,payload.quantity].join('/')};
+      writes.push([cmd,payload]);return {refresh_warning:'stale'};
+    }};
   runInNewContext(app.slice(app.indexOf('  function syncSuggestedSalePrice'),app.indexOf('  function loadInventoryPeers')),ctx);
   runInNewContext(app.slice(app.indexOf('  async function orderAction('),app.indexOf('  async function autoSwitch(')),ctx);
   await ctx.orderAction('update');
@@ -80,7 +87,7 @@ test('late inventory updates leave order fields alone and order changes require 
   await ctx.orderAction('update');
   assert.equal(writes.length,0);
   await ctx.orderAction('update');
-  assert.deepEqual(JSON.parse(JSON.stringify(writes)),[['order_update',{id:'b',platinum:10,quantity:3}]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)),[['market_confirm',{ticket:'b/10/3',confirmed:true}]]);
   await ctx.orderAction('update');await ctx.orderAction('update');
   assert.equal(writes.length,1);
 });

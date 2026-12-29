@@ -22,7 +22,7 @@ class RelicRewardEnrichmentTests(unittest.TestCase):
         engine.catalog = [{
             'slug': 'forma_blueprint',
             'i18n': {'ru': {'name': 'Чертёж Формы'}, 'en': {'name': 'Forma Blueprint'}},
-            'ducats': 0,
+            'ducats': 0, 'search_aliases': ['Чертеж формы из чата'],
         }]
         engine.relic_prices = PriceStub()
         engine._item = lambda _key: SimpleNamespace(
@@ -41,6 +41,8 @@ class RelicRewardEnrichmentTests(unittest.TestCase):
         reward = data['rewards'][0]
         self.assertEqual(reward['name'], 'Чертёж Формы')
         self.assertEqual(reward['name_en'], 'Forma Blueprint')
+        self.assertEqual(reward['name_ru'], 'Чертёж Формы')
+        self.assertIn('Чертеж формы из чата', reward['aliases'])
         self.assertEqual(reward['slug'], 'forma_blueprint')
         self.assertEqual(reward['ducats'], 0)
         self.assertEqual(reward['market']['sell'], 42)

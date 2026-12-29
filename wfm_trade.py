@@ -1,4 +1,4 @@
-"""Real WFM SELL integration. Explicit opt-in, no credential persistence.
+"""Authenticated WFM order integration. Explicit opt-in, no credential persistence.
 
 Only published via the documented v2 API after server-side authentication.
 All secrets live in RAM; do not log payload/headers. No automatic retries of POST.
@@ -167,7 +167,8 @@ class WFMTradeClient:
         self._transport=transport
         self._token=None
         self.username = ''  # /v2/me slug, verified server-side; never guessed.
-        self._lock=threading.Lock()
+        self._lock=threading.RLock()
+        self.session_revision = 0
 
     @property
     def connected(self): return bool(self._token)
@@ -178,26 +179,42 @@ class WFMTradeClient:
     def disconnect(self):
         with self._lock:
             self._token=None
-            self.username='' 
+            self.session_revision += 1
+            self.username=''
 
     def connect_with_token(self, token: str):
         """Authenticate without switching account during any ongoing order edit."""
         cleaned=normalized_jwt(token)
         with self._lock:
-            old=self._token
-            old_name=self.username
-            self._token=cleaned
-            try:
-                me=self._request("GET","/me")
-                if not isinstance(me,dict) or not me.get("id"):
-                    raise MarketAuthError("WFM не подтвердил вход (/v2/me)")
-                self.my_orders()
-                slug=me.get('slug')
-                self.username=slug.strip() if isinstance(slug,str) else ''
-            except Exception:
-                self._token=old
-                self.username=old_name
-                raise
+            # Status reads can run while the login requests are in flight.
+            # Only expose the new session after both checks have succeeded.
+            probe = WFMTradeClient(self._transport)
+            probe._token = cleaned
+            me = probe._request("GET", "/me")
+            if not isinstance(me, dict) or not me.get("id"):
+                raise MarketAuthError("WFM не подтвердил вход (/v2/me)")
+            probe.my_orders()
+            slug = me.get('slug')
+            self.username = slug.strip() if isinstance(slug, str) else ''
+            self._token = cleaned
+            self.session_revision += 1
+
+    def order_lock(self):
+        """Keep the same authenticated session through preflight, write and verification."""
+        return self._lock
+
+    def submit_order_change(self, action, order_id, body):
+        """One dispatch of a validated, confirmed change. The caller reconciles /orders/my."""
+        if action == 'create':
+            return self._request('POST', '/order', body)
+        path = '/order/' + self._order_id(order_id)
+        if action == 'close':
+            return self._request('POST', path + '/close', body)
+        if action == 'delete':
+            return self._request('DELETE', path)
+        if action in ('update', 'visibility'):
+            return self._request('PATCH', path, body)
+        raise ValueError('Операция недоступна. Открой ордер на WFM.')
 
     def _request(self, method, path, data=None):
         if not self._token: raise MarketAuthError("Нет подтверждённой API-сессии Warframe Market")
@@ -212,7 +229,8 @@ class WFMTradeClient:
 
     def my_orders(self) -> list[dict]:
         data=self._request('GET','/orders/my')
-        if not isinstance(data,list): raise MarketAPIError('Не удалось получить мои объявления. Доступ не подтверждён')
+        if not isinstance(data, list) or not all(isinstance(row, dict) and row.get('id') for row in data):
+            raise MarketAPIError('Не удалось получить мои объявления. Доступ не подтверждён')
         return data
 
     @staticmethod
@@ -228,7 +246,7 @@ class WFMTradeClient:
         return order
 
     def update_order(self, order_id: str, *, platinum: int | None = None,
-                     quantity: int | None = None) -> dict:
+                     quantity: int | None = None, check_sell=None) -> dict:
         """Patch only requested fields and verify by GET, without mutation retries."""
         self._order_id(order_id)
         changes = {}
@@ -243,7 +261,14 @@ class WFMTradeClient:
         if not changes:
             raise ValueError('Не указаны изменения ордера')
         with self._lock:
-            original = self._owned_order(order_id)
+            orders = self.my_orders()
+            original = next((o for o in orders if str(o.get('id')) == order_id), None)
+            if original is None:
+                raise MarketAPIError('Объявление не найдено среди твоих ордеров WFM')
+            if check_sell and original.get('type') != 'buy':
+                if original.get('type') != 'sell' or type(original.get('quantity')) is not int:
+                    raise ValueError('Не удалось проверить исходный ордер')
+                check_sell(original, changes.get('quantity', original['quantity']), orders)
             bulk = original.get('perTrade')
             final_quantity = changes.get('quantity', original.get('quantity'))
             if type(bulk) is int and bulk > 1 and final_quantity % bulk:
@@ -404,13 +429,18 @@ def requiem_candidates(items, fingerprint, *, min_platinum=5, now=None, insights
     return result,skipped
 
 
-def publish_batch(client:WFMTradeClient, drafts, by_key, fingerprint, progress=None, is_current=None):
+def publish_batch(client:WFMTradeClient, drafts, by_key, fingerprint, progress=None, is_current=None, *, preflight=None):
     """One user-confirmed batch. Abort on uncertain POST; no unsafe automatic replay."""
+    # Validate stock against the exact same authenticated order list used for deduplication.
+    orders = None
+    if preflight is not None:
+        orders = client.my_orders()
+        by_key = preflight(orders)
     errors=validate_batch(drafts,by_key,fingerprint)
     if errors: raise MarketAPIError('Проверка списка: '+ '; '.join(errors[:5]))
     if is_current is not None and not is_current():
         raise MarketAPIError('Инвентарь изменился после подготовки публикации.')
-    orders=client.my_orders()   # checks hidden orders too
+    orders=list(client.my_orders() if orders is None else orders)   # checks hidden orders too
     results=[]
     for i,d in enumerate(drafts,1):
         if is_current is not None and not is_current():
@@ -425,8 +455,17 @@ def publish_batch(client:WFMTradeClient, drafts, by_key, fingerprint, progress=N
                            'rank':d.rank,'charges':d.charges})
             results.append((d,'published',str(result['id'])))
             if progress: progress(i,len(drafts),d.name,'published')
-        except MarketUncertainError as e:
-            results.append((d,'uncertain',str(e)))
+        except (MarketUncertainError, OSError, json.JSONDecodeError, UnicodeError):
+            # One GET after a lost response. Even an exact match cannot authorize the next POST.
+            try:
+                current = client.my_orders()
+                expected = order_body(d, by_key[d.item_key])
+                matches = [r for r in current if r.get('id') and all(r.get(k) == v for k,v in expected.items())]
+                note = ('Ордер с этими параметрами найден на WFM.' if len(matches) == 1
+                        else 'Точное совпадение не подтверждено. Проверь ордера на WFM.')
+            except (MarketAPIError, MarketAuthError, OSError, ValueError):
+                note = 'Не удалось сверить ордера. Открой WFM.'
+            results.append((d,'uncertain', note + ' Пакет остановлен без повтора.'))
             if progress: progress(i,len(drafts),d.name,'uncertain')
             break  # MUST NOT retry a possibly successful POST
         except (MarketAPIError, ValueError) as e:

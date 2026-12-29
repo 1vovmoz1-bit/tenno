@@ -15,13 +15,28 @@ async function installFixture(){
   let emit,items=[],writes=0;
   const calls=[];
   const later=(ms=30)=>new Promise(resolve=>setTimeout(resolve,ms));
+  // The pager schedules a separate render. Wait for its result even on slow headless hosts.
+  async function waitForPage(ready, label){
+    const limit=performance.now()+4000;
+    while(!ready()){
+      if(performance.now()>=limit)throw new Error('Inventory did not finish rendering '+label);
+      await later(16);
+    }
+  }
   const invalidate=()=>emit({event:'public_cache',value:{inventory:{invalidated:true,state:{inventory_count:items.length}}}});
   window.tenno=new Proxy({
     onBackend(listener){emit=listener;return ()=>{}},
     call:async(cmd,args={})=>{
       calls.push({cmd,args});
-      if(cmd==='publish'){writes++;throw new Error('test must never send an order');}
+      if(cmd==='market_preview')return {ok:true,data:{ticket:'fixture',summary:'SELL 2 × 71'}};
+      if(cmd==='market_confirm'||cmd==='publish'){writes++;throw new Error('test must never send an order');}
       if(cmd==='status')return {ok:true,data:{connected:true,verified:true}};
+      if(cmd==='item_database')return {ok:true,data:{progress_known:true,items:[
+        {ref:'a',category:'Primary',name:'Corvas Prime',name_ru:'Корвас Прайм',masteryReq:14,prime:true,criticalMultiplier:2.5999999,criticalChance:0.4,statusChance:0.125,
+         description:'English effect',description_ru:'<DT_IMPACT_COLOR>Ударный урон',owned:true,mastered:true},
+        ...Array.from({length:73},(_,i)=>({ref:'b'+i,category:'Primary',name:'Test '+i,
+          name_ru:'Предмет '+i,masteryReq:0,mastered:false,owned:false}))
+      ]}};
       if(cmd==='detail'){
         const data=items.find(i=>i.key===args.key);
         if(data?.key==='page-100')await later(130); // late A after B has been selected
@@ -35,7 +50,11 @@ async function installFixture(){
         const rows=args.summary_only?[]:matches.slice(page*100,(page+1)*100).map(i=>{
           const {stats,description,publish_eligible,...row}=i;return row;
         });
-        return {ok:true,data:{items:rows,page,total:matches.length,priced:matches.length,state:{inventory_count:items.length}}};
+        const valuation={value:8835,top:[],totalItems:254,pricedItems:215,unpricedItems:39,byCategory:[
+          {category:'relics',value:3834,items:47},{category:'prime',value:2544,items:85},
+          {category:'mods',value:2457,items:83},{category:'other',value:0,items:0}
+        ]};
+        return {ok:true,data:{valuation,items:rows,page,total:matches.length,priced:matches.length,state:{inventory_count:items.length}}};
       }
       return {ok:true,data:{}};
     }
@@ -44,6 +63,14 @@ async function installFixture(){
   const shells=new Map();
   try {
     while(!emit || !document.querySelector('nav button')) await later();
+    const titlebar=document.querySelector('.tt-titlebar');
+    await waitForPage(()=>document.querySelector('.activity-list')?.textContent.includes('0 ордеров получено'),'order activity');
+    if(titlebar.textContent.includes('ордеров получено') || getComputedStyle(titlebar,'::after').content!=='none')
+      throw new Error('Order history or duplicate ornament leaked into title bar');
+    const wordmark=document.querySelector('.brand-name img');
+    await wordmark.decode();
+    if(wordmark.width>document.querySelector('.sidebar').clientWidth || wordmark.alt!=='TENNO TRADE')
+      throw new Error('Sidebar wordmark does not fit');
     const hero=document.querySelector('.wukong-hero');
     const heroRect=hero.getBoundingClientRect();
     const statsRect=hero.querySelector('.command-stats').getBoundingClientRect();
@@ -55,11 +82,24 @@ async function installFixture(){
     items=Array.from({length:205},(_,i)=>({key:'page-'+i,name:'Строка '+String(i).padStart(3,'0'),
       category:'mods',quantity:4,sell:i+1,slug:'test_'+i,market_id:'id_'+i,tradable:true,
       publish_eligible:true,description:'Описание '+i,ru_description_ready:true,price_checked:10}));
-    invalidate();await later();
+    invalidate();
     const tiles=()=>[...document.querySelectorAll('.ux-item-tile')];
     const pageButton=()=>document.querySelector('.ux-inventory-pagination button:last-child');
+    await waitForPage(()=>tiles().length===100 && pageButton() && !pageButton().disabled,'first page');
     if(tiles().length!==100||!pageButton())throw new Error('Missing first bounded page');
-    pageButton().click();await later();tiles()[0].click();tiles()[1].click();await later(150);
+    const side=document.querySelector('.ux-inventory-context-compact');
+    const list=document.querySelector('.tt-inventory .ux-list-panel');
+    const ornament=getComputedStyle(side.querySelector('.ux-context-empty'),'::before');
+    if(Math.abs(list.getBoundingClientRect().top-side.getBoundingClientRect().top)>1 ||
+       ornament.right!=='0px' || !ornament.transform.startsWith('matrix(-1,'))
+      throw new Error('Inventory panel or corner is misaligned');
+    const active=document.querySelector('.sidebar nav button.active');
+    const clasp=getComputedStyle(active,'::after');
+    if(parseFloat(clasp.height)>active.clientHeight || parseFloat(clasp.top)<0)
+      throw new Error('Navigation ornament extends outside the active row');
+    pageButton().click();
+    await waitForPage(()=>tiles().length===100 && tiles()[0].textContent.includes('100'),'second page');
+    tiles()[0].click();tiles()[1].click();await later(150);
     const title=()=>document.querySelector('.ux-inventory-selected-title').textContent;
     if(!title().includes('101'))throw new Error('Late selected detail replaced the newer key');
     const edit=(node,value)=>{node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -67,7 +107,8 @@ async function installFixture(){
     const quantity=()=>document.querySelector('#inventory-sale-quantity');
     edit(price(),'71');edit(quantity(),'2');
     emit({event:'price',value:{key:'page-101',sell:88,buy:77,price_checked:20}});
-    pageButton().click();await later();
+    pageButton().click();
+    await waitForPage(()=>tiles().length===5,'third page');
     if(tiles().length!==5||!title().includes('101')||price().value!=='71'||quantity().value!=='2')
       throw new Error('Page switch/quote discarded selection or edited sale data');
     const publish=document.querySelector('.ux-inventory-sale-actions button');
@@ -75,12 +116,14 @@ async function installFixture(){
     publish.click();await later();
     if(!publish.textContent.includes('Подтвердить')||writes)throw new Error('Publication confirmation guard changed');
     const search=document.querySelector('[aria-label="Поиск по инвентарю"]');
-    edit(search,'020');await later(140);
+    edit(search,'020');await waitForPage(()=>tiles().length===1,'search result');
     if(tiles().length!==1||!tiles()[0].textContent.includes('020'))throw new Error('Search outside current page failed');
-    edit(search,'');await later(140);
+    edit(search,'');await waitForPage(()=>tiles().length===100,'cleared search');
     const sort=document.querySelector('.ux-list-tools select');sort.value='sell';sort.dispatchEvent(new Event('change',{bubbles:true}));await later();
+    await waitForPage(()=>tiles()[0]?.textContent.includes('204'),'sorted page');
     if(!tiles()[0].textContent.includes('204'))throw new Error('Global sort did not affect page 1');
     items=items.filter(item=>item.key!=='page-101');invalidate();await later();
+    await waitForPage(()=>!price(),'removed item');
     if(price())throw new Error('Removed item remained publishable');
     sort.value='name';sort.dispatchEvent(new Event('change',{bubbles:true}));await later();
     if(calls.some(({cmd,args})=>cmd==='inventory'&&args.page_size!==100))throw new Error('Unbounded inventory request');
@@ -116,6 +159,9 @@ async function installFixture(){
         const card=document.querySelector('.tenno-mod-card');
         await Promise.all(card.closest('.tenno-item-dialog').getAnimations().map(anim=>anim.finished));
         const rect=card.getBoundingClientRect();
+        const title=card.querySelector('.tenno-mod-name');
+        if(getComputedStyle(title).scrollbarWidth!=='none' || title.scrollWidth>title.clientWidth+1)
+          throw new Error('Mod title clipped or native scrollbar visible: '+title.textContent);
         const desc=card.querySelector('.tenno-mod-stats');
         const action=card.parentElement.querySelector('.ux-full');
         const frame=getComputedStyle(card,'::before').backgroundImage;
@@ -142,6 +188,26 @@ async function installFixture(){
         results.at(-1).focusReturned=document.activeElement===tile && !document.querySelector('dialog.tenno-item-dialog-backdrop');
       }
     }
+    // A previous Primed trim inherited the legacy top:50% and painted over the type.
+    items=[{key:'primed',name:'Болевая Точка Прайм',category:'mods',type:'Melee Mod',
+      rarity:'Legendary',slug:'primed_pressure_point',market_id:'fixture-prime',quantity:3,
+      rank:0,fusion_limit:10,stats:[['+15% урона в ближнем бою']],ru_description_ready:true}];
+    invalidate();
+    await waitForPage(()=>tiles()[0]?.textContent.includes('Болевая'),'Primed tile');
+    tiles()[0].click();await later();
+    document.querySelector('.ux-inventory-open-card').click();await later();
+    const prime=document.querySelector('.tenno-mod-card[data-mod-family="primed"]');
+    if(!prime)throw new Error('Primed reference frame missing');
+    const plate=prime.querySelector('.tenno-mod-type');
+    const crest=prime.querySelector('.tenno-mod-crest');
+    const copy=prime.querySelector('.tenno-mod-stats');
+    const p=plate.getBoundingClientRect();
+    if(plate.textContent.trim()!=='БЛИЖНИЙ БОЙ' || getComputedStyle(plate,'::after').content!=='none' ||
+       getComputedStyle(plate,'::before').content!=='none' || getComputedStyle(crest,'::after').content!=='none' ||
+       p.top<copy.getBoundingClientRect().bottom-1 || p.bottom>prime.querySelector('.tenno-mod-fusion').getBoundingClientRect().top ||
+       plate.scrollWidth>plate.clientWidth+1 || parseFloat(getComputedStyle(copy).fontSize)<14)
+      throw new Error('Primed type must remain unobstructed between description and rank');
+    prime.parentElement.querySelector('.ux-full').click();await later();
     // Actual reference duo skins at both sizes. All values come from the
     // selected detail; fixtures intentionally make rank unrelated to charges.
     const duoCases=[
@@ -188,6 +254,56 @@ async function installFixture(){
       action.click();await later();
       results.at(-1).focusReturned=document.activeElement===tile&&!document.querySelector('dialog.tenno-item-dialog-backdrop');
     }
+    const catalog=()=>document.querySelector('.db-page');
+    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('База предметов')).click();
+    await waitForPage(()=>catalog()?.querySelector('.db-tile'),'catalog');
+    const grid=catalog().querySelector('.db-grid');
+    const first=grid.querySelector('.db-tile');
+    first.click();await later();
+    const details=()=>catalog().querySelector('.db-details');
+    const workspace=document.querySelector('.workspace');
+    if(!first.querySelector('.db-mastered') || !first.querySelector('.db-owned') ||
+       grid.querySelectorAll('.db-badges').length!==1 || !first.textContent.includes('МР 14') ||
+       !['×2,6','40%','12,5%'].every(t=>details().textContent.includes(t)) ||
+       !details().textContent.includes('Ударный урон') || /DT_|Corvas Prime|English effect/.test(details().textContent))
+      throw new Error('Bad catalog localization or progress badges');
+    const metrics=[...details().querySelectorAll('.db-weapon-stats>span')];
+    if(metrics.length!==3 || metrics.some(m=>m.offsetTop!==metrics[0].offsetTop))
+      throw new Error('Weapon stats split across lines');
+    if(workspace.scrollHeight>workspace.clientHeight+1 || grid.scrollWidth>grid.clientWidth+1 ||
+       details().getBoundingClientRect().bottom>innerHeight || grid.scrollHeight<=grid.clientHeight)
+      throw new Error('Catalog scroll regions exceed viewport');
+    grid.querySelector('.db-more').click();await later();
+    if(grid.querySelectorAll('.db-tile').length!==74)throw new Error('Catalog pagination failed');
+    const searchCatalog=catalog().querySelector('.db-search');
+    edit(searchCatalog,'Предмет 70');await later();
+    if(grid.querySelectorAll('.db-tile').length!==1 || !details().querySelector('.db-empty'))
+      throw new Error('Filtered catalog has stale details');
+    edit(searchCatalog,'Corvas');await later();
+    if(!grid.querySelector('.db-prime'))throw new Error('English catalog search lost');
+    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Аналитика')).click();
+    await waitForPage(()=>document.querySelector('.tt-astro-value b'),'valuation dial');
+    const dial=document.querySelector('.tt-astro');
+    const total=dial.querySelector('b');
+    const before=total.getBoundingClientRect();
+    const plates=dial.querySelectorAll('.tt-plate');
+    if(plates.length!==3 || total.textContent.replace(/\s/g,'')!=='8835')
+      throw new Error('Incorrect valuation total or empty plate');
+    for(const [i,expected] of ['3834пл.·43,4%','2544пл.·28,8%','2457пл.·27,8%'].entries()){
+      const point=new DOMPoint(0,-76).matrixTransform(new DOMMatrix().rotate([75,198,312][i]));
+      if(!plates[i].querySelector('path').isPointInFill(point))throw new Error('Incorrect sector placement');
+      plates[i].dispatchEvent(new PointerEvent('pointerenter'));
+      await later();
+      const detail=dial.querySelector('.tt-astro-detail');
+      const after=total.getBoundingClientRect();
+      if(detail?.textContent.replace(/\s/g,'')!==expected || after.y!==before.y || after.x!==before.x ||
+        detail.getBoundingClientRect().top<after.bottom || !plates[i].classList.contains('lit') ||
+        !document.querySelectorAll('.tt-legend li')[i].classList.contains('lit'))
+        throw new Error('Incorrect valuation hover '+i);
+      plates[i].dispatchEvent(new PointerEvent('pointerleave'));
+      await later();
+      if(document.querySelector('.tt-astro-detail,.tt-plate.lit,.tt-legend .lit'))throw new Error('Stale valuation hover');
+    }
   } catch(error){results.push({error:String(error)})}
   await fetch('/result',{method:'POST',body:JSON.stringify(results)});
 }
@@ -210,6 +326,13 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
       const chunks=[];for await(const chunk of req) chunks.push(chunk);
       res.end();acceptResult(JSON.parse(Buffer.concat(chunks).toString()));return
     }
+    // Headless Chrome subtracts OS decorations from --window-size on Windows.
+    // Pin the renderer viewport so both CSS breakpoints are actually exercised.
+    if(pathname==='/680' || pathname==='/600'){
+      res.setHeader('content-type','text/html');
+      res.end(`<!doctype html><body style="margin:0"><iframe src="/" width="1080" height="${pathname.slice(1)}" style="border:0"></iframe>`);
+      return;
+    }
     if(pathname==='/'){res.setHeader('content-type','text/html');res.end(html);return}
     if(pathname==='/fixture.js'){res.setHeader('content-type','application/javascript');res.end(`(${installFixture})()`);return}
     try {
@@ -222,9 +345,9 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
   t.after(()=>server.close());
   for(const height of [680,600]){
     const child=spawn(process.env.TENNO_CHROMIUM,[
-      '--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
+      '--headless',...(process.platform==='win32'?[]:['--no-sandbox']),'--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
       '--no-first-run',`--user-data-dir=${path.join(temp,'profile-'+height)}`,
-      `--window-size=1080,${height}`,`http://127.0.0.1:${server.address().port}/`
+      '--window-size=1200,820',`http://127.0.0.1:${server.address().port}/${height}`
     ],{stdio:'ignore'});
     let timer;
     const exited=new Promise(resolve=>child.once('close',resolve));
@@ -232,7 +355,7 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
     try {
       rows=await new Promise((resolve,reject)=>{
         acceptResult=resolve;
-        timer=setTimeout(()=>reject(new Error('Inventory scenario timed out in renderer')),20000);
+        timer=setTimeout(()=>reject(new Error('Inventory scenario timed out in renderer')),45000);
         child.once('error',reject);exited.then(()=>reject(new Error('Browser exited before the inventory scenario finished')));
       });
     } finally {clearTimeout(timer);child.kill();await exited}

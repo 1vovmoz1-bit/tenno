@@ -10,6 +10,15 @@ from mod_localization import load_mod_russian
 
 
 class GameGuideTest(unittest.TestCase):
+    def test_public_guide_description_matches_russian_database(self):
+        from item_database import guide_catalog
+        rows = [dict(name='Corvas', description='English', description_ru='Пушка'),
+                dict(name='Other', description='English')]
+        first, second = guide_catalog(rows, None, [], [])['items']
+        self.assertEqual(first, dict(name='Corvas', description='Пушка'))
+        self.assertEqual(second, dict(name='Other'))
+
+
     def test_first_offline_launch_is_searchable_without_synthetic_game_ids_or_images(self):
         with tempfile.TemporaryDirectory() as tmp, patch('item_database.urlopen') as network:
             rows, missing = load_database(Path(tmp), local_only=True)

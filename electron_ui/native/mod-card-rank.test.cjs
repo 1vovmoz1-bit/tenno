@@ -272,3 +272,22 @@ test('color markup cannot leak into localized effects or change rank values',asy
   assert.deepEqual(sanitizeModCardLines(['|DT_FIRE_COLOR| +30% к урону','{DT_FIRE_COLOR}',
     'DT_FIRE_COLOR Урон','[DT_FIRE_COLOR] Огонь']),['+30% к урону','Урон','Огонь']);
 });
+
+test('primed mods use the platinum frame without recoloring an ordinary namesake',async()=>{
+  const {modFramePresentation}=await import(url);
+  const ordinary={name:'Мутатор: Дробовик',slug:'shotgun_ammo_mutation',market_id:'a',rarity:'Rare'};
+  const prime={...ordinary,slug:'primed_shotgun_ammo_mutation',market_id:'b',rarity:null};
+  assert.equal(modFramePresentation(ordinary).rarity,'rare');
+  assert.equal(modFramePresentation(prime).family,'primed');
+  assert.equal(modFramePresentation(prime).rarity,'legendary');
+  assert.equal(modFramePresentation({name:'Мутатор Прайм: Дробовик',rarity:'Legendary'}).family,'primed');
+  assert.equal(modFramePresentation({...prime,market_id:null}).family,'plain');
+});
+
+test('legacy mod image lists never fall back to a baked-in WFM card',async()=>{
+  const {inventoryImageSources}=await import(pathToFileURL(path.join(root,'src/inventory-display.mjs')).href);
+  for(const category of ['mods','requiem']){
+    assert.deepEqual(inventoryImageSources({category,images:['clean.jpg','wfm/card.png']},x=>x),['clean.jpg']);
+  }
+  assert.deepEqual(inventoryImageSources({category:'prime',image:'wfm/part.png'},x=>x),['wfm/part.png']);
+});
