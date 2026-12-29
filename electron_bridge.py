@@ -1175,7 +1175,7 @@ ENGINE_VERSION = '0.6.5-beta.4'
 
 
 def check_ocr():
-    """Installer / source self-test. No Engine, IPC, network or screen capture."""
+    """OCR runtime self-test. No Engine, IPC, network or screen capture."""
     try:
         from PIL import Image, ImageDraw, ImageFont
         from relic_scanner import verify_ocr_runtime, read_reward_slot, normalize_name
