@@ -31,6 +31,12 @@ async function installFixture(){
       if(cmd==='market_preview')return {ok:true,data:{ticket:'fixture',summary:'SELL 2 × 71'}};
       if(cmd==='market_confirm'||cmd==='publish'){writes++;throw new Error('test must never send an order');}
       if(cmd==='status')return {ok:true,data:{connected:true,verified:true}};
+      if(cmd==='item_database')return {ok:true,data:{progress_known:true,items:[
+        {ref:'a',category:'Primary',name:'Corvas Prime',name_ru:'Корвас Прайм',masteryReq:14,prime:true,criticalMultiplier:2.5999999,criticalChance:0.4,statusChance:0.125,
+         description:'English effect',description_ru:'<DT_IMPACT_COLOR>Ударный урон',owned:true,mastered:true},
+        ...Array.from({length:73},(_,i)=>({ref:'b'+i,category:'Primary',name:'Test '+i,
+          name_ru:'Предмет '+i,masteryReq:0,mastered:false,owned:false}))
+      ]}};
       if(cmd==='detail'){
         const data=items.find(i=>i.key===args.key);
         if(data?.key==='page-100')await later(130); // late A after B has been selected
@@ -236,6 +242,33 @@ async function installFixture(){
       action.click();await later();
       results.at(-1).focusReturned=document.activeElement===tile&&!document.querySelector('dialog.tenno-item-dialog-backdrop');
     }
+    const catalog=()=>document.querySelector('.db-page');
+    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('База предметов')).click();
+    await waitForPage(()=>catalog()?.querySelector('.db-tile'),'catalog');
+    const grid=catalog().querySelector('.db-grid');
+    const first=grid.querySelector('.db-tile');
+    first.click();await later();
+    const details=()=>catalog().querySelector('.db-details');
+    const workspace=document.querySelector('.workspace');
+    if(!first.querySelector('.db-mastered') || !first.querySelector('.db-owned') ||
+       grid.querySelectorAll('.db-badges').length!==1 || !first.textContent.includes('МР 14') ||
+       !['×2,6','40%','12,5%'].every(t=>details().textContent.includes(t)) ||
+       !details().textContent.includes('Ударный урон') || /DT_|Corvas Prime|English effect/.test(details().textContent))
+      throw new Error('Bad catalog localization or progress badges');
+    const metrics=[...details().querySelectorAll('.db-weapon-stats>span')];
+    if(metrics.length!==3 || metrics.some(m=>m.offsetTop!==metrics[0].offsetTop))
+      throw new Error('Weapon stats split across lines');
+    if(workspace.scrollHeight>workspace.clientHeight+1 || grid.scrollWidth>grid.clientWidth+1 ||
+       details().getBoundingClientRect().bottom>innerHeight || grid.scrollHeight<=grid.clientHeight)
+      throw new Error('Catalog scroll regions exceed viewport');
+    grid.querySelector('.db-more').click();await later();
+    if(grid.querySelectorAll('.db-tile').length!==74)throw new Error('Catalog pagination failed');
+    const searchCatalog=catalog().querySelector('.db-search');
+    edit(searchCatalog,'Предмет 70');await later();
+    if(grid.querySelectorAll('.db-tile').length!==1 || !details().querySelector('.db-empty'))
+      throw new Error('Filtered catalog has stale details');
+    edit(searchCatalog,'Corvas');await later();
+    if(!grid.querySelector('.db-prime'))throw new Error('English catalog search lost');
   } catch(error){results.push({error:String(error)})}
   await fetch('/result',{method:'POST',body:JSON.stringify(results)});
 }

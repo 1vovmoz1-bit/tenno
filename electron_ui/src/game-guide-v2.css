@@ -9,10 +9,10 @@ html, body, #app, #guide { width:100%; height:100%; margin:0; }
   --wax:url("/wukong/archive/wax.svg");
   --grain:url("/wukong/archive/grain.svg");
   --flow:url("/wukong/archive/flow.svg");
-  --ravine:url("/wukong/archive/ravine.svg");
+  --stone:var(--grain-tile),linear-gradient(115deg,#203639ed,#0f2027e3);
   --inlay:url("/wukong/archive/inlay.svg");
   --brand:url("/wukong/navigation/brand.png");
-  --mount:url("/wukong/section-headers/inventory-landscape-only.webp");
+  --mount:url("/wukong/hero/archive-dusk.webp");
   --cloud:url("/wukong/ornaments/cloud-divider.webp");
   --story:url("/wukong/inventory/treasury-cloud.png");
   --v0:url("/wukong/game-guide-v2/v0.svg");
@@ -68,10 +68,10 @@ html, body, #app, #guide { width:100%; height:100%; margin:0; }
 #guide :is(button,a,select){cursor:pointer;transition:background-color .12s,color .12s}
 #guide :focus-visible{outline:2px solid #f3cd86;outline-offset:-2px}
 #guide :is(.search input,.details):focus-visible{outline:none}
-#guide main{height:100%;width:100%;display:grid;grid-template-rows:var(--mast) calc(var(--input) + 2 * var(--row-gap)) minmax(0,1fr) var(--foot);background:var(--grain-tile),linear-gradient(122deg,#0d1d25ed,#061219ed),var(--ravine) center /cover,#0a151d;border:1px solid #988052;box-shadow:inset 0 1px #f4d08b75,inset 0 -2px #030607bd;overflow:hidden;position:relative;isolation:isolate}
+#guide main{height:100%;width:100%;display:grid;grid-template-rows:var(--mast) calc(var(--input) + 2 * var(--row-gap)) minmax(0,1fr) var(--foot);background:linear-gradient(#09181c44,#07161bcc var(--mast),#08191ee8 55%,#07141bb8),var(--mount) 46% top/cover no-repeat,#0a151d;border:1px solid #988052;box-shadow:inset 0 1px #f4d08b75,inset 0 -2px #030607bd;overflow:hidden;position:relative;isolation:isolate}
 #guide header,#guide footer,#guide .toolbar,#guide .identity,#guide .search,#guide .section-title,#guide .itemhead small,#guide nav,#guide .how h2,#guide .keys,#guide footer [role="status"],#guide .close{display:flex;align-items:center}
 #guide header,#guide footer,#guide .section-title{justify-content:space-between}
-#guide header{isolation:isolate;position:relative;padding-inline:var(--frame-inset);background:linear-gradient(90deg,#0d1e24 3%,#11232bf5 32%,#0a1a215e 52%,#0a181e44 74%,#0a161de8),var(--mount) 5% 68%/111% auto no-repeat;box-shadow:inset 0 -10px 24px -16px #01070c;overflow:hidden}
+#guide header{isolation:isolate;position:relative;padding-inline:var(--frame-inset);background:linear-gradient(90deg,#07191dc9,transparent 58%,#07191dc9);box-shadow:inset 0 -10px 24px -16px #01070c;overflow:hidden}
 #guide header:after{content:'';position:absolute;inset:auto 0 0;height:19px;pointer-events:none;background:var(--inlay) center -1px/125px auto no-repeat,linear-gradient(90deg,#82714c,#e9cf95,#a88c59,#7b633d) top/100% 1px no-repeat;transform:rotate(180deg)}
 #guide .identity{gap:9px}
 #guide .regalia{width:77px;height:53px;display:block;background:var(--brand) center 58%/34px auto no-repeat,var(--aureole) center center/100% auto no-repeat;flex:none;margin-left:-5px}
@@ -102,7 +102,7 @@ html, body, #app, #guide { width:100%; height:100%; margin:0; }
 #guide .columns{min-height:0;display:grid;grid-template-columns:var(--column) minmax(0,1fr);gap:var(--gap);position:relative}
 #guide .columns:after{content:'';pointer-events:none;width:16px;position:absolute;left:calc(var(--column) + var(--gap)/2 - 8px);top:0;bottom:0;background:var(--clasp) center/100% auto no-repeat;z-index:2}
 #guide .matches,#guide .dossier{border-radius:4px;box-shadow:var(--surface);position:relative;overflow:hidden;min-width:0;min-height:0}
-#guide .matches{display:flex;flex-direction:column;background:linear-gradient(180deg,#1d3139 14%,#14252cf2 58%,#0a1a23ac),var(--ravine) center bottom /auto 75% no-repeat,#13232c;border:1px solid #41585d;box-shadow:inset 0 1px #dce5ca25}
+#guide .matches{display:flex;flex-direction:column;background:var(--stone);border:1px solid #41585d;box-shadow:inset 0 1px #dce5ca25}
 #guide .section-title{padding:0 12px;color:#f1dfbf;flex:none;font:19px var(--serif);height:34px;background:linear-gradient(102deg,#34484a99,#1d3138a8);border-bottom:1px solid #92835880}
 #guide .section-title span{font:var(--small) var(--sans);color:#c0d0d2}
 #guide #matches,#guide .details{scrollbar-color:#50696e transparent;scrollbar-width:thin;overflow:auto;overscroll-behavior:contain}
@@ -120,10 +120,10 @@ html, body, #app, #guide { width:100%; height:100%; margin:0; }
 #guide .dossier{display:grid;grid-template-rows:minmax(0,1fr) auto;box-shadow:inset 0 1px #ead5a15e,0 2px 6px #0006;border:1px solid #8e815f;border-top-color:#e4c384;background:var(--grain-tile),var(--book);isolation:isolate}
 #guide .dossier:after{content:'';position:absolute;pointer-events:none;right:0;top:0;width:96px;height:64px;background:var(--mantle) left top/100% auto no-repeat;transform:scaleX(-1)}
 #guide .dossier:focus-within{border-color:#d6b77d}
-#guide .dossier.absent{background:var(--diadem) center top /135px auto no-repeat,linear-gradient(110deg,#142731dd,#09111698),var(--mount) center/auto 115%}
+#guide .dossier.absent{background:var(--diadem) center top /135px auto no-repeat,var(--stone)}
 #guide .dossier.absent:after{display:none}
 #guide .details{min-height:0;min-width:0;position:relative}
-#guide .artwell{display:flex;align-items:center;justify-content:space-between;gap:4px;position:relative;overflow:hidden;height:95px;flex:none;isolation:isolate;background:linear-gradient(96deg,#1b333adb 5%,#19323bcc 37%,#1728298f 63%,#15262caa),var(--mount) 25% 63% /auto 180% no-repeat;box-shadow:inset 0 -12px 12px -13px #040b10}
+#guide .artwell{display:flex;align-items:center;justify-content:space-between;gap:4px;position:relative;overflow:hidden;height:95px;flex:none;isolation:isolate;background:radial-gradient(ellipse at 75% 50%,#36564d99,transparent 66%),var(--stone);box-shadow:inset 0 -12px 12px -13px #040b10}
 #guide .artwell:after{content:'';position:absolute;bottom:0;height:1px;left:0;right:0;background:linear-gradient(90deg,#705934,#bd9c66 36%,#776040 75%,#9c8057);z-index:2}
 #guide .itemhead{min-width:0;padding:0 0 0 18px;position:relative;z-index:1}
 #guide .itemhead small{font-size:10px;color:#ded2ad;font-weight:600;letter-spacing:.12em;text-transform:uppercase;gap:8px}
@@ -226,9 +226,9 @@ html, body, #app, #guide { width:100%; height:100%; margin:0; }
 #guide .wide .itemhead{width:58%}
 #guide .wide .specimen img{height:100%}
 #guide .wide[data-cat=Primary] .specimen img[src]{object-fit:contain}
-#guide .matches{background:linear-gradient(180deg,#1d3139 7%,#14252cfa 48%,#0a1a23c9 86%,#061620b0),var(--mount) 41% 55%/auto 91% no-repeat,#13232c}
+#guide .matches{background:var(--stone)}
 #guide .columns:after{background-size:15px auto}
-#guide .artwell{background:linear-gradient(100deg,#152f36ea,#193039c9 42%,#0b1c2499 78%,#111e26a6),var(--ravine) 46% 52% /100% auto no-repeat}
+#guide .artwell{background:radial-gradient(ellipse at 75% 50%,#36564d99,transparent 66%),var(--stone)}
 #guide .dossier .copy{padding-block:4px 5px}
 #guide dl>div{padding-block:1.75px;min-height:23px}
 #guide dd{line-height:1.26}

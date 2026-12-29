@@ -167,7 +167,7 @@
 <dialog class="sp" bind:this={dialog} aria-labelledby="sp-title"
   oncancel={e=>{e.preventDefault(); if (!pending) onclose();}}>
   <header class="sp-head">
-    <img class="sp-seal" src="./wukong/archive/wax.svg" alt="" />
+    <img class="sp-seal" src="./wukong/navigation/brand.png" alt="" />
     <h2 id="sp-title">Планировщик продаж</h2>
     <button type="button" class="sp-close" aria-label="Закрыть планировщик" title="Закрыть (Esc)" disabled={pending} onclick={onclose}>×</button>
   </header>
@@ -236,8 +236,18 @@
           {#each visibleRows as row (rowId(row))}
             <button type="button" class="sp-row" class:current={rowId(row) === rowId(active)}
               aria-pressed={rowId(row) === rowId(active)} disabled={locked && rowId(row) !== rowId(active)} onclick={()=>selectRow(row)}>
+              <span class="sp-glyph" class:included={tab==='sets' ? !!row.choice : inPlan(row)} aria-hidden="true">
+                <svg viewBox="0 0 24 24"><use href={'./wukong/archive/navigation.svg#tt-' +
+                  (tab==='sets'?'catalog':row.slug?.includes('relic')?'relics':row.rank!=null?'home':'inventory')}></use></svg>
+              </span>
               <span class="sp-row-copy"><strong>{displayName(row)}{#if tab === 'items' && variant(row)}<em>{variant(row)}</em>{/if}</strong>
-                <small title={row.reason}>{row.reason || 'Причина не указана'}</small>
+                <small>
+                  {#if tab==='sets'}
+                    {row.choice==='set'?'В плане целиком':row.choice==='parts'?'В плане по частям':row.known?'Состав известен':'Нужно уточнить состав'}
+                  {:else}
+                    {inPlan(row)?'В плане · ':''}Всего {format(row.total)} · В резерве {format(row.reserved)}
+                  {/if}
+                </small>
               </span>
               <span class="sp-qty" class:positive={row.available > 0}>{format(tab === 'sets' && !row.known ? null : row.available)}</span>
             </button>
@@ -337,7 +347,7 @@
     width: min(1190px, calc(100vw - 56px)); height: min(755px, calc(100dvh - 78px));
     max-width: none; max-height: none; padding: 0; border: 1px solid #aa956d; border-radius: 4px;
     color: var(--ink); background: #102129; box-shadow: 0 22px 100px #02080dcf, 0 0 0 3px #16262a;
-    overflow: hidden; color-scheme: dark; font: 14px/1.35 "Segoe UI", Arial, sans-serif;
+    overflow: hidden; color-scheme: dark; font: 14px/1.35 "Manrope", "Segoe UI", sans-serif;
     font-variant-numeric: tabular-nums; app-region: no-drag; -webkit-app-region: no-drag;
   }
   .sp[open] {display: flex; flex-direction: column;}
@@ -352,68 +362,77 @@
   .sp input, .sp select {min-width: 0; color: var(--ink); border: 1px solid #556b70; background: #0c1c23;}
   .sp select {padding: 5px 6px;}
   .sp-head {
-    position: relative; display: flex; align-items: center; flex: none; gap: 12px; min-height: 77px;
+    position: relative; display: flex; align-items: center; flex: none; gap: 12px; min-height: 72px;
     padding: 12px 24px; border-bottom: 1px solid #9a8256;
-    background: linear-gradient(90deg,#122328f5 4%,#1b3035c4 48%,#12232a6e 68%,#13262cbb),
-      url('/wukong/section-headers/inventory-landscape-only.webp') center 61% / cover;
+    background: url('/wukong/archive/grain.svg') 0 0/94px,radial-gradient(ellipse at 50% 140%,#42645a,#1b3337 48%,#0a1a21);
   }
   .sp-head::after {content: ""; position: absolute; width: 112px; height: 15px; bottom: -11px; left: calc(50% - 56px);
     z-index: 1; pointer-events: none; background: url('/wukong/archive/inlay.svg') center top / contain no-repeat;}
-  .sp-seal {width: 30px; height: 40px; object-fit: contain;}
+  .sp-seal {width: 48px; height: 48px; object-fit: contain;}
   .sp .sp-head h2 {max-width: calc(100% - 95px); color: #ffe4af; font: 400 32px/1.08 var(--serif);}
   .sp .sp-close {margin-left: auto; width: 32px; height: 32px; padding: 0; border-color: #928264; color: var(--gold);
     background: #14232bdd; font: 24px/1 "Segoe UI", sans-serif;}
-  .sp-tabs {display: flex; align-items: stretch; gap: 3px; padding: 0 18px; flex: none; min-height: 46px;
+  .sp-tabs {display: flex; align-items: stretch; justify-content:center; gap: 8px; padding: 0 18px; flex: none; min-height: 46px;
     border-bottom: 1px solid #556260; background: linear-gradient(#1b2e35,#16272d);}
   .sp-tabs button {display: inline-flex; gap: 9px; align-items: center; padding: 0 15px; min-width: 0;
     background: transparent; color: var(--muted); border: 0; border-radius: 0; border-bottom: 2px solid transparent;}
-  .sp-tabs button.current {color: var(--gold); border-bottom-color: #d7b87e; background: #35413a66;}
+  .sp-tabs button.current {color: var(--gold); border-bottom-color: #d7b87e; background: linear-gradient(0deg,#82693a55,transparent);}
   .sp-tabs svg {width: 18px; height: 18px;}
-  .sp-tabs small {color: inherit; opacity: .88; font-size: 11px;}
-  .sp-alert {flex: none; max-height: 15%; overflow: auto; padding: 7px 22px; background: #383329; color: #f3d9ac;
+  .sp-tabs small {color: inherit; font-size: 12px; padding: 1px 7px; background:#0c1a21ad; border:1px solid #b09b6755; border-radius:12px;}
+  .sp-alert {flex: none; max-height: 15%; overflow: auto; padding: 7px 22px; text-align:center; background:linear-gradient(90deg,#1b292b,#443b2b,#1b292b); color: #f3d9ac;
     border-bottom: 1px solid #766245; font-size: 13px; overflow-wrap: anywhere;}
-  .sp-columns {display: grid; grid-template-columns: minmax(0, 1.03fr) minmax(0, 1fr); flex: 1; min-height: 0;}
-  .sp-list {display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid #607074; background: #10212a;}
+  .sp-columns {display: grid; grid-template-columns: minmax(0, .84fr) minmax(0, 1fr); flex: 1; min-height: 0;}
+  .sp-list {display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid #99825c; background: radial-gradient(ellipse at 0 0,#22393d,#0c1c24 70%);}
   .sp-tools {display: flex; flex: none; gap: 8px; align-items: stretch; padding: 15px 16px 12px;}
   .sp-tools select {max-width: 44%;}
   .sp-search {flex: 1; display: flex; align-items: center; min-width: 0; border: 1px solid #576d70; background: #0a1921; color: var(--muted);}
   .sp-search svg {width: 17px; height: 17px; margin-left: 9px; flex: none;}
   .sp .sp-search input {width: 100%; padding: 7px 8px; height: 34px; border: 0; background: transparent; font-size: 13px;}
   .sp-list-head, .sp-row {display: grid; grid-template-columns: minmax(0, 1fr) 78px; align-items: center; gap: 8px;}
-  .sp-list-head {padding: 6px 21px; font-size: 11px; letter-spacing: .04em; color: var(--muted); background: #24353a; border-block: 1px solid #415357;}
+  .sp-list-head {padding: 6px 21px; font-size: 11px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; color: var(--gold);}
   .sp-list-head span:last-child, .sp-qty {text-align: right;}
   .sp-rows, .sp-detail, .sp-plan-scroll {overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #667570 #102129;}
-  .sp-rows {flex: 1; min-height: 0; scrollbar-gutter: stable;}
-  .sp .sp-row {width: 100%; min-height: 53px; padding: 8px 14px 8px 17px; border: 0; border-left: 3px solid transparent;
-    border-bottom: 1px solid #34494c; border-radius: 0; background: transparent; text-align: left; font-size: 14px;}
-  .sp .sp-row.current {background: linear-gradient(95deg,#254a48,#1d353a); border-left-color: #e4c185;}
+  .sp-rows {flex: 1; min-height: 0; scrollbar-gutter: stable; padding: 0 8px 0 14px;}
+  .sp .sp-row {width: 100%; min-height: 58px; grid-template-columns: 39px minmax(0,1fr) auto; gap: 11px;
+    margin-bottom: 5px; padding: 7px 13px 7px 10px; border: 1px solid #495a59; border-radius: 4px;
+    background: linear-gradient(106deg,#263d42,#152930); text-align: left; font-size: 14px;}
+  .sp .sp-row.current, .sp .sp-row.current:hover:enabled {background: linear-gradient(100deg,#22534d,#173437);
+    border-color: #78cfb7; box-shadow: inset 0 0 15px #78e1be15;}
+  .sp-glyph {display:grid;place-items:center;aspect-ratio:1;color:#d2c19a;
+    background:radial-gradient(circle,#253f43,#0c1f26);border:1px solid #998361;border-radius:50%;}
+  .sp-glyph svg {width:22px;height:22px;}
+  .sp-glyph.included, .current .sp-glyph {color:var(--jade);border-color:#7bc9b2;box-shadow:0 0 12px #66d8bd38;}
   .sp-row-copy {min-width: 0;}
   .sp-row-copy strong, .sp-row-copy small {display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;}
   .sp-row-copy strong {font-weight: 600; color: #e7e8da;}
   .current .sp-row-copy strong {color: #f7ddac;}
   .sp-row-copy em, .sp-plan em {font-size: 11px; margin-left: 7px; color: var(--muted); font-style: normal; font-weight: 400;}
   .sp-row-copy small {font-size: 12px; line-height: 1.4; color: var(--muted); margin-top: 2px;}
-  .sp-qty {font-weight: 600; color: var(--muted);}
+  .sp-qty {font-size:17px;font-weight: 600; color: var(--muted);}
   .sp-qty.positive {color: var(--jade);}
   .sp-pager {min-height: 35px; display: flex; flex: none; align-items: center; gap: 8px; padding: 4px 14px;
     border-top: 1px solid #415358; color: var(--muted); font-size: 12px;}
   .sp-pager span:first-child {margin-right: auto;}
   .sp-pager b, .sp-set-stock b {color: var(--ink);}
   .sp .sp-pager button {padding: 0; width: 26px; height: 24px; line-height: 16px; font-size: 20px;}
-  .sp-detail {min-width: 0; padding: 19px 23px 24px; background: url('/wukong/archive/mantle.svg') right top / 100px no-repeat,
-    url('/wukong/archive/grain.svg') 0 0 / 94px repeat, linear-gradient(122deg,#273e43,#182c34 55%,#14252c);}
-  .sp-detail-head {padding-right: 30px;}
+  .sp-detail {min-width: 0; padding: 17px 23px 20px; background:
+    url('/wukong/archive/grain.svg') 0 0 / 94px repeat,
+    radial-gradient(ellipse at 50% 0%,#31514d,#182e35 60%,#12242b);}
+  .sp-detail-head {text-align:center;padding:0 5px 13px;position:relative;}
+  .sp-detail-head::after {content:"";position:absolute;inset:auto 0 0;height:12px;
+    background:url('/wukong/archive/flow.svg') center/40px auto no-repeat,
+      linear-gradient(90deg,transparent,#bf9d65 43%,transparent 47% 53%,#bf9d65 57%,transparent) center/100% 1px no-repeat;}
   .sp-kicker {display: block; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .13em; color: #d0bf98;}
   .sp .sp-detail h3, .sp .sp-plan h3 {color: #f8dfac; font: 400 25px/1.14 var(--serif); margin: 4px 0 0; overflow-wrap: anywhere;}
   .sp-detail-head p {color: var(--muted); font-size: 12px; margin-top: 4px;}
-  .sp-stock {display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); margin: 15px 0 12px; border-block: 1px solid #617073; background: #0e202864;}
+  .sp .sp-stock {display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); margin: 9px 0 11px; border:1px solid #857453; border-radius:4px; background:#0c1d24a8;}
   .sp-stock div {min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 9px 5px; text-align: center;}
   .sp-stock div + div {border-left: 1px solid #495a5d;}
   .sp-stock dt, .sp-comparison div > span {color: var(--muted); font-size: 12px;}
-  .sp-stock dd {font: 500 21px/1.15 "Segoe UI",Arial,sans-serif; overflow-wrap: anywhere;}
-  .sp-stock .sellable {background: #26443f;}
+  .sp-stock dd {font: 700 21px/1.15 "Manrope","Segoe UI",sans-serif; overflow-wrap: anywhere;}
+  .sp-stock .sellable {background: linear-gradient(0deg,#24574e,#183735);}
   .sp-stock .sellable dd, .sp-stock .sellable dt {color: var(--jade);}
-  .sp-verdict {display: grid; gap: 3px; padding: 9px 12px; border-left: 2px solid #b39260; background: #18262b8c; color: #e0dfd3; font-size: 13px; overflow-wrap: anywhere;}
+  .sp-verdict {display: grid; gap: 3px; padding: 9px 12px; border: 1px solid #b392605e; border-radius:4px; background:linear-gradient(100deg,#38352a99,#101e25aa); color: #e0dfd3; font-size: 13px; overflow-wrap: anywhere;}
   .sp-verdict strong {font-size: 13px; color: var(--gold);}
   .sp-verdict.offered {border-color: #84b59e; background: #152e30b3;}
   .sp-verdict.offered strong {color: var(--jade);}
@@ -467,7 +486,8 @@
   .sp-plan td small {font-size: 12px; color: var(--muted); margin-top: 3px;}
   .sp .sp-empty {padding: 23px 20px; color: var(--muted); font-size: 14px;}
   .sp-footer {display: flex; align-items: center; justify-content: space-between; gap: 13px; padding: 10px 20px;
-    flex: none; border-top: 1px solid #8b7a59; background: linear-gradient(105deg,#283d40,#172930);}
+    flex: none; border-top: 1px solid #8b7a59; background: url('/wukong/archive/diadem.svg') top center/120px auto no-repeat, linear-gradient(105deg,#21383a,#0c1e26);}
+  .sp .sp-publish:disabled {background:#22373a;border-color:#867755;color:#d6c6a9;opacity:1;clip-path:none;}
   .sp-total {display: inline-flex; align-items: center; gap: 13px; flex-wrap: wrap; color: var(--muted); font-size: 13px;}
   .sp-total > span {display: inline-flex; align-items: center; gap: 6px;}
   .sp-total b {font-weight: 600; color: var(--gold); font-size: 17px;}
@@ -487,7 +507,7 @@
     .sp .sp-detail h3, .sp .sp-plan h3 {font-size: 22px;}
     .sp-tools {padding: 10px 12px;}
     .sp .sp-row {min-height: 48px; padding-block: 6px;}
-    .sp-stock {margin: 10px 0 8px;}
+    .sp .sp-stock {margin: 6px 0 8px;}
     .sp-stock div {padding-block: 6px;}
     .sp-stock dt {font-size: 11px;}
     .sp-stock dd {font-size: 18px;}
@@ -495,7 +515,13 @@
     .sp-footer {padding: 7px 15px;}
   }
   @media(max-height: 730px) {
-    .sp-set-detail {padding-block: 9px;}
+    .sp-detail {padding-block:9px;}
+    .sp-kicker {display:none;}
+    .sp-unit {padding-block:5px;}
+    .sp-check {margin-top:7px;}
+    .sp-save {margin-top:2px;}
+    .sp-verdict {padding-block:6px;gap:2px;}
+    .sp-form {margin-top:2px;padding-top:6px;}
     .sp-comparison {margin: 8px 0 6px;}
     .sp-comparison div {padding: 5px 10px; gap: 1px;}
     .sp-comparison strong {font-size: 21px;}
