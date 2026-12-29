@@ -10,6 +10,7 @@ from electron_bridge import Engine
 def fixture(count=4000, chars=240):
     engine = Engine.__new__(Engine)
     engine.lock = threading.RLock()
+    engine._sales_changed_at = 0
     engine._catalog_refresh_lock = threading.Lock()
     engine._catalog_stamp = None
     engine.snapshot = engine._art_index_source = None

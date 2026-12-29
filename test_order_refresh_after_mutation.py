@@ -16,13 +16,15 @@ class OrderRefreshAfterMutationTests(unittest.TestCase):
 
     def test_confirmed_mutations_keep_success_if_list_reload_fails(self):
         cases = (
-            ('update_order', {'id': 'one', 'platinum': 10}, call('one', platinum=10, quantity=None)),
+            ('update_order', {'id': 'one', 'platinum': 10}, None),
             ('close_order', {'id': 'one', 'quantity': 2}, call('one', 2)),
             ('delete_order', {'id': 'one'}, call('one')),
         )
         for operation, args, expected_call in cases:
             with self.subTest(operation=operation):
                 engine = self.make_engine()
+                if operation == 'update_order':
+                    expected_call = call('one', platinum=10, quantity=None, check_sell=engine._check_sell_edit)
                 engine.orders_list.side_effect = TimeoutError('list unavailable')
                 result = getattr(engine, operation)(args)
                 self.assertIs(result['mutation_confirmed'], True)

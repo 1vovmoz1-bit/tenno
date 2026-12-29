@@ -131,6 +131,9 @@ async function installFixture(){
         const card=document.querySelector('.tenno-mod-card');
         await Promise.all(card.closest('.tenno-item-dialog').getAnimations().map(anim=>anim.finished));
         const rect=card.getBoundingClientRect();
+        const title=card.querySelector('.tenno-mod-name');
+        if(getComputedStyle(title).scrollbarWidth!=='none' || title.scrollWidth>title.clientWidth+1)
+          throw new Error('Mod title clipped or native scrollbar visible: '+title.textContent);
         const desc=card.querySelector('.tenno-mod-stats');
         const action=card.parentElement.querySelector('.ux-full');
         const frame=getComputedStyle(card,'::before').backgroundImage;
@@ -237,7 +240,7 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
   t.after(()=>server.close());
   for(const height of [680,600]){
     const child=spawn(process.env.TENNO_CHROMIUM,[
-      '--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
+      '--headless',...(process.platform==='win32'?[]:['--no-sandbox']),'--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
       '--no-first-run',`--user-data-dir=${path.join(temp,'profile-'+height)}`,
       `--window-size=1080,${height}`,`http://127.0.0.1:${server.address().port}/`
     ],{stdio:'ignore'});
