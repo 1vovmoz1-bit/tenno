@@ -44,10 +44,11 @@
   will-change:transform,opacity;
 }
 @keyframes tenno-cloud-enter {
-  0%{opacity:0;transform:translate3d(-13%,4px,0)}
+  0%{display:block;opacity:0;transform:translate3d(-13%,4px,0)}
   29%{opacity:.25}
   68%{opacity:.12}
-  100%{opacity:0;transform:translate3d(12%,-5px,0)}
+  /* Fully transparent after the sweep; release the backing layer. */
+  100%{display:none;opacity:0;transform:translate3d(12%,-5px,0)}
 }
 @keyframes tenno-cloud-breathe {
   0%{transform:translate3d(-7px,2px,0);opacity:.23}
@@ -92,9 +93,9 @@
   animation:tenno-cloud-residual 740ms ease-out both;
 }
 @keyframes tenno-cloud-residual {
-  0%{opacity:0;transform:translate3d(-28px,0,0)}
+  0%{display:block;opacity:0;transform:translate3d(-28px,0,0)}
   42%{opacity:.13}
-  100%{opacity:0;transform:translate3d(30px,-3px,0)}
+  100%{display:none;opacity:0;transform:translate3d(30px,-3px,0)}
 }
 /* Remove v0.2 gilded streaming ornaments while retaining panel engraving/seals. */
 .shell.inventory-story .ux-feature-panel::before {
@@ -131,7 +132,7 @@
   .shell.inventory-story .ux-page::before,
   .shell.inventory-story .ux-page::after {animation:none!important;transform:none!important}
   .shell[data-wukong-scene] .workspace > .wukong-wind-transition,
-  .shell.inventory-story .ux-page::after{opacity:0!important}
+  .shell.inventory-story .ux-page::after{display:none!important;opacity:0!important}
 }
 
 
