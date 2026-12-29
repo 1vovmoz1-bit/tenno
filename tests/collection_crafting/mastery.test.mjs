@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCollectionAdapter } from '../../electron_ui/src/features/collection-crafting/adapter.mjs';
 
+import { categoryName, collectionName, searchCollection } from '../../electron_ui/src/features/collection-crafting/labels.mjs';
+
 const rows = [
   {id: 'item/1', kind: 'item', name: 'Форма', quantity: 1, mastery: {status: 'mastered'}},
   {id: 'item/2', kind: 'item', name: 'Форма', quantity: 0, mastery: {status: 'mastered', source: 'XPInfo'}},
@@ -89,4 +91,25 @@ test('late read cannot replace the profile view used by a newer request', async 
   await assert.rejects(slow);
   assert.throws(() => source.setMastery('item/1', 'unmastered'));
   assert.equal(source.setMastery('item/2', 'mastered').items[0].id, 'item/2');
+});
+
+test('Russian card keeps source English and aliases searchable across manual marks', async () => {
+  const row = { ...rows[0], name: 'Wukong Prime', name_ru: 'Вуконг Прайм',
+    name_en: 'Wukong Prime', aliases: ['Обезьяна'], search_alias: 'Wukong P',
+    search_aliases: ['Царь обезьян', 'Monkey King'] };
+  const source = adapter(newStorage(), 'a', () => [row,
+    { ...rows[1], name: 'Рино', name_en: 'Rhino' },
+    { ...rows[2], name: undefined, name_ru: 'Чертёж Рино', name_en: 'Rhino Blueprint' }]);
+  assert.equal(collectionName((await source.load()).items[0]), 'Вуконг Прайм');
+  const {items} = source.setMastery(row.id, 'mastered');
+  for (const q of ['WUKONG prime', 'вуКонг', 'царь обезьян', 'monkey king', 'обезьяна']) {
+    assert.deepEqual(searchCollection(items, q).map(item => item.id), [row.id]);
+  }
+  assert.deepEqual(searchCollection(items, 'RHINO').map(item => item.id), [rows[1].id, rows[2].id]);
+  assert.deepEqual(searchCollection(items, 'чертеЖ').map(item => item.id), [rows[2].id]);
+  assert.equal(collectionName({ name: 'Norg', search_alias: 'Норг', category: 'Fish' }), 'Норг');
+  assert.equal(collectionName({ name: 'Norg' }), 'Norg');
+  assert.equal(collectionName({ name: '/Lotus/Preview/Part' }), 'Неизвестный предмет');
+  assert.deepEqual(['Warframes', 'Recipes', 'Resources', 'Components', 'Детали', 'UnknownCategory']
+    .map(categoryName), ['Варфреймы', 'Чертежи', 'Ресурсы', 'Компоненты', 'Детали', 'Другое']);
 });

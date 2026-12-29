@@ -5,7 +5,8 @@ const statuses = new Set(['mastered', 'unmastered']);
 function project(rows) {
   const seen = new Set();
   return rows.map(row => {
-    if (!row?.id?.trim() || seen.has(row.id) || !row.name?.trim()
+    if (!row?.id?.trim() || seen.has(row.id) || ![row.name, row.name_ru, row.name_en]
+        .some(value => typeof value === 'string' && value.trim())
         || !['item', 'blueprint', 'component'].includes(row.kind)) {
       throw new Error('Некорректная запись коллекции');
     }

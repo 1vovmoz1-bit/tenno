@@ -55,6 +55,47 @@ class CatalogTests(unittest.TestCase):
         self.network = patch_network.start()
         self.addCleanup(patch_network.stop)
 
+    def test_search_and_resolve_keep_both_names_and_search_aliases(self):
+        self.mod['i18n']['ru']['aliases'] = ['Прозвище мода']
+        self.mod['search_alias'] = 'Legacy Nickname'
+        for term in ('Прозвище', 'Legacy Nickname', 'Unusual Title'):
+            row, = self.catalog.search({'query': term})['items']
+            self.assertEqual((row['name'], row['name_ru'], row['name_en']),
+                             ('Звёздный мод', 'Звёздный мод', 'Unusual Title'))
+            self.assertIn('Прозвище мода', row['aliases'])
+        detail = self.catalog.resolve({'item_id': 'mod', 'subtype': 'small'})
+        self.assertEqual(detail['aliases'], row['aliases'])
+        self.assertEqual(detail['subtype'], 'small')
+        self.assertEqual(detail['subtype_labels']['small'], 'Малый размер')
+
+    def test_metadata_translation_survives_english_only_catalog_and_late_refresh(self):
+        self.mod['gameRef'] = '/Lotus/StoreItems/Mods/Example'
+        del self.mod['i18n']['ru']
+        self.engine.metadata = {'/lotus/mods/example': {'name': 'Original WFCD Title'}}
+        self.catalog.search({'query': 'Original WFCD'})
+        self.engine.metadata['/lotus/mods/example']['name_ru'] = 'Игровой мод'
+        self.catalog.invalidate_names()
+        for term in ('игровой', 'Original WFCD Title', 'Unusual Title'):
+            row, = self.catalog.search({'query': term})['items']
+            self.assertEqual(row['name'], 'Игровой мод')
+            self.assertEqual(row['name_en'], 'Unusual Title')
+        self.assertEqual(self.catalog.resolve({'item_id': 'mod'})['name'], 'Игровой мод')
+
+    def test_explicit_locale_wins_over_legacy_cyrillic_and_opaque_translations(self):
+        self.mod.update(gameRef='/Lotus/Mods/Example', name='Старое название',
+                        name_ru='mod_untranslated_07', name_en=self.mod['slug'])
+        self.mod['i18n'] = {'en': {'name':'English Original'}, 'ru': {'name':self.mod['id']}}
+        self.engine.metadata = {'/lotus/mods/example': {'name_ru':'Точный перевод'}}
+        for term in ('English Original', 'Старое название'):
+            row, = self.catalog.search({'query':term})['items']
+            self.assertEqual((row['name_ru'], row['name_en']), ('Точный перевод', 'English Original'))
+            self.assertIn('Старое название', row['aliases'])
+
+    def test_missing_titles_never_show_a_slug(self):
+        del self.mod['i18n']
+        row, = self.catalog.search({'query': self.mod['slug']})['items']
+        self.assertEqual((row['name'], row['name_ru'], row['name_en']), ('Неизвестный предмет', '', ''))
+
     def test_search_global_bilingual_no_inventory_or_order_fetch(self):
         for phrase in ('звездный', 'Title UNUS', 'fixture_mod'):
             result = self.catalog.search({'query': phrase})

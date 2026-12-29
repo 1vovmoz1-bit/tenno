@@ -1,6 +1,6 @@
 """Terminal IPC through the real engine and WFM client, using only an in-memory market."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 import time
 import tempfile
@@ -104,6 +104,21 @@ class MarketOrdersTests(unittest.TestCase):
     def reserve(self, key, *, keep_last=False, manual=0, craft=0, mastery=0):
         self.engine._sale_stock([], {'item': dict(key=key, keep_last=keep_last, manual=manual,
                                                    craft=craft, mastery=mastery)})
+
+    def test_sell_expiring_after_preview_blocks_create_edit_and_reactivation(self):
+        for action in ('create', 'update', 'visibility'):
+            with self.subTest(action=action):
+                self.market.orders.clear()
+                self.inventory(10)
+                if action == 'create':
+                    review = self.create('sell')
+                else:
+                    self.listed(side='sell', visible=action != 'visibility')
+                    review = self.preview(action, id='mine', quantity=6, platinum=11, visible=True)
+                self.engine.snapshot.synced_utc = (datetime.now(timezone.utc) - timedelta(hours=25)).strftime('%Y-%m-%d %H:%M UTC')
+                with self.assertRaisesRegex(ValueError, '24 часа'):
+                    self.confirm(review)
+                self.assertEqual(self.market.writes, [])
 
     def test_stage_one_reserve_saved_between_review_and_confirmation_blocks_post(self):
         item = self.inventory(10)

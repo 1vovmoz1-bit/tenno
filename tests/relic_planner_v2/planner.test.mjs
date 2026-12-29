@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {planRelics} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
+import {matchesRelic, planRelics} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
 
 const states = ['Intact', 'Exceptional', 'Flawless', 'Radiant'];
 const objectives = ['platinum', 'ducats', 'wanted'];
@@ -62,6 +62,43 @@ function enumerate(tables, data) {
   visit(0, 1, []);
   return result;
 }
+
+test('Russian relic and reward labels remain searchable by source English names and aliases', () => {
+  const data = snapshot();
+  Object.assign(data.tables[0], {name_ru: 'Реликвия Лит A1', name_en: 'Lith A1 Relic', aliases: ['Первая']});
+  Object.assign(data.inventory[0], {aliases: ['Из инвентаря']});
+  Object.assign(data.tables[0].rewards[0], {name_ru: 'Чертёж Формы', name_en: 'Forma Blueprint',
+    aliases: ['Forma BP', 'Схема Формы']});
+  data.tables[0].rewards[1] = {id: 'slot:secret:2', chance: 30, ducats: 15};
+  const {table} = current(planRelics(data));
+  assert.equal(table.name, 'Реликвия Лит A1');
+  assert.equal(table.rewards[0].name, 'Чертёж Формы');
+  assert.equal(table.rewards[0].name_en, 'Forma Blueprint');
+  assert.equal(table.rewards[1].name, 'Неизвестная награда');
+  for (const term of ['чертеж формы', 'FORMA BLUEPRINT', 'forma bp', 'схема формы', 'lith a1 relic',
+    'Лит А1', 'первая', 'из инвентаря', 'intact', 'нетронутая']) {
+    assert.ok(matchesRelic(table, term), term);
+  }
+  assert.ok(!matchesRelic(table, 'неподходящий предмет'));
+});
+
+test('ranking distinguishes missing, stale and unverified prices including squad rewards', () => {
+  const data = snapshot();
+  const squad = [{id: 'Lith B2', state: 'Flawless'}];
+  data.prices.seal.stale = true;
+  let row = current(planRelics(data, squad));
+  assert.deepEqual(row.priceWarnings, ['Есть устаревшие цены']);
+  assert.ok(row.platinum > 0);
+  delete data.prices.clasp;
+  row = current(planRelics(data, squad));
+  assert.equal(row.platinum, null);
+  assert.deepEqual(row.priceWarnings, ['Цена неизвестна', 'Есть устаревшие цены']);
+  data.tables[1].rewards = [{id: 'blank', chance: 100, ducats: 0}, {id: 'seal', chance: 0, ducats: 0}];
+  delete data.prices.blank.stale;
+  const {rankings} = planRelics(data, squad);
+  assert.deepEqual(rankings.ducats[0].priceWarnings, ['Цена неизвестна', 'Актуальность неизвестна']);
+  assert.deepEqual(rankings.platinum, []);
+});
 
 for (const size of [1, 2, 3, 4]) {
   test(`${size} player(s): each objective matches a complete enumeration of squad rolls`, () => {

@@ -1,4 +1,4 @@
-"""Cached (previously verified) inventory publishing and confirmed trade accounting."""
+"""Cached inventory preview and rejection of publication and confirmed trade accounting."""
 import time
 import unittest
 from unittest.mock import Mock, patch
@@ -26,7 +26,7 @@ class CachedPublicationTests(unittest.TestCase):
         self.item.best_sell = 12
         self.item.price_checked = time.time()
         self.engine.items = [self.item]
-        self.engine.snapshot = Snapshot(None, None, 'yesterday', [self.item], 100,
+        self.engine.snapshot = Snapshot(None, None, time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime()), [self.item], 100,
                                         fingerprint='stored-fingerprint', verified_for_trading=False)
         self.engine.trade = Mock(connected=True, my_orders=Mock(return_value=[]),
                                  publish=Mock(return_value={'id':'order-1'}))
@@ -40,34 +40,34 @@ class CachedPublicationTests(unittest.TestCase):
             self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':12,'stock_confirmed':True})
         self.engine.trade.publish.assert_not_called()
 
-    def test_recovered_inventory_publishes_without_extra_stock_checkbox(self):
+    def test_recovered_inventory_never_publishes_even_with_a_manual_price(self):
         self.engine._restored_inventory=True
         self.assertTrue(self.engine.state()['cached_inventory'])
-        result=self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':12})
-        self.assertEqual(result['results'][0]['status'],'published')
-        self.engine.trade.publish.assert_called_once()
+        for flag in (True, None, False):
+            self.item.tradable=flag
+            self.item.price_checked=None
+            with self.assertRaisesRegex(ValueError, 'Синхронизируй'):
+                self.engine.publish({'key':self.item.key,'quantity':1,'platinum':17,'stock_confirmed':True})
+        self.engine.trade.my_orders.assert_not_called()
+        self.engine.trade.publish.assert_not_called()
 
-    def test_recovered_unknown_tradability_and_stale_quote_manual_price(self):
-        self.engine._restored_inventory=True
+    def test_fresh_manual_price_cannot_bypass_unconfirmed_tradability(self):
+        self.engine.snapshot.verified_for_trading=True
         self.item.tradable=None
         self.item.price_checked=None
-        result=self.engine.publish({'key':self.item.key, 'quantity':1,'platinum':17})
-        self.assertEqual(result['results'][0]['status'],'published')
-        self.engine.trade.publish.assert_called_once()
-        draft=self.engine.trade.publish.call_args.args[0]
-        self.assertEqual(draft.platinum,17)
-        self.assertTrue(draft.is_manual_tradability)
-        self.assertTrue(draft.manual_price)
+        with self.assertRaises(ValueError):
+            self.engine.publish({'key':self.item.key,'quantity':1,'platinum':17})
+        self.engine.trade.publish.assert_not_called()
 
     def test_known_nontradable_remains_rejected(self):
-        self.engine._restored_inventory=True
+        self.engine.snapshot.verified_for_trading=True
         self.item.tradable=False
         with self.assertRaisesRegex(ValueError, 'tradable=false'):
             self.engine.publish({'key':self.item.key,'quantity':1,'platinum':12})
         self.engine.trade.publish.assert_not_called()
 
-    def test_cached_quantity_limit_still_enforced(self):
-        self.engine._restored_inventory=True
+    def test_quantity_limit_still_enforced(self):
+        self.engine.snapshot.verified_for_trading=True
         with self.assertRaisesRegex(ValueError, 'Количество'):
             self.engine.publish({'key':self.item.key,'quantity':4,'platinum':12,'stock_confirmed':True})
         self.engine.trade.publish.assert_not_called()

@@ -21,6 +21,7 @@ from typing import Any
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from categories import is_requiem_mod
 from diagnostics import log_event, log_exception
+from item_names import apply_names
 
 KEY = b"LEO-ALEC\tEO-ALEC"
 IV = b"12FGB36-LE3-q=9\x00"
@@ -73,6 +74,9 @@ class Item:
 
     # Individually identified mods whose ownership/equipment could not be checked.
     unverified_quantity: int = 0
+    name_ru: str = ""
+    name_en: str = ""
+    aliases: list[str] = field(default_factory=list)
 
     @property
     def sell_unit(self) -> float | None:
@@ -628,7 +632,7 @@ def _possible_market_candidate(it: Item, market_by_name: dict[str,list[dict]]) -
     return row.get('slug','')
 
 
-def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
+def attach_catalog(items: list[Item], catalog: list[dict], *, metadata=None) -> tuple[int, int]:
     """Exact gameRef matching only. Never guess identities from names."""
     from item_metadata import _normalized_ref
     by_ref: dict[str, list[dict]] = defaultdict(list)
@@ -644,13 +648,14 @@ def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
     recognized = 0
     ambiguous = 0
     for it in items:
+        ref = _normalized_ref(it.game_ref)
+        matches = by_ref.get(ref, [])
+        apply_names(it, matches[0] if len(matches) == 1 else None, metadata.get(ref) if metadata else None)
         it.slug = it.market_id = it.market_candidate_slug = ""
-        it.name = it.game_name or ""
         it.tradable = it.game_tradable
         it.bulk = it.variant_unhandled = it.set_root = False
         it.max_charges = None
         it.best_sell = it.best_buy = it.price_checked = None
-        matches = by_ref.get(_normalized_ref(it.game_ref), [])
         # When identical gameRefs correspond to multiple variants, refuse to guess.
         if len(matches) != 1:
             if len(matches) > 1: ambiguous += 1
@@ -662,10 +667,6 @@ def attach_catalog(items: list[Item], catalog: list[dict]) -> tuple[int, int]:
         if it.rank is not None and it.rank > 0 and not isinstance(max_rank, int):
             # Could be mod without explicit rank in list; query may support rank later.
             pass
-        trans = m.get("i18n") or {}
-        ru = trans.get("ru") or {}
-        en = trans.get("en") or {}
-        it.name = ru.get("name") or en.get("name") or m["slug"].replace("_", " ")
         it.slug = m["slug"]
         it.market_id = m.get("id", "") if isinstance(m.get("id"), str) else ""
         it.tradable = m.get("tradable") if isinstance(m.get("tradable"), bool) else None

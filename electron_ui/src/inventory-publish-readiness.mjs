@@ -7,6 +7,7 @@ const NON_MUTATING_COMMANDS = new Set([
 export function publishBlockReason(item,state,platinum,quantity,{busy='',busyCommand='',publishing=false}={}){
   if(!item)return 'Выбери предмет из инвентаря.';
   if(!state?.connected)return 'Для публикации войди в Warframe Market.';
+  if(state.sell_block_reason)return state.sell_block_reason;
   if(!state?.verified || state?.cached_inventory)
     return 'Перед продажей синхронизируй инвентарь с игрой.';
   if(!item.slug || !item.market_id)

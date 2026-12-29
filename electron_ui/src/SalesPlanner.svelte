@@ -1,5 +1,6 @@
 <script>
   import {onMount, tick} from 'svelte';
+  import {tradeName as displayName, tradeMatches} from './trade-labels.mjs';
 
   let {data, busy = false, connected = false, confirmed = false, onplan, onpublish, onclose, onreset} = $props();
 
@@ -16,9 +17,7 @@
   const limits = Array.from({length:40}, (_, i) => i + 1);
   const number = new Intl.NumberFormat('ru-RU');
   const pageSize = 32;
-  const normalize = value => String(value ?? '').toLocaleLowerCase('ru').replaceAll('ё','е').replace(/[_-]/g,' ').trim();
   const format = value => Number.isFinite(value) ? number.format(value) : '—';
-  const displayName = row => row?.name || row?.slug || 'Без названия';
   const rowId = row => (tab === 'sets' ? row?.slug : row?.key);
   const whole = value => value !== '' && value != null && Number.isSafeInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 9999;
   function variant(row) {
@@ -47,14 +46,11 @@
   const value = $derived(drafts.every(d => Number.isFinite(d.platinum_total)) ? drafts.reduce((n, d) => n + d.platinum_total, 0) : null);
   const counts = $derived({items:rows.length, sets:sets.length, plan:drafts.length});
   const matches = $derived.by(() => {
-    const terms = normalize(query).split(/\s+/).filter(Boolean);
     const group = tab === 'sets' ? sets : rows;
     const visible = group.filter(row => {
       if (tab === 'items' && ((filter === 'planned' && !inPlan(row)) ||
         (filter === 'reserved' && !(row.reserved > 0)))) return false;
-      if (!terms.length) return true;
-      const name = normalize([row.name, row.slug, variant(row)].filter(Boolean).join(' '));
-      return terms.every(term => name.includes(term));
+      return tradeMatches(row, query, variant(row));
     });
     if (tab === 'items' && filter === 'all') return [...visible.filter(inPlan), ...visible.filter(row => !inPlan(row))];
     return visible;
@@ -207,7 +203,7 @@
           <table>
             <thead><tr><th>Предмет</th><th class="sp-num">Количество</th><th class="sp-num">За шт.</th><th class="sp-num">Сумма</th></tr></thead>
             <tbody>{#each drafts as d (d.key)}
-              <tr><td><strong>{d.item || d.slug}{#if variant(d)}<em>{variant(d)}</em>{/if}</strong><small>{d.reason || 'Причина не указана'}</small></td>
+              <tr><td><strong>{displayName(d)}{#if variant(d)}<em>{variant(d)}</em>{/if}</strong><small>{d.reason || 'Причина не указана'}</small></td>
                 <td class="sp-num">{format(d.quantity)}</td><td class="sp-num">{@render platinum(d.platinum_per_unit)}</td>
                 <td class="sp-num">{@render platinum(d.platinum_total)}</td></tr>
             {/each}</tbody>

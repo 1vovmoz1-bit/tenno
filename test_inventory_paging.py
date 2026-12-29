@@ -29,6 +29,22 @@ def fixture(count=4000, chars=240):
 
 
 class InventoryPaging(unittest.TestCase):
+    def test_late_russian_metadata_and_original_names_find_the_same_inventory_item(self):
+        e = fixture(2)
+        item = e.items[0]
+        from core import attach_catalog
+        row = dict(id='wfm-id', slug='unrelated_listing', gameRef=item.game_ref,
+                   i18n={'en': {'name': 'Market Title'}, 'ru': {'name': 'Название на рынке'}},
+                   search_aliases=['Название из чата'])
+        item.game_name = 'WFCD Original Title'
+        attach_catalog([item], [row])
+        e.metadata[item.game_ref.lower()].update(name='WFCD Original Title', name_ru='Игровой перевод')
+        for term in ('WFCD Original Title', 'Market Title', 'игровой перевод', 'из чата', 'на рынке'):
+            result = e.dispatch('inventory', {'keyword':term})
+            self.assertEqual([x['key'] for x in result['items']], [item.key])
+            self.assertEqual(result['items'][0]['name'], 'Название на рынке')
+        self.assertEqual((item.name_ru, item.name_en), ('Название на рынке', 'Market Title'))
+
     def test_large_page_never_projects_whole_inventory(self):
         e = fixture(4205)
         with patch.object(e, '_row', wraps=e._row) as project:

@@ -249,7 +249,7 @@ class WFMTradeClient:
         return order
 
     def update_order(self, order_id: str, *, platinum: int | None = None,
-                     quantity: int | None = None, check_increase=None) -> dict:
+                     quantity: int | None = None, check_sell=None) -> dict:
         """Patch only requested fields and verify by GET, without mutation retries."""
         self._order_id(order_id)
         changes = {}
@@ -268,11 +268,10 @@ class WFMTradeClient:
             original = next((o for o in orders if str(o.get('id')) == order_id), None)
             if original is None:
                 raise MarketAPIError('Объявление не найдено среди твоих ордеров WFM')
-            if check_increase and quantity is not None and original.get('type') != 'buy':
+            if check_sell and original.get('type') != 'buy':
                 if original.get('type') != 'sell' or type(original.get('quantity')) is not int:
                     raise ValueError('Не удалось проверить исходный ордер')
-                if quantity > original['quantity']:
-                    check_increase(original, quantity, [o for o in orders if o is not original])
+                check_sell(original, changes.get('quantity', original['quantity']), orders)
             bulk = original.get('perTrade')
             final_quantity = changes.get('quantity', original.get('quantity'))
             if type(bulk) is int and bulk > 1 and final_quantity % bulk:

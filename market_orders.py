@@ -5,7 +5,8 @@ import secrets
 import time
 from dataclasses import dataclass, field
 
-from market_stock import sell_capacity
+from market_catalog import subtype_label
+from market_stock import require_snapshot, sell_capacity
 from wfm_trade import MarketAPIError, MarketAuthError, MarketUncertainError
 
 # Frontend keys, wire names and catalogue capabilities are intentionally separate.
@@ -92,10 +93,12 @@ class Change:
 
     def summary(self):
         row = self.order
-        lines = [f"{ACTIONS[self.action]} · {row['type'].upper()} · {self.name}"]
+        side = 'Продажа (SELL)' if row['type'] == 'sell' else 'Покупка (BUY)'
+        lines = [f"{ACTIONS[self.action]} · {side} · {self.name}"]
         if self.before:
             lines.append(f"ID {row['id']}")
-        variants = [f'{label} {row[k]}' for _, k, _, label in VARIANTS if row.get(k) is not None]
+        variants = [subtype_label(row[k], (self.catalog_item or {}).get('subtypes')) if k == 'subtype'
+                    else f'{label} {row[k]}' for _, k, _, label in VARIANTS if row.get(k) is not None]
         if variants:
             lines.append(' · '.join(variants))
         lines.append(_terms(row))
@@ -208,7 +211,7 @@ class MarketOrders:
             if not body:
                 raise ValueError('Изменений нет. Обнови список ордеров.')
         names = self.engine._item_names(row)
-        return Change(action, row, body, names[-1] if names else row['itemId'])
+        return Change(action, row, body, names[-1] if names else 'Неизвестный предмет')
 
     def _prepare(self, args):
         action = args.get('action')
@@ -274,6 +277,10 @@ class MarketOrders:
         engine = self.engine
         client = engine.trade
         oid = change.before.get('id', '')
+        if change.available is not None:
+            require_snapshot(engine)
+            if engine.snapshot.fingerprint != change.fingerprint:
+                raise ValueError('Снимок изменился. Проверь параметры заново.')
         response = {}
         failure = ''
         try:

@@ -2,8 +2,7 @@
 
 Never persist the helper's raw JSON, session values, account identifiers, mod
 instance IDs, loadouts, passwords or authentication tokens. A restored snapshot
-is never proof of possession: a user must confirm each item before publishing.
-A full, verified market mapping and recent price checks are still mandatory.
+is read-only. Only a fresh, verified inventory sync can enable SELL operations.
 """
 from __future__ import annotations
 import json
@@ -11,6 +10,7 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 from core import Item, Snapshot
+from item_names import localized_names
 
 CACHE_PATH = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'last_inventory_snapshot.json'
 SCHEMA = 1
@@ -19,10 +19,26 @@ SOURCES = {'MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades', 'SpecialItems',
            'Consumables', 'FusionTreasures', 'EmailItems', 'CrewShipRawSalvage'}
 
 
+def _public_labels(row):
+    # Only public display fields cross the cache boundary. Never restore a
+    # game_name (used by candidate matching), market ID, slug or permission.
+    def label(value):
+        return isinstance(value, str) and 0 < len(value) <= 256 and value.isprintable()
+
+    names = {key: row[key] for key in ('name_ru', 'name_en') if label(row.get(key))}
+    aliases = row.get('aliases')
+    if isinstance(aliases, list):
+        clean = [value for value in aliases[:32] if label(value)]
+        if clean:
+            names['aliases'] = clean
+    return names
+
+
 def _safe_item(item: Item) -> dict:
     return {'source': item.source, 'game_ref': item.game_ref,
             'quantity': item.quantity, 'equipped_quantity': item.equipped_quantity,
             'rank': item.rank, 'charges': item.charges,
+            **_public_labels(localized_names(item, fallback='')),
             **({'unverified_quantity': item.unverified_quantity} if item.unverified_quantity else {})}
 
 
@@ -81,7 +97,7 @@ def load_last_snapshot(path: Path = CACHE_PATH) -> tuple[Snapshot, str] | None:
                 unknown, qty = unknown + qty, 0
             items.append(Item(key=f'{source}:{ref}:{rank}', source=source, game_ref=ref,
                               quantity=qty, equipped_quantity=equipped, rank=rank, charges=charges,
-                              unverified_quantity=unknown))
+                              unverified_quantity=unknown, **localized_names(_public_labels(row), fallback='')))
         xp = saved.get('progress_xp')
         xp = {ref: value for ref, value in xp.items()
               if isinstance(ref, str) and ref.startswith('/lotus/') and len(ref) <= 512

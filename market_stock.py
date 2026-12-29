@@ -18,67 +18,86 @@ def _variant(data):
     return rank, charges, subtype
 
 
-def _check_snapshot(engine):
+def snapshot_issue(engine):
+    """One clock and trust policy for previews, edits and each SELL write."""
     snapshot = engine.snapshot
+    if engine._restored_inventory:
+        return 'Сохранённый снимок доступен только для просмотра. Синхронизируй инвентарь.'
     if (snapshot is None or snapshot.verified_for_trading is not True
-            or engine._restored_inventory or not snapshot.fingerprint):
-        raise ValueError('Обнови полный игровой снимок для проверки остатка SELL.')
+            or not isinstance(snapshot.fingerprint, str) or not snapshot.fingerprint.strip()):
+        return 'Отсутствует полный инвентарь или получен неполный снимок. Синхронизируй инвентарь.'
+    if engine._sales_dirty or snapshot.fingerprint in engine._sold_fingerprints:
+        return 'После игрового обмена синхронизируй инвентарь заново.'
     try:
         stamp = datetime.strptime(snapshot.synced_utc, '%Y-%m-%d %H:%M UTC').replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
-        raise ValueError('В игровом снимке неизвестно время синхронизации.') from None
+        return 'Время игрового снимка неизвестно. Синхронизируй инвентарь.'
     if not timedelta(0) <= datetime.now(timezone.utc) - stamp <= MAX_INVENTORY_AGE:
-        raise ValueError('Для SELL нужен игровой снимок за последние 24 часа. Проверь время синхронизации.')
+        return 'Для продажи нужен игровой снимок за последние 24 часа. Проверь время синхронизации.'
+    return ''
 
 
-def _orders_for_stock(orders, item_id, target, exclude_id):
-    """Keep every distinct private order except the exact SELL being replaced."""
+def require_snapshot(engine):
+    issue = snapshot_issue(engine)
+    if issue:
+        raise ValueError(issue)
+
+
+def distinct_orders(orders):
+    """A repeated private order is one commitment. Conflicting copies are unsafe."""
     if not isinstance(orders, list):
         raise ValueError('Не удалось проверить собственные ордера WFM.')
-    result, seen = [], {}
-    replaced = False
+    seen = {}
     for order in orders:
         if not isinstance(order, dict) or order.get('type') not in ('sell', 'buy'):
             raise ValueError('Не удалось определить тип собственного ордера WFM.')
         oid = order.get('id')
-        if not isinstance(oid, str) or not oid:
+        if not isinstance(oid, str) or not oid.strip():
             raise ValueError('WFM не вернул ID собственного ордера.')
-        if oid in seen:
-            if seen[oid] != order:
-                raise ValueError('WFM вернул разные данные для одного ордера.')
-            continue
+        if order['type'] == 'sell':
+            if (not isinstance(order.get('itemId'), str) or not order['itemId']
+                    or type(order.get('quantity')) is not int or order['quantity'] <= 0):
+                raise ValueError('Не удалось проверить предмет или количество в ордере WFM.')
+            _variant(order)
+        if oid in seen and seen[oid] != order:
+            raise ValueError('WFM вернул разные данные для одного ордера.')
         seen[oid] = order
-        matches_item = order['type'] == 'sell' and order.get('itemId') == item_id
-        matches_variant = False
-        if matches_item:
-            if any(order.get(field) is not None for field in ('amberStars', 'cyanStars')):
-                raise ValueError('Инвентарь не подтверждает вариант со звёздами собственного SELL-ордера.')
-            rank, charges, subtype = _variant(order)
-            if type(order.get('quantity')) is not int or order['quantity'] <= 0:
-                raise ValueError('Не удалось проверить количество собственного SELL-ордера.')
-            # WFM may omit rank 0. Charges and subtypes do not have a safe default.
-            matches_rank = (rank or 0) == (target[0] or 0)
-            if matches_rank and any(a != b and (a is None or b is None)
-                                    for a, b in ((charges, target[1]), (subtype, target[2]))):
-                raise ValueError('Вариант собственного SELL-ордера не подтверждён. Проверь его на WFM.')
-            matches_variant = matches_rank and charges == target[1] and subtype == target[2]
-        if oid == exclude_id:
-            if not matches_item or not matches_variant:
-                raise ValueError('Изменяемый SELL-ордер не относится к выбранному варианту товара.')
-            replaced = True
-        else:
-            result.append(order)
-    if exclude_id and not replaced:
+    return list(seen.values())
+
+
+def matches_variant(order, target):
+    """Use the same WFM variant identity both when charging and replacing an order."""
+    if any(order.get(field) is not None for field in ('amberStars', 'cyanStars')):
+        raise ValueError('Инвентарь не подтверждает вариант со звёздами собственного SELL-ордера.')
+    rank, charges, subtype = _variant(order)
+    # WFM may omit rank 0. Charges and subtypes do not have a safe default.
+    if (rank or 0) != (target[0] or 0):
+        return False
+    if any((one is None) != (other is None) for one, other in ((charges, target[1]), (subtype, target[2]))):
+        raise ValueError('Вариант собственного SELL-ордера не подтверждён. Проверь его на WFM.')
+    return charges == target[1] and subtype == target[2]
+
+
+def _orders_for_stock(orders, item_id, target, exclude_id):
+    """Keep every distinct private order except the exact SELL being replaced."""
+    rows = distinct_orders(orders)
+    if not exclude_id:
+        return rows
+    replaced = next((order for order in rows if order['id'] == exclude_id), None)
+    if not replaced:
         raise ValueError('Изменяемый SELL-ордер отсутствует в списке собственных ордеров WFM.')
-    return result
+    if (replaced['type'] != 'sell' or replaced.get('itemId') != item_id
+            or not matches_variant(replaced, target)):
+        raise ValueError('Изменяемый SELL-ордер не относится к выбранному варианту товара.')
+    return [order for order in rows if order is not replaced]
 
 
-def _inventory_variant(item):
+def inventory_variant(item):
     rank = item.rank if type(item.max_rank) is int else None
     if is_requiem_mod(item):
         if (type(item.rank) is not int or type(item.charges) is not int
                 or not 0 <= item.charges <= 3 or item.charges != 3 - item.rank):
-            raise ValueError('В снимке не подтверждены оставшиеся заряды Реквиема.')
+            raise ValueError('Заряды не удалось определить из инвентаря.')
         charges = item.charges if type(item.max_charges) is int else None
         if rank is None and charges is None:
             raise ValueError('Каталог WFM не подтверждает вариант Реквиема по рангу или зарядам.')
@@ -86,7 +105,7 @@ def _inventory_variant(item):
     return rank, None, None
 
 
-def _available(stock, item_id, target, slug):
+def variant_capacity(stock, item_id, target, slug):
     if stock.warning:
         raise ValueError(stock.warning)
     maximum = 0
@@ -96,7 +115,7 @@ def _available(stock, item_id, target, slug):
         if item.market_id != item_id:
             continue
         try:
-            physical = _inventory_variant(item)
+            physical = inventory_variant(item)
         except ValueError as exc:
             reasons.append(str(exc))
             continue
@@ -141,8 +160,8 @@ def sell_capacity(engine, item_id, variant, orders, *, exclude_id='', catalog_it
         target = _variant(variant)
         rows = _orders_for_stock(orders, item_id, target, exclude_id)
         with engine.lock:
-            _check_snapshot(engine)
+            require_snapshot(engine)
             stock = engine._sale_stock(rows, market_item=catalog_item)
-            return _available(stock, item_id, target, (catalog_item or {}).get('slug'))
+            return variant_capacity(stock, item_id, target, (catalog_item or {}).get('slug'))
     except (OSError, ValueError) as exc:
         return 0, str(exc)

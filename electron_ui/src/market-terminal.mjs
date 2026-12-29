@@ -17,12 +17,12 @@ export function variantFields(item) {
   return fields;
 }
 
-export function variantText(row) {
+export function variantText(row, subtypeLabels = {}) {
   const parts = [];
   for (const [key, , label] of numericVariants) {
     if (Number.isSafeInteger(row?.[key])) parts.push(label + ' ' + row[key]);
   }
-  if (row?.subtype) parts.push(row.subtype);
+  if (row?.subtype) parts.push(Object.hasOwn(subtypeLabels, row.subtype) ? subtypeLabels[row.subtype] : 'Другой вариант');
   return parts.join(' · ');
 }
 

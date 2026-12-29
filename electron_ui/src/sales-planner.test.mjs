@@ -10,7 +10,7 @@ function fixture(){
   let number=0;
   const ctx={
     busy:'',publishing:false,confirmed:'',prepared:[],preparedId:'',salesPlan:null,
-    page:'Инвентарь',confirmPreparedStock:false,notice(){},fetchOrders:async()=>{},
+    page:'Инвентарь',preparedWarning:'',notice(){},fetchOrders:async()=>{},
     async request(cmd,args){
       calls.push([cmd,JSON.parse(JSON.stringify(args))]);
       if(cmd==='publish_prepared')return {results:[]};
@@ -35,7 +35,7 @@ test('planning and paging are read-only and confirmation follows the current pla
   await ctx.publishPlan();
   await ctx.publishPlan();
   assert.deepEqual(calls.filter(([command])=>command==='publish_prepared'),[
-    ['publish_prepared',{confirm:true,plan_id:'2',stock_confirmed:false}]
+    ['publish_prepared',{confirm:true,plan_id:'2'}]
   ]);
   assert.equal(ctx.salesPlan,null);
 });
@@ -51,4 +51,33 @@ test('failed recalculation cannot send a previously confirmed batch',async()=>{
   assert.equal(ctx.preparedId,'');
   assert.equal(ctx.confirmed,'');
   assert.ok(calls.every(([command])=>command==='plan'));
+});
+
+
+test('a stale Requiem preview remains read-only even with two clicks',async()=>{
+  const {ctx,calls}=fixture();
+  ctx.request=async(cmd)=>{
+    calls.push(cmd);
+    return {plan_id:'stale',can_publish:false,drafts:[{key:'test'}],warning:'Синхронизируй инвентарь'};
+  };
+  await ctx.plan('requiem');
+  assert.equal(ctx.prepared.length,1);
+  assert.match(ctx.preparedWarning,/Синхронизируй/);
+  await ctx.publishPlan();
+  await ctx.publishPlan();
+  assert.deepEqual(calls,['plan']);
+});
+
+test('sales, sets and orders show Russian names and find English originals and aliases',async()=>{
+  const {tradeName,tradeMatches,publicationResult}=await import('./trade-labels.mjs');
+  const row={name:'Wukong Prime',name_en:'Wukong Prime',name_ru:'Вуконг Прайм',
+    aliases:['Царь обезьян'],slug:'unrelated_slug'};
+  assert.equal(tradeName(row),'Вуконг Прайм');
+  for(const query of ['WUKONG prime','вуконг Прайм','царь обезьян']) {
+    assert.ok(tradeMatches(row,query));
+    assert.ok(tradeMatches({name:'Комплект',parts:[row]},query));
+  }
+  assert.equal(tradeName({name:'unrelated_slug',slug:'unrelated_slug'}),'Неизвестный предмет');
+  assert.equal(tradeName({name:'unrelated_slug',name_en:'Wukong Prime'}),'Wukong Prime');
+  assert.equal(publicationResult({...row,status:'published',note:'technical-id'}),'Вуконг Прайм — Выставлено');
 });

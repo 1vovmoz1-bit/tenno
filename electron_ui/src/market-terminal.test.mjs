@@ -8,7 +8,8 @@ const draft = {item, fields:variantFields(item), variant:{rank:0, charges:0, sub
 
 test('terminal keeps rank zero, exact subtype and zero-only charge ranges distinct from browsing all variants', () => {
   assert.deepEqual(draft.fields.map(f => f.options), [[0, 1, 2], [0], ['small', 'large']]);
-  assert.equal(variantText(draft.variant), 'Ранг 0 · Заряды 0 · large');
+  assert.equal(variantText(draft.variant, {large:'Большой размер'}), 'Ранг 0 · Заряды 0 · Большой размер');
+  assert.equal(variantText({subtype:'new_wire_type'}), 'Другой вариант');
   assert.deepEqual(variantFields({max_rank:null, max_charges:null}), []);
   for (const variant of [{rank:0}, {...draft.variant, rank:'0'}, {...draft.variant, subtype:'unknown'}]) {
     assert.match(orderIssue({...draft, variant}), /вариант/);

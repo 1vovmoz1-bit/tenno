@@ -252,7 +252,7 @@
         <div class="variants" role="group" aria-label="Ранг и вариант предмета">
           {#each fields as f (f.key)}
             <label>{f.label}<select aria-label={f.label} value={variant[f.key] ?? ''} disabled={locked} onchange={e => changeVariant(f.key, e.currentTarget.value)}>
-              <option value="">Все</option>{#each f.options as option (option)}<option value={option}>{option}</option>{/each}
+              <option value="">Все</option>{#each f.options as option (option)}<option value={option}>{f.key === 'subtype' ? variantText({subtype:option}, item.subtype_labels) : option}</option>{/each}
             </select></label>
           {/each}
         </div>
@@ -276,12 +276,13 @@
               <div class="quote-head"><h4>{list.label} <span title="Видимые объявления WFM">{count ?? offers.length}</span></h4><small>Пл. / шт.</small></div>
               <div class="quotes" role="region" aria-label={'Список предложений · ' + list.label}>
                 {#each offers as offer (offer)}
+                  {@const variantLabel = variantText(offer, item.subtype_labels)}
                   <div class="quote">
                     <div class="who">
                       {#if playerLink(offer)}<a href={playerLink(offer)} target="_blank" rel="noopener noreferrer" title={'Профиль WFM · ' + offer.name}>{offer.name}</a>
                       {:else}<b>{offer.name}</b>{/if}
                       <small><span class="presence" class:online={offer.status === 'online'} class:ingame={['ingame','in_game'].includes(offer.status)}></span>{playerStatus[offer.status] ?? 'Статус неизвестен'} · {format(offer.quantity)} шт.</small>
-                      {#if variantText(offer)}<small class="quote-variant">{variantText(offer)}</small>{/if}
+                      {#if variantLabel}<small class="quote-variant">{variantLabel}</small>{/if}
                     </div>
                     <div class="ask"><b>{format(offer.unit_price)}</b>
                       {#if offer.per_trade > 1}<small>{format(offer.platinum)} за {offer.per_trade} шт.</small>{/if}

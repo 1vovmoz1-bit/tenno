@@ -1,5 +1,6 @@
 """Offline regression tests at the Electron sales-planner boundary."""
 import copy
+from datetime import datetime, timedelta, timezone
 import tempfile
 import time
 import unittest
@@ -12,6 +13,10 @@ from electron_bridge import Engine
 from inventory_prices import InventoryPriceCache
 from planner import MAX_PRICE_AGE
 from wfm_trade import MarketAPIError, WFMTradeClient
+
+
+def sync_time(hours=0):
+    return (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime('%Y-%m-%d %H:%M UTC')
 
 
 def mod(label, **changes):
@@ -59,11 +64,125 @@ class SalesPlannerBridgeTests(unittest.TestCase):
 
     def load_items(self, *items):
         self.engine.items = list(items)
-        self.engine.snapshot = Snapshot(None, None, 'now', self.engine.items,
+        self.engine.snapshot = Snapshot(None, None, sync_time(), self.engine.items,
                                         len(items), fingerprint='first-snapshot')
 
     def plan(self, **args):
         return self.engine.plan({'kind': 'top', **args})
+
+    def test_catalog_names_reach_planner_inventory_orders_and_confirmation(self):
+        item = self.item
+        item.game_name = 'Source Mod'
+        self.engine.catalog = [dict(id=item.market_id, slug=item.slug, gameRef=item.game_ref,
+                                i18n={'en': {'name':'Market Mod'}, 'ru': {'name':'Редкий мод'}},
+                                search_aliases=['Псевдоним мода'], tradable=True, maxRank=5)]
+        self.engine._bind_catalog()
+        item.best_sell, item.price_checked = 12, time.time()
+        self.engine.orders = [order(item, 'sell', 1)]
+        plan = self.plan()
+        for row in (plan['rows'][0], plan['drafts'][0], self.engine._order_rows()[0],
+                    self.engine.inventory({'keyword':'source mod'})['items'][0],
+                    self.engine.detail({'key':item.key})):
+            self.assertEqual((row['name'], row['name_ru'], row['name_en']), ('Редкий мод','Редкий мод','Market Mod'))
+            self.assertIn('Псевдоним мода', row['aliases'])
+            self.assertIn('Source Mod', row['aliases'])
+        self.assertEqual(plan['drafts'][0]['item'], 'Редкий мод')
+        self.assertNotIn('Псевдоним мода', self.engine._item_names(self.engine.orders[0]))
+        self.engine.orders = [dict(itemId='unknown_internal_891', type='sell')]
+        self.assertEqual(self.engine._order_rows()[0]['display_name'], 'Неизвестный предмет')
+
+    def test_prime_set_and_ingredient_retain_both_names_and_aliases(self):
+        self.add_bundle()
+        self.engine.catalog[-1].update(name_ru='Тестовый комплект', name_en='Prime Set', aliases=['Набор'])
+        self.engine.catalog[0].update(name_en='Barrel', search_alias='Ствол оружия')
+        plan = self.plan()
+        group = plan['sets'][0]
+        self.assertEqual((group['name'], group['name_en']), ('Тестовый комплект', 'Prime Set'))
+        self.assertIn('Набор', plan['drafts'][0]['aliases'])
+        part = group['parts'][0]
+        self.assertEqual((part['name_ru'], part['name_en']), ('Ствол', 'Barrel'))
+        self.assertIn('Ствол оружия', part['aliases'])
+
+    def test_one_hidden_order_spanning_two_stacks_is_charged_once_after_reserves(self):
+        from market_stock import sell_capacity
+        loose = mod('Copy', quantity=3, rank=0, source='RawUpgrades')
+        placed = mod('Copy', quantity=4, rank=0)
+        other = mod('Copy', quantity=11, rank=2)
+        sell = order(placed, 'sell', 4, visible=False)
+        self.orders = [sell]
+        for stacks in ((loose, placed), (placed, loose)):
+            self.load_items(*stacks, other)
+            plan = self.plan(item=dict(key=loose.key, manual=2, craft=0, mastery=0, keep_last=True))
+            rows = {r['key']:r for r in plan['rows']}
+            self.assertEqual(sum(r['listed'] for r in rows.values()), 4)
+            self.assertEqual(rows[loose.key]['reserved'], 2)
+            self.assertEqual(sum(rows[i.key]['available'] for i in stacks), 1)
+            self.assertEqual(rows[other.key]['available'], 11)
+            self.assertEqual(sell_capacity(self.engine, placed.market_id, {'rank':0}, self.orders)[0], 1)
+            self.assertEqual(sell_capacity(self.engine, placed.market_id, {'rank':0}, self.orders,
+                                           exclude_id=sell['id'])[0], 5)
+            self.assertFalse(any(d['rank']==0 for d in plan['drafts']))
+        self.orders.append(dict(sell))
+        self.assertEqual(sum(r['listed'] for r in self.plan()['rows']), 4)
+        self.orders[1]['quantity'] = 1
+        self.assertFalse(self.plan()['can_publish'])
+
+    def test_stale_snapshot_blocks_single_top_and_requiem_even_with_confirmation(self):
+        self.load_items(mod('Requiem', rank=0, charges=3, max_charges=3,
+                            game_ref='/Lotus/Upgrades/Mods/Immortal/ImmortalOneMod'))
+        sale = dict(key=self.engine.items[0].key, quantity=1, platinum=9, stock_confirmed=True)
+        for kind in ('top', 'requiem'):
+            for stamp in (sync_time(-25), sync_time(2), 'Неизвестно'):
+                with self.subTest(kind=kind, stamp=stamp):
+                    self.engine.snapshot.synced_utc = sync_time()
+                    plan = self.plan(kind=kind)
+                    self.assertTrue(plan['can_publish'])
+                    self.engine.snapshot.synced_utc = stamp
+                    with self.assertRaises(ValueError):
+                        self.engine.publish_prepared(dict(confirm=True, plan_id=plan['plan_id'], stock_confirmed=True))
+                    with self.assertRaises(ValueError):
+                        self.engine.publish(sale)
+                    preview = self.plan(kind=kind)
+                    self.assertTrue(preview['warning'])
+                    self.assertFalse(preview['can_publish'])
+        self.engine.trade.publish.assert_not_called()
+
+    def test_restored_or_unverified_requiem_batch_is_view_only(self):
+        self.load_items(mod('Requiem', rank=0, charges=3, max_charges=3,
+                            game_ref='/Lotus/Upgrades/Mods/Immortal/ImmortalOneMod'))
+        self.engine._restored_inventory = True
+        for verified in (True, False):
+            self.engine.snapshot.verified_for_trading = verified
+            plan = self.plan(kind='requiem')
+            self.assertTrue(plan['drafts'])
+            self.assertFalse(plan['can_publish'])
+            with self.assertRaises(ValueError):
+                self.engine.publish_prepared(dict(confirm=True, stock_confirmed=True, plan_id=plan['plan_id']))
+        self.engine.trade.publish.assert_not_called()
+
+    def test_snapshot_expiry_during_batch_stops_before_next_write(self):
+        self.load_items(self.item, mod('Other'))
+        plan = self.plan()
+        self.assertEqual(len(plan['drafts']), 2)
+        def expire(*args, **kwargs):
+            self.engine.snapshot.synced_utc = sync_time(-25)
+            return {'id':'first'}
+        self.engine.trade.publish.side_effect = expire
+        with self.assertRaises((ValueError, MarketAPIError)):
+            self.engine.publish_prepared(dict(confirm=True, plan_id=plan['plan_id']))
+        self.engine.trade.publish.assert_called_once()
+
+    def test_legacy_price_and_quantity_edits_refuse_stale_sell_before_patch(self):
+        self.engine.trade = WFMTradeClient()
+        self.engine.trade._token = 'offline'
+        self.addCleanup(self.engine.trade.disconnect)
+        current = order(self.item, 'sell', 3)
+        self.engine.snapshot.synced_utc = sync_time(-25)
+        for change in (dict(platinum=12), dict(quantity=2), dict(quantity=4)):
+            with self.subTest(change=change), patch.object(self.engine.trade, '_request', return_value=[current]) as http:
+                with self.assertRaises(ValueError):
+                    self.engine.update_order(dict(id=current['id'], **change))
+                self.assertEqual([x.args[0] for x in http.call_args_list], ['GET'])
 
     def test_equipped_reserves_and_both_sell_visibilities_leave_a_safe_remainder(self):
         item = self.item
@@ -270,7 +389,7 @@ class SalesPlannerBridgeTests(unittest.TestCase):
     def test_hidden_set_sell_and_part_sell_rechecked_before_post(self):
         self.add_bundle()
         before = self.plan()
-        self.orders.append(dict(type='sell', itemId='test_prime_set', visible=False, quantity=1))
+        self.orders.append(dict(id='set-order', type='sell', itemId='test_prime_set', visible=False, quantity=1))
         with self.assertRaises(ValueError):
             self.engine.publish_prepared({'confirm':True, 'plan_id':before['plan_id']})
         plan = self.plan()

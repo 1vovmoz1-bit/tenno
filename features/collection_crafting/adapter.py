@@ -33,6 +33,17 @@ def _quantity(value, minimum=0):
     return value if type(value) is int and minimum <= value <= 2**53 - 1 else None
 
 
+def _labels(row):
+    labels = {}
+    for key in ('name', 'name_ru', 'name_en', 'search_alias', 'search_aliases', 'aliases'):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            labels[key] = value.strip()
+        elif key in ('search_alias', 'search_aliases', 'aliases') and isinstance(value, (list, tuple)):
+            labels[key] = [alias.strip() for alias in value if isinstance(alias, str) and alias.strip()]
+    return labels
+
+
 def _recipe(raw):
     if not isinstance(raw, Mapping) or not isinstance(raw.get('ingredients'), list):
         return None
@@ -47,7 +58,7 @@ def _recipe(raw):
         quantity = _quantity(part.get('quantity'), minimum=1)
         if not isinstance(ref, str) or not ref.strip() or quantity is None:
             return None  # Dropping one requirement would understate the craft cost.
-        ingredients.append({'id': ref, 'quantity': quantity})
+        ingredients.append({'id': ref, 'quantity': quantity, **_labels(part)})
     return {
         'ingredients': ingredients, 'output': output,
         'credits': _quantity(raw.get('credits')), 'seconds': _quantity(raw.get('seconds')),
@@ -76,7 +87,11 @@ def collection_items(rows: Iterable[Mapping], snapshot: Snapshot | None = None, 
     for row in rows:
         if not isinstance(row, Mapping) or not all(
                 isinstance(row.get(key), str) and row[key].strip()
-                for key in ('ref', 'name', 'category')):
+                for key in ('ref', 'category')):
+            continue
+        labels = _labels(row)
+        name = labels.get('name') or labels.get('name_ru') or labels.get('name_en')
+        if not name:
             continue
         ref = row['ref']
         normalized_ref = _normalized_ref(ref)
@@ -90,7 +105,7 @@ def collection_items(rows: Iterable[Mapping], snapshot: Snapshot | None = None, 
         elif kind == 'item' and snapshot and normalized_ref in snapshot.owned_equipment:
             owned = True
         result.append({
-            'id': ref, 'name': row['name'], 'kind': kind, 'category': row['category'],
+            'id': ref, **labels, 'name': name, 'kind': kind, 'category': row['category'],
             'quantity': quantity, 'owned': owned, 'recipe': _recipe(row.get('recipe')),
             'mastery': _mastery(row, kind, normalized_ref, snapshot),
         })

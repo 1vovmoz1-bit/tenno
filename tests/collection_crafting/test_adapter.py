@@ -11,6 +11,18 @@ UNKNOWN = {'status': 'unknown', 'source': None}
 
 
 class CollectionItemsTest(unittest.TestCase):
+    def test_localized_names_and_aliases_survive_projection_and_recipe_edges(self):
+        names = {'name_ru': 'Чертёж Формы', 'name_en': 'Forma Blueprint',
+                 'search_alias': 'Форма', 'search_aliases': ['Чертеж', 'BP'], 'aliases': ['Forma BP']}
+        row = {'ref': '/Lotus/Recipe', 'category': 'Recipes', 'name': 'Forma Blueprint', **names,
+               'recipe': {'ingredients': [{'id': '/Lotus/Part', 'quantity': 1, **names}]}}
+        item, = collection_items([row])
+        for record in (item, item['recipe']['ingredients'][0]):
+            self.assertEqual({key: record[key] for key in names}, names)
+            self.assertIsNot(record['search_aliases'], row['search_aliases'])
+        localized_only, = collection_items([{'ref': '/Lotus/Part', 'category': 'Components', **names}])
+        self.assertEqual(localized_only['name'], names['name_ru'])
+
     def test_exact_xp_history_independent_of_equipment_and_quantity(self):
         sold = '/Lotus/Powersuits/Wukong/Wukong'
         held = '/Lotus/Weapons/Braton'

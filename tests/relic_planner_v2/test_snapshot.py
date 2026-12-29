@@ -13,6 +13,24 @@ def relic_table(state, rewards):
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_names_and_aliases_survive_snapshot_in_both_languages(self):
+        item = {"category": "relics", "quantity": 2, "name_ru": "Реликвия Лит C3",
+                "name_en": "Lith C3 Relic (Intact)", "search_alias": "Моя реликвия"}
+        reward = {"slug": "forma_blueprint", "name": "Forma Blueprint", "name_en": "Forma Blueprint",
+                  "name_ru": "Чертёж Формы", "search_aliases": ["Схема Формы"], "aliases": ["Forma BP"],
+                  "chance": 100}
+        table = dict(relic_table("Intact", [reward]), name_ru="Лит C3", search_alias="Избранная реликвия")
+        result = build_snapshot(items=[item], contents=[table])
+        row = result["tables"][0]["rewards"][0]
+        self.assertEqual((row["name"], row["name_ru"], row["name_en"]),
+                         ("Чертёж Формы", "Чертёж Формы", "Forma Blueprint"))
+        self.assertTrue({"Схема Формы", "Forma BP"}.issubset(row["aliases"]))
+        self.assertIn("Избранная реликвия", result["tables"][0]["aliases"])
+        self.assertIn("Моя реликвия", result["inventory"][0]["aliases"])
+        self.assertEqual(result["inventory"][0]["state"], "Intact")
+        only_ru = dict(item, name_en="", name_ru="Реликвия Лит С3 (Нетронутая)")
+        self.assertEqual(build_snapshot([only_ru])["inventory"][0]["id"], "Lith C3")
+
     def test_inventory_uses_actual_ref_and_game_name_and_keeps_each_refinement(self):
         ref = "/Lotus/Types/Game/Projections/T1VoidProjectionCitrinePrimeA"
         intact = Item("key1", "MiscItems", ref + "Bronze", 2, name="Реликвия",
@@ -22,7 +40,8 @@ class SnapshotTests(unittest.TestCase):
         other = {"game_ref": "/Lotus/Upgrades/Parts/Example", "quantity": 99, "name": "Lith C3 Intact"}
         localized = dict(unknown, quantity=1, name="Lith C3 Сияющая", game_name="Lith C3 Relic")
         items = [intact, radiant, unknown, other, dict(radiant, quantity=3), localized]
-        self.assertEqual(build_snapshot(items)["inventory"], [
+        self.assertEqual([{k: row[k] for k in ("id", "state", "quantity")}
+                          for row in build_snapshot(items)["inventory"]], [
             {"id": "Lith C3", "state": "Intact", "quantity": 2},
             {"id": "Lith C3", "state": "Radiant", "quantity": 5},
             {"id": "Lith C3", "state": None, "quantity": 4},
@@ -43,7 +62,8 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual([(t["id"], t["state"], t["vaulted"]) for t in snapshot["tables"]],
                          [("Lith C3", "Intact", False), ("Lith C3", "Radiant", False)])
         self.assertEqual(snapshot["tables"][0]["rewards"], [
-            {"id": "forma_blueprint", "name": "Чертёж Формы", "chance": 25.33, "ducats": 0}])
+            {"id": "forma_blueprint", "name": "Чертёж Формы", "name_ru": "Чертёж Формы",
+             "name_en": "Forma Blueprint", "aliases": ["Чертёж Формы"], "chance": 25.33, "ducats": 0}])
         self.assertEqual(snapshot["tables"][1]["rewards"][0]["chance"], 16.67)
         self.assertEqual(snapshot["prices"], {"forma_blueprint": {
             "platinum": 4, "source": "Warframe.market · продажа", "checked": 120.5, "stale": True}})

@@ -11,19 +11,61 @@ const text = value => typeof value === 'string' && value.trim().length > 0;
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const valid = row => text(row?.id) && states.includes(row.state);
 const key = (id, state) => JSON.stringify([id, state]);
-const title = (id, state) => `${id} · ${grades[state]}`;
+const tiers = { lith: 'Лит', meso: 'Мезо', neo: 'Нео', axi: 'Акси', requiem: 'Реквием' };
+const codeLetters = { а:'a', в:'b', е:'e', к:'k', м:'m', н:'h', о:'o', р:'p', с:'c', т:'t', у:'y', х:'x' };
+const fold = value => value.toLowerCase().replaceAll('ё', 'е')
+  .replace(/[авекмнорстух](?=\d{1,4}\b)/g, letter => codeLetters[letter]).trim();
+const readable = value => text(value) && !/[_/\\]|^(?:drop|slot):|^[0-9a-f]{24,64}$/i.test(value);
+const aliasList = row => [row?.aliases, row?.search_aliases, row?.search_alias].flat().filter(text);
+
+function names(row) {
+  const title = value => readable(value) && (value !== row.id || states.includes(row.state));
+  const legacy = title(row?.name) ? row.name : '';
+  const russian = /[а-яё]/i.test(legacy);
+  const name_ru = title(row?.name_ru) ? row.name_ru : (russian ? legacy : '');
+  const name_en = title(row?.name_en) ? row.name_en : (russian ? '' : legacy);
+  return { name_ru, name_en, aliases: [...new Set([...aliasList(row), legacy].filter(text))] };
+}
+
+export function relicName(row) {
+  if (readable(row?.name_ru) && fold(row.name_ru) !== 'реликвия') return row.name_ru;
+  const match = /^(Lith|Meso|Neo|Axi|Requiem) ([A-Z]\d{1,4})$/i.exec(row?.id);
+  if (match) return `${tiers[match[1].toLowerCase()]} ${match[2].toUpperCase()}`;
+  return readable(row?.name_en) ? row.name_en : 'Неизвестная реликвия';
+}
+
+export function matchesRelic(table, query) {
+  const term = fold(query);
+  return !term || table.searchNames.some(value => value.includes(term));
+}
 
 function priceOf(prices, id) {
   const p = prices && Object.hasOwn(prices, id) ? prices[id] : null;
   if (!Number.isFinite(p?.platinum) || p.platinum < 0 || !text(p.source) ||
       !Number.isFinite(p.checked) || p.checked <= 0 || p.checked >= 253402300800) return null;
-  return { platinum: p.platinum, source: p.source, checked: p.checked, stale: p.stale === true };
+  return { platinum: p.platinum, source: p.source, checked: p.checked, stale: typeof p.stale === 'boolean' ? p.stale : null };
 }
 
-function prepareTable({ id, state, rewards, vaulted }, prices, wanted) {
-  const table = { id, state, label: title(id, state), key: key(id, state),
+function prepareTable(row, prices, wanted, inventoryNames = [], stack) {
+  const {id, state, vaulted} = row;
+  const localized = names(row);
+  localized.name_ru ||= stack?.name_ru || '';
+  localized.name_en ||= stack?.name_en || '';
+  const name = relicName({id, ...localized});
+  const label = `${name} · ${grades[state]}`;
+  const rows = list(row.rewards);
+  const fields = [id, state, name, label, localized.name_en, ...localized.aliases, ...inventoryNames];
+  for (const reward of rows) {
+    const {name_ru, name_en, aliases} = names(reward);
+    fields.push(name_ru, name_en, ...aliases);
+    // Older snapshots can carry the English source only in an unmapped drop key or a confirmed WFM slug.
+    if (text(reward?.id) && !reward.id.startsWith('slot:')) {
+      fields.push(reward.id.replace(/^drop:/, '').replaceAll('_', ' '));
+    }
+  }
+  const table = { id, state, ...localized, name, label, key: key(id, state),
+    searchNames: [...new Set(fields.filter(text).map(fold))],
     vaulted: typeof vaulted === 'boolean' ? vaulted : null, rewards: [], issues: [] };
-  const rows = list(rewards);
   const total = rows.reduce((sum, r) => sum + (Number.isFinite(r?.chance) ? r.chance : 0), 0);
   // Source rows are rounded to hundredths of a percentage point. Only absorb
   // that rounding error (e.g. 99.99%), never repair an incomplete distribution.
@@ -34,7 +76,8 @@ function prepareTable({ id, state, rewards, vaulted }, prices, wanted) {
   }
   for (const row of rows) {
     const quote = priceOf(prices, row.id);
-    const name = text(row.name) ? row.name : row.id;
+    const localized = names(row);
+    const name = localized.name_ru || localized.name_en || 'Неизвестная награда';
     const ducats = count(row.ducats) ? row.ducats : null;
     if (row.chance > 0 && !quote) table.issues.push(`${name} — для оценки в платине нужны цена, источник и время.`);
     if (row.chance > 0 && ducats === null) table.issues.push(`${name} — неизвестна стоимость в дукатах.`);
@@ -42,7 +85,7 @@ function prepareTable({ id, state, rewards, vaulted }, prices, wanted) {
     const unmapped = /^(drop|slot):/.test(row.id);
     const uncertain = unmapped && !wanted.has(row.id) && wanted.size > 0 && row.chance > 0;
     if (uncertain) table.issues.push(`${name} — для расчёта шанса не хватает точного соответствия награды.`);
-    table.rewards.push({ id: row.id, name, unmapped, uncertain, chance: row.chance, probability: row.chance / total,
+    table.rewards.push({ id: row.id, ...localized, name, unmapped, uncertain, chance: row.chance, probability: row.chance / total,
       ducats, quote, platinum: quote?.platinum ?? null, wanted: wanted.has(row.id) });
   }
   return table;
@@ -74,7 +117,13 @@ function expectedBest(rolls, metric) {
 }
 
 function score(tables, hasTargets) {
-  if (tables.some(t => !t.rewards.length)) return { platinum: null, ducats: null, wanted: null };
+  const missingTable = tables.some(t => !t.rewards.length);
+  const possible = tables.flatMap(t => t.rewards.filter(r => r.chance > 0));
+  const priceWarnings = [];
+  if (missingTable || possible.some(r => !r.quote)) priceWarnings.push('Цена неизвестна');
+  if (possible.some(r => r.quote?.stale === true)) priceWarnings.push('Есть устаревшие цены');
+  if (possible.some(r => r.quote?.stale === null)) priceWarnings.push('Актуальность неизвестна');
+  if (missingTable) return { platinum: null, ducats: null, wanted: null, priceWarnings };
   const rolls = tables.map(t => t.rewards);
   let miss = 1, uncertain = false;
   for (const rows of rolls) {
@@ -82,7 +131,7 @@ function score(tables, hasTargets) {
     const hit = rows.reduce((sum, row) => sum + (row.wanted ? row.probability : 0), 0);
     miss *= Math.max(0, 1 - hit);
   }
-  return { platinum: expectedBest(rolls, 'platinum'), ducats: expectedBest(rolls, 'ducats'),
+  return { priceWarnings, platinum: expectedBest(rolls, 'platinum'), ducats: expectedBest(rolls, 'ducats'),
     wanted: hasTargets && !uncertain ? 1 - miss : null };
 }
 
@@ -91,12 +140,17 @@ function readStock(inventory, issues) {
   for (const row of list(inventory)) {
     if (row?.quantity === 0) continue;
     if (!valid(row) || !count(row.quantity)) {
-      issues.add(`${text(row?.id) ? row.id : 'Реликвия'} — неизвестно количество или улучшение. Вариант пропущен.`);
+      issues.add(`${relicName(row)} — неизвестно количество или улучшение. Вариант пропущен.`);
       continue;
     }
     const k = key(row.id, row.state);
-    const quantity = (stock.get(k)?.quantity ?? 0) + row.quantity;
-    stock.set(k, { id: row.id, state: row.state, quantity });
+    const previous = stock.get(k);
+    const quantity = (previous?.quantity ?? 0) + row.quantity;
+    const localized = names(row);
+    const aliases = [...new Set([...(previous?.aliases ?? []), localized.name_ru,
+      localized.name_en, ...localized.aliases].filter(text))];
+    stock.set(k, { id: row.id, state: row.state, quantity, aliases,
+      name_ru: previous?.name_ru || localized.name_ru, name_en: previous?.name_en || localized.name_en });
   }
   if (!stock.size) issues.add('Нет реликвий с известным улучшением и положительным остатком.');
   return stock;
@@ -112,13 +166,17 @@ export function planRelics(snapshot, squad = []) {
   const traces = count(snapshot?.traces) ? snapshot.traces : null;
   const wanted = new Set(list(snapshot?.wanted).filter(text));
   const stock = readStock(snapshot?.inventory, issues);
+  const inventoryNames = new Map();
+  for (const row of stock.values()) {
+    inventoryNames.set(row.id, [...(inventoryNames.get(row.id) ?? []), ...row.aliases]);
+  }
   const catalog = new Map();
   for (const row of list(snapshot?.tables)) {
     if (!valid(row)) {
       issues.add('Пропущена таблица без точного названия или уровня реликвии.');
       continue;
     }
-    const table = prepareTable(row, snapshot.prices, wanted);
+    const table = prepareTable(row, snapshot.prices, wanted, inventoryNames.get(row.id), stock.get(key(row.id, row.state)));
     if (catalog.has(table.key)) {
       table.rewards = [];
       table.issues = [`${table.label} — в снимке несколько таблиц для одного улучшения.`];
@@ -126,8 +184,11 @@ export function planRelics(snapshot, squad = []) {
     catalog.set(table.key, table);
   }
   function lookup({ id, state }) {
-    return catalog.get(key(id, state)) ?? { id, state, key: key(id, state), label: title(id, state),
-      rewards: [], vaulted: null, issues: [`${title(id, state)} — нет таблицы наград для этого улучшения.`] };
+    const known = catalog.get(key(id, state));
+    if (known) return known;
+    const table = prepareTable({id, state}, null, wanted, inventoryNames.get(id), stock.get(key(id, state)));
+    table.issues = [`${table.label} — нет таблицы наград для этого улучшения.`];
+    return table;
   }
 
   const options = [];

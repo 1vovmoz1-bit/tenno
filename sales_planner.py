@@ -9,10 +9,11 @@ import time
 from categories import is_requiem_mod
 from core import Item
 from inventory_paging import item_name
+from item_names import localized_names
 from item_metadata import _normalized_ref
 from planner import MAX_PRICE_AGE, eligible, make_draft, suggest_price
 from snapshot_cache import _atomic_json
-from wfm_trade import has_matching_order
+from market_stock import distinct_orders, inventory_variant, matches_variant, variant_capacity
 
 
 DEFAULT_RULE = dict(manual=0, craft=0, mastery=0, keep_last=False)
@@ -97,9 +98,10 @@ def unsafe_variant(item):
     if item.game_tradable is False:
         return 'Обмен запрещён в игре'
     if is_requiem_mod(item):
-        if (type(item.charges) is not int or not 0 <= item.charges <= 3
-                or type(item.rank) is not int or item.rank != 3 - item.charges):
-            return 'Заряды не удалось определить из инвентаря'
+        try:
+            inventory_variant(item)
+        except ValueError as exc:
+            return str(exc)
     elif item.max_rank is not None or item.source in ('RawUpgrades', 'Upgrades'):
         if (type(item.rank) is not int or type(item.max_rank) is not int
                 or not 0 <= item.rank <= item.max_rank):
@@ -109,7 +111,7 @@ def unsafe_variant(item):
 
 def _quoted_item(member, quantity):
     return Item('set:' + member['slug'], 'PrimeSet', '', quantity,
-                slug=member['slug'], market_id=member['id'], name=member['name'],
+                slug=member['slug'], market_id=member['id'], **localized_names(member),
                 best_sell=member['sell_unit'], price_checked=member['price_checked'],
                 tradable=member.get('tradable'), set_root=True)
 
@@ -133,7 +135,6 @@ class SaleStock:
         self.rows, self.groups, self.set_items = {}, [], {}
         self.warning = ''
         self.direct = set()
-        self.free = {}
         self.by_id = defaultdict(list)
         for it in self.items.values():
             if it.market_id:
@@ -141,20 +142,15 @@ class SaleStock:
         known_ids = set(self.by_id) | {g['id'] for g in groups}
         known_ids.update(row['id'] for row in catalog if isinstance(row.get('id'), str))
         sells = defaultdict(list)
-        for order in orders:
-            if not isinstance(order, dict) or order.get('type') not in ('buy', 'sell'):
-                self.warning = 'Не удалось определить тип ордера WFM'
-            elif order['type'] == 'sell':
-                if (not isinstance(order.get('itemId'), str) or not order['itemId']
-                        or type(order.get('quantity')) is not int or order['quantity'] <= 0):
-                    self.warning = 'Не удалось проверить предмет или количество в ордере WFM'
-                elif order['itemId'] not in known_ids:
+        try:
+            for order in distinct_orders(orders):
+                if order['type'] != 'sell':
+                    continue
+                if order['itemId'] not in known_ids:
                     self.warning = 'Неизвестный товар в ордере. Обнови каталог WFM'
-                elif any(value is not None and (type(value) is not int or value < 0)
-                         for value in (order.get('rank'), order.get('charges'))):
-                    self.warning = 'Не удалось проверить ранг или заряды в ордере WFM'
-                else:
-                    sells[order['itemId']].append(order)
+                sells[order['itemId']].append(order)
+        except ValueError as exc:
+            self.warning = str(exc)
 
         held, listed = defaultdict(int), defaultdict(int)
         # Resolve set commitments before any individual or bundle suggestion.
@@ -165,7 +161,7 @@ class SaleStock:
             known = group['composition_known'] and bool(group['parts'])
             if not known and (qty or active):
                 self.warning = f'Обнови состав «{group["name"]}» для проверки резервов и ордеров'
-            entry = dict(slug=slug, name=group['name'], quantity=qty, listed=active,
+            entry = dict(slug=slug, **localized_names(group), quantity=qty, listed=active,
                          price=fresh_price(_quoted_item(group, 1)), parts_price=None,
                          available=None, known=known, parts=[], reason='', choice='')
             self.groups.append(entry)
@@ -188,7 +184,7 @@ class SaleStock:
                     if fresh_price(quote) and (not fresh_price(it) or quote.price_checked > it.price_checked):
                         it.best_sell, it.price_checked = quote.best_sell, quote.price_checked
                         it.sell_per_trade, it.price_scope = 1, 'online'
-                entry['parts'].append(dict(key=it.key if it else '', name=part['name'],
+                entry['parts'].append(dict(key=it.key if it else '', **localized_names(part, it),
                                            required=count, available=0,
                                            price=fresh_price(it or quote)))
             if all(p['price'] is not None for p in entry['parts']):
@@ -196,16 +192,17 @@ class SaleStock:
             self.set_items[slug] = _quoted_item(group, 0)
         for missing in book.sets.keys() - {g['slug'] for g in groups}:
             self.warning = 'В каталоге отсутствует выбранный комплект. Обнови каталог или сними резерв'
-            self.groups.append(dict(slug=missing, name=missing, quantity=book.sets[missing],
+            self.groups.append(dict(slug=missing, **localized_names(fallback='Неизвестный комплект'),
+                                    quantity=book.sets[missing],
                                     listed=None, known=False, available=None, price=None,
                                     parts_price=None, parts=[], reason=self.warning, choice=''))
         if not orders_known:
             self.warning = 'Ордера WFM не проверены. Проверь подключение и пересчитай план'
+        # Reservations belong to an inventory key. WFM orders only identify a variant,
+        # so charge each commitment once across all interchangeable physical stacks.
+        direct, set_orders, set_holds = self._allocate(sells, listed, held)
         for it in self.items.values():
-            direct = sum(o['quantity'] for o in sells[it.market_id] if has_matching_order([o], it))
-            if direct:
-                self.direct.add(it.key)
-            self.rows[it.key] = self._row(it, direct, listed[it.market_id], held[it.market_id])
+            self.rows[it.key] = self._row(it, direct[it.key], set_orders[it.key], set_holds[it.key])
         for group in self.groups:
             if self.warning:
                 group['listed'] = group['available'] = None
@@ -223,16 +220,63 @@ class SaleStock:
             if group['available']:
                 self.items['set:' + group['slug']] = self.set_items[group['slug']]
 
+    @staticmethod
+    def _requested(it, rule, in_sets=0):
+        count = rule['manual'] + rule['craft'] + rule['mastery'] + in_sets
+        floor = int(rule['keep_last'] and not it.equipped_quantity)
+        return max(count, floor), floor
+
+    def _allocate(self, sells, listed, held):
+        direct, set_orders, set_holds = defaultdict(int), defaultdict(int), defaultdict(int)
+        for mid, items in self.by_id.items():
+            if not (sells.get(mid) or listed.get(mid) or held.get(mid)):
+                continue
+            # Spend unreserved, tradable copies first. Show any shortage on one row.
+            candidates = sorted(items, key=lambda it: (bool(unsafe_variant(it)) or not eligible(it)[0], it.key))
+            remaining = {}
+            for it in candidates:
+                rule = self.book.items.get(it.key, DEFAULT_RULE)
+                requested, _ = self._requested(it, rule)
+                remaining[it.key] = max(0, it.quantity - requested)
+
+            def assign(stacks, count, ledger):
+                for it in stacks:
+                    spent = min(count, remaining[it.key])
+                    ledger[it.key] += spent
+                    remaining[it.key] -= spent
+                    count -= spent
+                    if not count:
+                        return
+                if stacks:
+                    ledger[stacks[-1].key] += count
+
+            assign(candidates, listed[mid], set_orders)
+            assign(candidates, held[mid], set_holds)
+            for order in sells[mid]:
+                matches = []
+                for it in candidates:
+                    try:
+                        variant = inventory_variant(it)
+                    except ValueError:
+                        continue  # This stack is already blocked by unsafe_variant.
+                    try:
+                        matched = matches_variant(order, variant)
+                    except ValueError as exc:
+                        self.warning = str(exc)
+                        continue
+                    if matched:
+                        matches.append(it)
+                        self.direct.add(it.key)
+                assign(matches, order['quantity'], direct)
+        return direct, set_orders, set_holds
+
     def _row(self, it, direct, in_orders, in_sets):
         rule = self.book.items.get(it.key, DEFAULT_RULE)
-        requested = rule['manual'] + rule['craft'] + rule['mastery'] + in_sets
-        floor = int(rule['keep_last'] and not it.equipped_quantity)
-        requested = max(requested, floor)
+        requested, floor = self._requested(it, rule, in_sets)
         listed = direct + in_orders
         free = max(0, it.quantity - listed)
         reserved = min(requested, free)
-        self.free[it.key] = free - reserved
-        available = self.free[it.key]
+        available = free - reserved
         reasons = []
         if it.equipped_quantity:
             reasons.append(f'Экипировано {it.equipped_quantity}')
@@ -261,7 +305,7 @@ class SaleStock:
                 reasons.append('Нет свежей цены продажи за штуку')
         if not reasons:
             reasons.append('Свободный остаток' if it.quantity else 'Нет в наличии')
-        return dict(key=it.key, name=item_name(it), slug=it.slug, rank=it.rank, charges=it.charges,
+        return dict(key=it.key, **localized_names(it), slug=it.slug, rank=it.rank, charges=it.charges,
                     total=it.quantity + it.equipped_quantity + it.unverified_quantity,
                     equipped=it.equipped_quantity, unverified=it.unverified_quantity,
                     reserved=reserved, sets=in_sets, listed=None if self.warning else listed,
@@ -272,11 +316,14 @@ class SaleStock:
         if self.warning:
             raise ValueError(self.warning)
         item = self.items.get(key)
+        if not item or type(quantity) is not int or quantity < 1:
+            raise ValueError('Не подтверждены предмет и количество')
+        limit, _ = variant_capacity(self, item.market_id, inventory_variant(item), item.slug)
+        # A draft also commits to a specific stack. Never consume a different
+        # stack's free copies to bypass a reservation on that key.
         row = self.rows.get(key)
-        if not item or not row or item.set_root or quantity > self.free[key]:
+        if quantity > limit or (row and quantity > row['available']):
             raise ValueError('Недостаточный остаток с учётом резервов и ордеров')
-        if unsafe_variant(item):
-            raise ValueError(unsafe_variant(item))
 
     def _set_option(self, group, token):
         if not group['known']:

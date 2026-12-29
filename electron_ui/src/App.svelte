@@ -9,6 +9,7 @@
   import ItemDatabase from './ItemDatabase.svelte';
   import MarketTerminal from './MarketTerminal.svelte';
   import {variantText} from './market-terminal.mjs';
+  import {tradeName, tradeMatches, publicationResult} from './trade-labels.mjs';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
   import {inventoryTypeLabel, inventoryImageSource, inventoryImageError, inventoryImageLoaded} from './inventory-display.mjs';
   import {descriptionLines, fitModDescription} from './mod-description-fit.mjs';
@@ -45,10 +46,9 @@
   let itemDialog=$state(null),itemDialogTrigger;
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
   let inventoryMarketGeneration=0,inventoryMarketTimer=null;
-  let confirmPreparedStock=$state(false), preparedId=$state('');
+  let preparedWarning=$state(''), preparedId=$state('');
   let salesPlan=$state.raw(null);
-  // Saved inventory is a reminder, not an extra publishing permission.
-  // WFM authentication, exact market ID, positive stock, price and quantity still apply.
+  // A restored inventory is read-only. The Python engine rechecks freshness on confirmation.
   let stockToast=$state(false),stockToastTimer=null;
   function dismissStockToast(){
     stockToast=false;
@@ -78,7 +78,8 @@
   let staleOrdersWarning=$state('');
   let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false);
   let closeSuggestion=$state(null);
-  const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars});
+  const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
+    o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
   const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
   function showOrders(market){
     showMarket=market;confirmed='';
@@ -144,7 +145,7 @@
   };
   // Only the inventory bypasses persistent artwork caches; other pages retain theirs.
   const inventoryPicture=key=>{const image=picture(key);return image?image+'&transient=1':'';};
-  const readable=x=>x?.display_name||x?.name||x?.slug||'Предмет';
+  const readable=tradeName;
   const archonColors={azure:'лазурный',crimson:'багровый',amber:'янтарный',violet:'фиолетовый',topaz:'топазовый',emerald:'изумрудный'};
   const itemName=x=>{
     const original=String(readable(x)).replace(/^(?:<[^>]{1,90}>\s*)+/,'').trim();
@@ -158,11 +159,8 @@
     if(description)return description.length>96?description.slice(0,95).trimEnd()+'…':description;
     return inventoryTypeLabel(x);
   };
-  const orderLabel=o=>{
-    const en=readable(o),ru=String(o?.ru_name||'').trim();
-    return ru && /[A-Za-z]/.test(en) && ru.toLocaleLowerCase('ru')!==en.toLocaleLowerCase('ru')
-      ? `${en} (${ru})` : en;
-  };
+  const orderLabel=tradeName;
+  const orderSide=o=>o?.type==='buy'?'Покупка':o?.type==='sell'?'Продажа':'Неизвестно';
   const isMod=x=>['mods','requiem'].includes(x?.category) || String(x?.type||'').toLowerCase().includes('mod');
   let modCardLines=$derived(descriptionLines(selected, modDescriptionStatus[selected?.key]||'', modRussianReady));
   let modCardDisplayLines=$derived(sanitizeModCardLines(modCardLines));
@@ -235,7 +233,7 @@
   function applyInventoryState(value){
     // Inventory reads must not replace a more recent login or order event.
     if(!value)return;
-    for(const key of ['inventory_count','verified','cached_inventory','synced','catalog_count'])
+    for(const key of ['inventory_count','verified','cached_inventory','sell_block_reason','synced','catalog_count'])
       if(Object.hasOwn(value,key))state[key]=value[key];
   }
   const pager=makeInventoryPager({
@@ -276,7 +274,7 @@
     return Number.isFinite(stamp)&&stamp<=Date.now()+300000&&stamp>=Date.now()-days*86400000;
   }).slice(0,4));
   let filteredOrders=$derived(orders.filter(x=>(orderFilter==='all'||(orderFilter==='hidden'?x.visible===false:x.type===orderFilter))&&
-    (!keyword||orderLabel(x).toLocaleLowerCase().includes(keyword.toLocaleLowerCase()))));
+    tradeMatches(x,keyword)));
   let visibleOrders=$derived.by(()=>{
     const rows=[...filteredOrders];
     rows.sort((a,b)=>orderSort==='price_desc'?Number(b.platinum??0)-Number(a.platinum??0):
@@ -376,7 +374,7 @@
   function applyInventory(payload){
     if(!payload)return;
     applyInventoryState(payload.state);
-    confirmPreparedStock=false;publishConfirmation=null;
+    preparedId='';prepared=[];preparedWarning='';publishConfirmation=null;
     inventoryPriceErrors={};modDescriptionStatus={};
     inventoryRevision++;
     if(selected){
@@ -531,7 +529,7 @@
   }
   async function openPlanner(patch={}){
     if(busy||publishing)return false;
-    confirmed='';publishConfirmation=null;prepared=[];preparedId='';confirmPreparedStock=false;
+    confirmed='';publishConfirmation=null;prepared=[];preparedId='';preparedWarning='';
     const result=await request('plan',{kind:'top',...patch},'Проверяю остатки и ордера');
     if(!result){
       if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error};
@@ -552,11 +550,13 @@
   }
   async function plan(kind){
     if(busy||publishing)return;
-    prepared=[];preparedId='';confirmed='';confirmPreparedStock=false;
+    prepared=[];preparedId='';confirmed='';preparedWarning='';
     const x=await request('plan',{kind},'Подбираю объявления');
     if(x){
-      prepared=x.drafts||[];skipped=x.skipped||[];preparedKind=kind;preparedId=x.plan_id;
-      notice(`Подготовлено: ${prepared.length}; пропущено: ${skipped.length}`);
+      prepared=x.drafts||[];skipped=x.skipped||[];preparedKind=kind;
+      preparedWarning=x.warning||(!x.can_publish && prepared.length?'Пересчитай план перед публикацией.':'');
+      preparedId=x.can_publish?x.plan_id:'';
+      notice(preparedWarning||`Подготовлено ${prepared.length} · пропущено ${skipped.length}`);
     }
   }
   async function publishPlan(){
@@ -567,14 +567,14 @@
       return;
     }
     confirmed='';
-    const x=await request('publish_prepared',{confirm:true,plan_id:preparedId,stock_confirmed:confirmPreparedStock},'Публикую пакет на WFM');
+    const x=await request('publish_prepared',{confirm:true,plan_id:preparedId},'Публикую пакет на WFM');
     preparedId='';prepared=[];
     if(!x){
       if(salesPlan)salesPlan={...salesPlan,can_publish:false,warning:error||'Проверь ордера и пересчитай план'};
       return;
     }
     closePlanner();
-    const message=x.results.map(r=>`${r.name}: ${r.status} (${r.note})`).join(' | ');
+    const message=x.results.map(r=>publicationResult(r)).join(' | ');
     await fetchOrders();
     notice(message,x.results.some(r=>r.status==='uncertain'||r.status==='failed'));
   }
@@ -777,6 +777,10 @@
     }));
     unsubs.push(window.tenno.onBackend(x=>{
       if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
+      if((x.event==='orders_changed'||x.event==='game_trade') && prepared.length){
+        preparedId='';confirmed='';
+        preparedWarning=x.event==='game_trade'?'После обмена синхронизируй инвентарь заново':'Ордера изменились. Пересчитай план';
+      }
       if((x.event==='orders_changed'||x.event==='game_trade') && salesPlan){
         confirmed='';
         salesPlan={...salesPlan,can_publish:false,warning:x.event==='game_trade'
@@ -1037,7 +1041,7 @@
                     title={overviewOrderOpen?'Нажми один раз для выбора ордера':'Дважды нажми для открытия ордера'}
                     onclick={()=>clickOverviewOrder(o)} ondblclick={()=>showOverviewOrder(o)}
                     onkeydown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showOverviewOrder(o);}}}>
-                  <td class="order-name" title={orderLabel(o)}>{orderLabel(o)}</td><td><span class:buy={o.type==='buy'} class="order-type">{o.type==='buy'?'BUY':'SELL'}</span></td><td>{o.quantity??'—'}</td><td class="gold-number"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}</span>{:else}<span>—</span>{/if}</span></td><td><span class:disabled={o.visible===false} class="order-badge">{o.visible===false?'Скрыт':'Активен'}</span></td>
+                  <td class="order-name" title={orderLabel(o)}>{orderLabel(o)}</td><td><span class:buy={o.type==='buy'} class="order-type">{orderSide(o)}</span></td><td>{o.quantity??'—'}</td><td class="gold-number"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}</span>{:else}<span>—</span>{/if}</span></td><td><span class:disabled={o.visible===false} class="order-badge">{o.visible===false?'Скрыт':'Активен'}</span></td>
                   <td><button class="mini-order" aria-label={'Открыть ордер: '+orderLabel(o)} title={overviewOrderOpen?'Показать ордер':'Дважды нажми для открытия'}
                     onclick={e=>{e.stopPropagation();clickOverviewOrder(o);}}
                     ondblclick={e=>{e.stopPropagation();showOverviewOrder(o);}}
@@ -1154,12 +1158,12 @@
           {/each}
         </div>
         {#if prepared.length}
-          <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||(state.cached_inventory&&!confirmPreparedStock)}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
-            {#if state.cached_inventory}<label class="ux-verify-line"><input type="checkbox" bind:checked={confirmPreparedStock}/> Подтверждаю, что все товары из подборки есть в указанном количестве.</label>{/if}
+          <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||!preparedId||!!preparedWarning||!!state.sell_block_reason}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
+            {#if preparedWarning || state.sell_block_reason}<p class="ux-warning" role="status">{preparedWarning || state.sell_block_reason}</p>{/if}
             {#if preparedKind==='requiem' && skipped.some(d=>String(d.reason||'').startsWith('Заряды не удалось'))}
               <p class="ux-warning">Часть Реквием-модов пропущена: заряды не определены из инвентаря. Остальные можно выставить одним подтверждением. Отдельно проверять каждый мод не требуется.</p>
             {/if}
-            <div class="ux-plan-items">{#each prepared as d}<div><span>{d.item} · SELL{variantText(d)?' · '+variantText(d):''}</span><span>{d.quantity} шт. × {d.platinum_per_unit} пл.</span><strong><span class="plat-inline">{#if platinumText(d.platinum_total)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(d.platinum_total)}</span>{:else}<span>—</span>{/if}</span></strong></div>{/each}</div>
+            <div class="ux-plan-items">{#each prepared as d}<div><span>{tradeName(d)} · Продажа{variantText(d)?' · '+variantText(d):''}</span><span>{d.quantity} шт. × {d.platinum_per_unit} пл.</span><strong><span class="plat-inline">{#if platinumText(d.platinum_total)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(d.platinum_total)}</span>{:else}<span>—</span>{/if}</span></strong></div>{/each}</div>
           </section>
         {/if}
         <div class="ux-dual-layout">
@@ -1259,15 +1263,15 @@
         {:else}
         <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders(true)}>+ Новый ордер</button></div>
         {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning} <a href="https://warframe.market/" target="_blank" rel="noreferrer">WFM ↗</a></p>{/if}
-        <div class="ux-mini-stats ux-orders-stats"><div><span>ВСЕГО ОРДЕРОВ</span><strong>{orders.length}</strong></div><div><span>АКТИВНЫЕ SELL</span><strong>{totals.sell}</strong></div><div><span>АКТИВНЫЕ BUY</span><strong>{totals.buy}</strong></div><div><span>СКРЫТЫЕ</span><strong>{totals.hidden}</strong></div></div>
+        <div class="ux-mini-stats ux-orders-stats"><div><span>ВСЕГО ОРДЕРОВ</span><strong>{orders.length}</strong></div><div><span>НА ПРОДАЖУ</span><strong>{totals.sell}</strong></div><div><span>НА ПОКУПКУ</span><strong>{totals.buy}</strong></div><div><span>СКРЫТЫЕ</span><strong>{totals.hidden}</strong></div></div>
         <div class="ux-dual-layout">
           <section class="ux-feature-panel ux-list-panel">
             <div class="ux-section-head"><div><span class="ux-heading-symbol">⇄</span><h2>Мои объявления WFM</h2><span class="ux-counter">{visibleOrders.length}</span></div><span class="ux-head-hint">Обновление по запросу</span></div>
-            <div class="ux-tabs" role="group" aria-label="Фильтры ордеров">{#each [['all','Все'],['sell','SELL'],['buy','BUY'],['hidden','Скрытые']] as f}<button class:active={orderFilter===f[0]} onclick={()=>orderFilter=f[0]}>{f[1]}</button>{/each}</div>
+            <div class="ux-tabs" role="group" aria-label="Фильтры ордеров">{#each [['all','Все'],['sell','Продажа'],['buy','Покупка'],['hidden','Скрытые']] as f}<button class:active={orderFilter===f[0]} onclick={()=>orderFilter=f[0]}>{f[1]}</button>{/each}</div>
             <div class="ux-list-tools"><div class="ux-view-toggle" role="group" aria-label="Режим отображения"><button class:active={orderMode==='table'} onclick={()=>orderMode='table'}>☷ Таблица</button><button class:active={orderMode==='status'} onclick={()=>orderMode='status'}>▦ По статусу</button></div><label>Сортировка <select bind:value={orderSort}><option value="name">Название А–Я</option><option value="price_desc">Цена ↓</option><option value="price_asc">Цена ↑</option><option value="quantity">Количество ↓</option></select></label></div>
             {#if orderMode==='table'}
               <div class="ux-table-scroll"><table class="ux-data-table"><thead><tr><th>ПРЕДМЕТ</th><th>ТИП</th><th>ШТ.</th><th>ЦЕНА</th><th>СТАТУС</th><th></th></tr></thead><tbody>
-                {#each visibleOrders as o (o.id)}<tr class:selected={selectedOrder?.id===o.id} class="ux-selectable-order-row" onclick={()=>pickOrder(o)}><td><button class="ux-row-item" title={orderLabel(o)} onclick={e=>{e.stopPropagation();pickOrder(o);}}>{orderLabel(o)}</button></td><td><span class="ux-type-pill" class:ux-buy={o.type==='buy'}>{o.type?.toUpperCase()}</span></td><td>{o.quantity}</td><td class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}{o.perTrade>1?' / '+o.perTrade+' шт.':''}</span>{:else}<span>—</span>{/if}</span></td><td><span class="ux-status-pill" class:ux-muted-status={o.visible===false}>{o.visible===false?'Скрыт':'Активен'}</span></td><td><button class="ux-row-arrow" aria-label={'Показать ордер: '+orderLabel(o)} title="Показать ордер" onclick={e=>{e.stopPropagation();pickOrder(o);}}><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M5 3h8v8"/></svg></button></td></tr>
+                {#each visibleOrders as o (o.id)}<tr class:selected={selectedOrder?.id===o.id} class="ux-selectable-order-row" onclick={()=>pickOrder(o)}><td><button class="ux-row-item" title={orderLabel(o)} onclick={e=>{e.stopPropagation();pickOrder(o);}}>{orderLabel(o)}</button></td><td><span class="ux-type-pill" class:ux-buy={o.type==='buy'}>{orderSide(o)}</span></td><td>{o.quantity}</td><td class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}{o.perTrade>1?' / '+o.perTrade+' шт.':''}</span>{:else}<span>—</span>{/if}</span></td><td><span class="ux-status-pill" class:ux-muted-status={o.visible===false}>{o.visible===false?'Скрыт':'Активен'}</span></td><td><button class="ux-row-arrow" aria-label={'Показать ордер: '+orderLabel(o)} title="Показать ордер" onclick={e=>{e.stopPropagation();pickOrder(o);}}><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M5 3h8v8"/></svg></button></td></tr>
                 {:else}<tr><td class="ux-empty-cell" colspan="6">Нет ордеров для выбранного фильтра. Попробуй обновить список.</td></tr>{/each}
               </tbody></table></div>
             {:else}
@@ -1275,7 +1279,7 @@
                 {#each [{name:'Активные',hidden:false},{name:'Скрытые',hidden:true}] as group}
                   <div class="ux-status-group"><h3>{group.name} <span>{visibleOrders.filter(o=>(o.visible===false)===group.hidden).length}</span></h3>
                     {#each visibleOrders.filter(o=>(o.visible===false)===group.hidden) as o (o.id)}
-                      <button class="ux-order-tile" class:selected={selectedOrder?.id===o.id} onclick={()=>pickOrder(o)}><span><strong title={orderLabel(o)}>{orderLabel(o)}</strong><small>{o.type?.toUpperCase()} · {o.quantity} шт.</small></span><span class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}{o.perTrade>1?' / '+o.perTrade+' шт.':''}</span>{:else}<span>—</span>{/if}</span> →</span></button>
+                      <button class="ux-order-tile" class:selected={selectedOrder?.id===o.id} onclick={()=>pickOrder(o)}><span><strong title={orderLabel(o)}>{orderLabel(o)}</strong><small>{orderSide(o)} · {o.quantity} шт.</small></span><span class="ux-price"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}{o.perTrade>1?' / '+o.perTrade+' шт.':''}</span>{:else}<span>—</span>{/if}</span> →</span></button>
                     {:else}<p class="ux-empty-compact">Нет ордеров</p>{/each}
                   </div>
                 {/each}
@@ -1288,7 +1292,7 @@
               {#key selectedOrder.id}
                 <div class="ux-order-panel-animate">
                   <div class="ux-order-selected"><strong title={orderLabel(selectedOrder)}>{orderLabel(selectedOrder)}</strong><span class="ux-status-pill" class:ux-muted-status={selectedOrder.visible===false}>{selectedOrder.visible===false?'Скрыт':'Активен'}</span></div>
-                  <small class="order-identity">{selectedOrder.type?.toUpperCase()} · {selectedOrder.quantity} шт. {ownVariant(selectedOrder)?' · '+ownVariant(selectedOrder):''}</small>
+                  <small class="order-identity">{orderSide(selectedOrder)} · {selectedOrder.quantity} шт. {ownVariant(selectedOrder)?' · '+ownVariant(selectedOrder):''}</small>
                   <div class="tenno-order-compact-market" aria-label="Три нижних цены продажи WFM">
                     <div class="tenno-compact-market-label"><span>Продают онлайн · за 1 шт.</span><a href={wfmItemUrl(selectedOrder)} target="_blank" rel="noreferrer">WFM ↗</a></div>
                     {#if orderMarketLoading}<p class="ux-empty-compact">Получаю предложения…</p>

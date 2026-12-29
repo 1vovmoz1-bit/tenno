@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from core import BASE, CACHE_DIR, DETAILS_TTL, Item, fetch_top_orders, request_json
+from item_names import localized_names
 from planner import MAX_PRICE_AGE
 
 
@@ -43,19 +44,11 @@ def _indexes(catalog):
 
 
 def _member(catalog_row, detail):
-    i18n = catalog_row.get('i18n')
-    name = None
-    if isinstance(i18n, dict):
-        for lang in ('ru', 'en'):
-            locale = i18n.get(lang)
-            if isinstance(locale, dict) and isinstance(locale.get('name'), str) and locale['name'].strip():
-                name = locale['name'].strip()
-                break
     ref = detail.get('gameRef') or catalog_row.get('gameRef')
     # A newly installed catalog can revoke a previously cached permission.
     tradable = False if catalog_row.get('tradable') is False else detail.get('tradable')
     return {'id': catalog_row['id'], 'slug': catalog_row['slug'],
-            'name': name or catalog_row['slug'], 'game_ref': ref if isinstance(ref, str) else '',
+            **localized_names(catalog_row, detail), 'game_ref': ref if isinstance(ref, str) else '',
             'tradable': tradable if type(tradable) is bool else None}
 
 
@@ -180,7 +173,8 @@ class PrimeSetCatalog:
 
     def _save(self, slug, members):
         entries = {**self._entries, slug: {'checked': self.now(), 'members': [
-            {key: member[key] for key in _FIELDS if key in member} for member in members]}}
+            {**{key: member[key] for key in _FIELDS if key in member},
+             **localized_names(member, fallback='')} for member in members]}}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         stream = NamedTemporaryFile(dir=self.path.parent, mode='w', encoding='utf-8', delete=False)
         tmp = Path(stream.name)

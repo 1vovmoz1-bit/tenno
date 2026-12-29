@@ -25,15 +25,17 @@ from pathlib import Path
 from core import attach_catalog, fetch_top_orders, load_catalog, read_catalog_cache, load_order_catalog, Item, CACHE_DIR
 from inventory_provider import load_inventory_file, configured_helper, ensure_helper, acquire_with_helper
 from snapshot_cache import save_last_snapshot, load_last_snapshot
-from item_metadata import apply_item_metadata, resolve_metadata
+from item_metadata import apply_item_metadata, resolve_metadata, _normalized_ref
+from item_names import apply_names, localized_names
 from market_media import market_media
-from inventory_paging import query_inventory, item_name
+from inventory_paging import inventory_names, query_inventory
 from inventory_media import build_parent_art_index, inventory_art_candidates
 from categories import item_category, is_requiem_mod
 from planner import make_draft, suggest_price, clean_export, auto_confirm_synced_mod, eligible
 from core import fetch_item_detail, load_detail_cache, apply_item_detail
 from prime_sets import PrimeSetCatalog
-from sales_planner import ReserveBook, SaleStock, unsafe_variant
+from sales_planner import ReserveBook, SaleStock
+from market_stock import require_snapshot, sell_capacity, snapshot_issue
 from market_analysis import fetch_history
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, canonical_item, compatible_order
@@ -50,7 +52,7 @@ from inventory_prices import InventoryPriceCache
 from relic_contents import get_relic_contents
 from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
 from order_market import PublicOrderMarket, price_guidance
-from market_catalog import MarketCatalog
+from market_catalog import MarketCatalog, subtype_label
 from market_orders import MarketOrders
 
 MAX_INBOUND = 160_000
@@ -245,10 +247,7 @@ class Engine:
                     self.metadata = data
                     self._art_index_source, self._art_index = None, {}
                     if self.items:
-                        if self.catalog:
-                            self._bind_catalog()
-                        else:
-                            apply_item_metadata(self.items, data)
+                        self._bind_catalog()
             return len(data), errors
 
     def _warm_public_cache(self, source):
@@ -324,6 +323,8 @@ class Engine:
                         self.metadata[ref].update(ru)
                         applied+=1
                 self._mod_ru_started=False
+                if applied and hasattr(self, 'market_catalog'):
+                    self.market_catalog.invalidate_names()
                 self._mod_ru_catalog_ready=True
                 payload=self._inventory_changed()
             mod_ru_log('background.finish', result='ready', detail=f'applied={applied} requested={len(refs)}')
@@ -342,7 +343,6 @@ class Engine:
         item = self._item(string(args.get('key'), 600, 'Предмет'))
         if item is None or item_category(item) not in ('mods', 'requiem'):
             raise ValueError('Модификация не найдена')
-        from item_metadata import _normalized_ref
         ref = _normalized_ref(item.game_ref)
         mod_ru_log('item.open', ref, 'started', 'Urgent translation on double click')
         with self.lock:
@@ -366,6 +366,8 @@ class Engine:
                 current = self.metadata.get(ref)
                 if current is not None:
                     current.update(translated)
+                    if hasattr(self, 'market_catalog'):
+                        self.market_catalog.invalidate_names()
                 row = self._row(item)
             send({'event': 'mod_ru_item', 'value': row})
             return {'ready': True, 'item': row}
@@ -392,12 +394,15 @@ class Engine:
         item=self._item(string(args.get('key'),600,'Реликвия'))
         if item is None or item_category(item)!='relics':
             raise ValueError('Выбранный предмет не является реликвией')
-        payload = get_relic_contents(item.name or item.game_name or '', item.game_ref)
+        # Keep the canonical source name for exact tier/grade parsing in either UI language.
+        original = getattr(item, 'name_en', '') or item.game_name or item.name or ''
+        payload = get_relic_contents(original, item.game_ref)
         rewards = payload.get('rewards') if isinstance(payload, dict) else None
         if not isinstance(rewards, list) or not rewards:
             return payload
         catalog = getattr(self, 'catalog', None) or []
         prices = getattr(self, 'relic_prices', None)
+        by_slug = getattr(self, 'market_by_slug', None) or {r.get('slug'): r for r in catalog if isinstance(r, dict)}
         enriched = []
         slugs = []
         for reward in rewards:
@@ -408,8 +413,7 @@ class Engine:
             if catalog and isinstance(label, str) and label.strip():
                 match = best_catalog_match([label], catalog)
                 if match.slug:
-                    row['name_en'] = label
-                    row['name'] = match.name or label
+                    row.update(localized_names(row, by_slug.get(match.slug), {'name': match.name}))
                     row['slug'] = match.slug
                     row['ducats'] = match.ducats
                     if prices is not None:
@@ -424,13 +428,14 @@ class Engine:
                 prices.schedule(list(dict.fromkeys(slugs)), urgent=True)
             except Exception:
                 pass
-        return {**payload, 'rewards': enriched}
+        return {**payload, **localized_names(payload, item), 'rewards': enriched}
 
     def state(self):
         with self.lock:
             return {'connected': self.trade.connected, 'username': self.trade.username,
                     'inventory_count': len(self.items),
                     'verified': bool(self.snapshot and self.snapshot.verified_for_trading),
+                    'sell_block_reason': snapshot_issue(self),
                     'cached_inventory': bool(self.snapshot and self._restored_inventory and
                                              not self.snapshot.verified_for_trading),
                     'catalog_count': len(self.catalog), 'auto': self.auto,
@@ -442,11 +447,12 @@ class Engine:
             return next((item for item in self.items if item.key == key), None)
 
     def _row(self, item, *, details=True):
-        meta = self.metadata.get(item.game_ref.lower()) or {}
+        meta = self.metadata.get(_normalized_ref(item.game_ref)) or self.metadata.get(item.game_ref.lower())
+        # Only exact matches may supply titles. A candidate slug is for reference prices/art.
+        names = inventory_names(item, self.metadata, self.market_by_id.get(item.market_id))
         if not meta:
-            # ref normalization is intentionally limited to WFCD matching.
-            from item_metadata import _normalized_ref, metadata_by_name
-            meta = self.metadata.get(_normalized_ref(item.game_ref)) or metadata_by_name(self.metadata, item.name)
+            from item_metadata import metadata_by_name
+            meta = metadata_by_name(self.metadata, item.name)
         catalog_row = (self.market_by_id.get(item.market_id) if item.market_id else None) or self.market_by_slug.get(item.market_candidate_slug)
         # Cached once per WFCD dictionary, not once per item row.
         if self._art_index_source is not self.metadata:
@@ -457,7 +463,7 @@ class Engine:
         if not details:
             # Full publication eligibility and descriptions belong to one selected
             # detail. Keep image fallbacks (especially lenses/recipe components).
-            return {'name': item_name(item), 'source': item.source,
+            return {**names, 'source': item.source,
                     'game_ref': item.game_ref, 'category': item_category(item), 'type': meta.get('type'),
                     'quantity': item.quantity, 'slug': item.slug, 'market_id': item.market_id,
                     'market_link_slug': item.slug or item.market_candidate_slug,
@@ -467,11 +473,8 @@ class Engine:
         # Same per-item safety rules as make_draft(manual_check=True):
         # never infer missing charges, variants, or WFM IDs from a quote.
         publish_eligible, publish_block_reason = eligible(item, manual_check=True)
-        i18n = catalog_row.get('i18n') if isinstance(catalog_row,dict) else None
-        localized_en = i18n.get('en') if isinstance(i18n,dict) else None
-        english = localized_en.get('name') if isinstance(localized_en,dict) else None
-        return {'key': item.key, 'name': item_name(item),
-                'wiki_query': english or item.game_name or item.name,
+        return {'key': item.key, **names,
+                'wiki_query': names['name_en'] or item.game_name or names['name'],
                 'market_link_slug': item.slug or item.market_candidate_slug,
                 'price_reference_only': bool(not item.market_id and item.market_candidate_slug),
                 'price_scope': getattr(item,'price_scope','online'), 
@@ -509,7 +512,8 @@ class Engine:
 
     def inventory(self, args=None):
         with self.lock:
-            result = query_inventory(self.items, args or {}, lambda item: self._row(item, details=False))
+            result = query_inventory(self.items, args or {}, lambda item: self._row(item, details=False),
+                                     metadata=self.metadata)
             return {**result, 'state': self.state()}
 
     def _inventory_result(self, args):
@@ -520,12 +524,17 @@ class Engine:
     def _bind_catalog(self):
         if getattr(self, '_public_cache_started', False) and self.items and not self.metadata:
             self._ensure_metadata_warm()
-        if self.catalog and self.items:
-            if self.metadata:
-                apply_item_metadata(self.items, self.metadata)
-            attach_catalog(self.items, self.catalog)
+        if not self.items:
+            return
+        if self.metadata:
+            apply_item_metadata(self.items, self.metadata)
+        if self.catalog:
+            attach_catalog(self.items, self.catalog, metadata=self.metadata)
             for item in self.items:
                 self.price_cache.apply(item)
+        elif self.metadata:
+            for item in self.items:
+                apply_names(item, self.metadata.get(_normalized_ref(item.game_ref)))
 
     def item_database(self, args):
         from item_database import guide_catalog, load_database, market_links, with_progress
@@ -535,7 +544,6 @@ class Engine:
         rows, failed = load_database(refresh=args.get('refresh') is True, local_only=local_only, stale=stale)
         # Reuse the existing WFCD Russian locale pack, keyed by canonical asset ID.
         from mod_localization import load_mod_russian
-        from item_metadata import _normalized_ref
         refs = [_normalized_ref(row['ref']) for row in rows if row['ref'].startswith('/Lotus/')]
         if refs:
             translations = load_mod_russian(refs, cache_only=local_only or bool(failed) or bool(stale))
@@ -796,16 +804,19 @@ class Engine:
         with self.lock: self.orders = []
         return self.state()
 
+    def _order_names(self, record, local):
+        ref = record.get('gameRef') or (local.game_ref if local else '')
+        meta = self.metadata.get(_normalized_ref(ref)) if isinstance(ref, str) and ref else None
+        return localized_names(record, local, meta, fallback='')
+
     def _item_names(self, order):
+        # Search aliases must never broaden automatic matching of completed trades.
         item_id = str(order.get('itemId') or '')
         with self.lock:
-            entry = next((r for r in self.catalog if r.get('id') == item_id), None)
-            if entry:
-                names=[str((entry.get('i18n', {}).get(lang) or {}).get('name') or '') for lang in ('en','ru')]
-                names=[x for x in names if x]
-                return names or [str(entry.get('slug') or item_id)]
+            entry = next((r for r in self.catalog if r.get('id') == item_id), {})
             local = next((i for i in self.items if i.market_id == item_id), None)
-            return [local.name] if local else []
+            names = self._order_names(entry, local)
+            return [n for n in (names['name_en'], names['name_ru']) if n]
 
     def _order_rows(self):
         with self.lock:
@@ -817,15 +828,13 @@ class Engine:
             row = dict(order)
             item_id = str(order.get('itemId') or '')
             record = catalog_index.get(item_id) or {}
-            translations = record.get('i18n') if isinstance(record.get('i18n'),dict) else {}
-            en = (translations.get('en') or {}).get('name') if isinstance(translations.get('en'),dict) else None
-            ru = (translations.get('ru') or {}).get('name') if isinstance(translations.get('ru'),dict) else None
             local = local_index.get(item_id)
-            row['display_name'] = (en if isinstance(en,str) and en.strip() else
-                local.name if local and local.name else str(record.get('slug') or item_id or 'Неизвестный предмет'))
-            # Append only catalog-verified RU; no invented transliteration.
-            row['ru_name'] = (ru.strip() if isinstance(ru,str) and ru.strip()
-                and ru.strip().casefold()!=str(row['display_name']).strip().casefold() else '')
+            names = self._order_names(record, local)
+            row.update(names)
+            row['display_name'] = names['name'] or 'Неизвестный предмет'
+            row['ru_name'] = names['name_ru']
+            if isinstance(row.get('subtype'), str):
+                row['subtype_label'] = subtype_label(row['subtype'], record.get('subtypes'))
             # The UI may link only an actual catalog-verified item slug, never
             # build a URL from the order's display name or an arbitrary ID.
             row['market_slug'] = (record.get('slug') if isinstance(record.get('slug'),str)
@@ -855,8 +864,7 @@ class Engine:
         price = args.get('platinum'); qty = args.get('quantity')
         if price is not None: number(price, 1, 900000, 'Цена')
         if qty is not None: number(qty, 1, 9999, 'Количество')
-        guard = {'check_increase': self._check_increase} if qty is not None else {}
-        self.trade.update_order(oid, platinum=price, quantity=qty, **guard)
+        self.trade.update_order(oid, platinum=price, quantity=qty, check_sell=self._check_sell_edit)
         return self._after_order_mutation('Ордер обновлён')
 
     @_serial_sales
@@ -901,9 +909,14 @@ class Engine:
         with self.lock:
             items = [copy(i) for i in self.items]
             catalog = self.catalog
+            metadata = self.metadata
         rules = ReserveBook(CACHE_DIR / 'sale_reserves_v1.json')
         details = load_detail_cache()
+        catalog_by_id = {row['id']: row for row in catalog if isinstance(row.get('id'), str)}
         for item in items:
+            names = inventory_names(item, metadata, catalog_by_id.get(item.market_id))
+            item.name, item.name_ru, item.name_en = names['name'], names['name_ru'], names['name_en']
+            item.aliases = names['aliases']
             if not item.slug or not item.market_id:
                 continue
             cached = details.get(item.slug)
@@ -933,33 +946,21 @@ class Engine:
             stock.warning = 'После игрового обмена синхронизируй инвентарь заново'
         return stock
 
-    def _check_increase(self, order, quantity, others):
-        if not self.snapshot or not self.snapshot.verified_for_trading:
-            raise ValueError('Перед увеличением ордера синхронизируй инвентарь')
-        stock = self._sale_stock(others)
-        matches = [it for it in stock.items.values() if it.market_id == order.get('itemId')
-                   and order.get('rank') in (None, it.rank) and order.get('charges') in (None, it.charges)]
-        if len(matches) != 1 or stock.warning:
-            raise ValueError(stock.warning or 'Не удалось однозначно проверить остаток для ордера')
-        item = matches[0]
-        if item.source == 'PrimeSet':
-            if quantity > item.quantity or item.tradable is not True:
-                raise ValueError('Недостаточно проверенных комплектов для этого ордера')
-            group = next(g for g in stock.groups if g['slug'] == item.slug)
-            matches = [stock.items[p['key']] for p in group['parts']]
-        else:
-            stock.check_quantity(item.key, quantity)
-        if any(unsafe_variant(i) or not eligible(i)[0] for i in matches):
-            raise ValueError('Обмен предмета не подтверждён')
+    def _check_sell_edit(self, order, quantity, orders):
+        variant = {k: order[k] for k in ('rank', 'charges', 'subtype', 'amberStars', 'cyanStars')
+                   if order.get(k) is not None}
+        limit, reason = sell_capacity(self, order.get('itemId'), variant, orders, exclude_id=order['id'])
+        if quantity > limit:
+            raise ValueError(f'Лимит SELL — {limit} шт. {reason}')
 
     def _submit_sales(self, drafts, snapshot, kind, allocation=None):
         if not self.trade.connected:
             raise ValueError('Сначала войди в Warframe Market')
+        require_snapshot(self)
         token = snapshot.fingerprint
 
         def current():
-            return (self.snapshot is snapshot and snapshot.fingerprint == token and not self._sales_dirty
-                    and (snapshot.verified_for_trading or self._restored_inventory))
+            return self.snapshot is snapshot and snapshot.fingerprint == token and not snapshot_issue(self)
 
         def preflight(orders):
             if not current():
@@ -973,9 +974,11 @@ class Engine:
                     return [(d.item_key, d.market_id, d.rank, d.charges, d.quantity, d.platinum) for d in rows]
                 if signature(drafts) != signature(stock.recommend(token)) or allocation != stock.allocation():
                     raise ValueError('Изменились запасы, резервы, цены или ордера. Пересчитай план')
-            else:
-                for draft in drafts:
-                    stock.check_quantity(draft.item_key, draft.quantity)
+            requested = {}
+            for draft in drafts:
+                key = draft.item_key
+                requested[key] = requested.get(key, 0) + draft.quantity
+                stock.check_quantity(key, requested[key])
             return stock.items
 
         result = publish_batch(self.trade, drafts, {}, token, is_current=current, preflight=preflight)
@@ -989,8 +992,7 @@ class Engine:
         with self.lock:
             it = self._item(key)
             snapshot = self.snapshot
-        if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory):
-            raise ValueError('Для публикации нужен синхронизированный ранее инвентарь, а не неполный снимок')
+        require_snapshot(self)
         if it is None: raise ValueError('Предмет не найден')
         draft = make_draft(it, snapshot.fingerprint, platinum=price, quantity=qty,
                            manual_check=True, manual_price=True)
@@ -1041,15 +1043,20 @@ class Engine:
         if kind == 'requiem':
             if stock.warning:
                 raise ValueError(stock.warning)
-            rows = [replace(stock.items[key], quantity=stock.free[key])
-                    for key in stock.rows if key not in stock.direct and
-                    stock.items[key].game_tradable is not False]
-            drafts, skipped = requiem_candidates(rows, snapshot.fingerprint)
+            rows = []
+            for key, row in stock.rows.items():
+                item = stock.items[key]
+                if key in stock.direct or not is_requiem_mod(item):
+                    continue
+                if row['available']:
+                    rows.append(replace(item, quantity=row['available']))
+                elif item.quantity:
+                    skipped.append((row['name'], row['reason']))
+            drafts, rejected = requiem_candidates(rows, snapshot.fingerprint)
+            skipped.extend(rejected)
         else:
             drafts = stock.recommend(snapshot.fingerprint)
-        warning = stock.warning
-        if not snapshot.verified_for_trading and kind == 'top':
-            warning = warning or 'Сохранённый снимок. Перед публикацией синхронизируй инвентарь'
+        warning = snapshot_issue(self) or stock.warning
         with self.lock:
             if self.snapshot is not snapshot:
                 raise ValueError('Инвентарь изменился. Пересчитай план')
@@ -1058,7 +1065,8 @@ class Engine:
             self._allocation = stock.allocation()
             self._plan_id = uuid4().hex
             self._plan_rows = list(stock.rows.values()) if kind == 'top' else []
-            return {'drafts':[{'key':d.item_key, 'reason':d.reason, **clean_export(d)} for d in self._prepared],
+            return {'drafts':[{'key':d.item_key, 'reason':d.reason, **clean_export(d),
+                               **localized_names(stock.items[d.item_key])} for d in self._prepared],
                     'skipped':[{'name':n,'reason':why} for n,why in skipped[:15]],
                     'rows':self._plan_rows[:1000], 'row_count':len(self._plan_rows),
                     'sets':stock.groups if kind == 'top' else [], 'warning':warning,
@@ -1071,13 +1079,9 @@ class Engine:
             raise ValueError('Нужно явное подтверждение публикации')
         with self.lock:
             snapshot = self.snapshot
-            if not snapshot or not (snapshot.verified_for_trading or self._restored_inventory) or not self._prepared:
-                raise ValueError('Нет подготовленного списка или сохранённого проверенного инвентаря')
-            if not snapshot.verified_for_trading:
-                if self._prepared_kind == 'top':
-                    raise ValueError('Сохранённый снимок доступен только для просмотра. Синхронизируй инвентарь')
-                if args.get('stock_confirmed') is not True:
-                    raise ValueError('Подтверди наличие и количество всех товаров из подборки')
+            require_snapshot(self)
+            if not self._prepared:
+                raise ValueError('Нет подготовленного списка. Пересчитай план.')
             if args.get('plan_id') != self._plan_id:
                 raise ValueError('План устарел. Пересчитай план')
             prepared, kind, allocation = self._prepared, self._prepared_kind, self._allocation

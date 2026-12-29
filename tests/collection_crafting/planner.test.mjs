@@ -119,3 +119,19 @@ test("invalid targets and unreasonable recipe expansions return explicit incompl
   assert.equal(planCrafts(repeated, [part("0", 1)]).issues[0].code, "limit");
   assert.deepEqual(planCrafts([], []), { roots: [], missing: [], credits: 0, seconds: 0, issues: [] });
 });
+
+test("recipe tree and shortages use available Russian names, unknown references remain internal", () => {
+  const unknown = "/Lotus/Unmapped/Component";
+  const named = "/Lotus/Unmapped/Mould";
+  const ingredients = [part("ore", 2), part(unknown, 1),
+    { ...part(named, 1), name_ru: "Матрица", name_en: "Mould" }];
+  const items = [{ ...item("bp", 0, recipe(ingredients)), name_ru: "Чертёж" },
+    { ...item("ore", 0), name: "Alloy", name_ru: "Сплав" }];
+  const plan = planCrafts(items, [part("bp", 1)]);
+  assert.equal(plan.roots[0].name, "Чертёж");
+  const names = ["Сплав", "Неизвестный предмет", "Матрица"];
+  assert.deepEqual(plan.roots[0].children.map(node => node.name), names);
+  assert.deepEqual(plan.missing.map(row => row.name), names);
+  assert.deepEqual(plan.missing.map(row => row.id), ["ore", unknown, named]);
+  assert.equal(plan.issues.find(issue => issue.id === named).name, "Матрица");
+});

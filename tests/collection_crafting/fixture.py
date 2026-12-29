@@ -20,15 +20,17 @@ def recipe(credits, hours, **parts):
 def fixture():
     rows, quantities = [], {}
 
-    def add(key, name, category, count, formula=None, kind='item'):
+    def add(key, name, category, count, formula=None, kind='item', **labels):
         rows.append(dict(ref=ref(key), name=name, category=category, kind=kind,
-                         recipe=formula, maxLevel=30))
+                         recipe=formula, maxLevel=30, **labels))
         quantities[ref(key)] = count
 
-    add('Wukong', 'Вуконг Прайм', 'Warframes', 1,
-        recipe(25000, 72, WukongBP=1, Chassis=1, Systems=1, Neuroptics=1, Cell=2))
+    add('Wukong', 'Wukong Prime', 'Warframes', 1,
+        recipe(25000, 72, WukongBP=1, Chassis=1, Systems=1, Neuroptics=1, Cell=2),
+        name_ru='Вуконг Прайм', name_en='Wukong Prime', search_aliases=['Царь обезьян'])
     add('Rhino', 'Рино Прайм', 'Warframes', 0,
-        recipe(25000, 72, RhinoBP=1, RhinoChassis=1, RhinoSystems=1, RhinoNeuroptics=1, Cell=3))
+        recipe(25000, 72, RhinoBP=1, RhinoChassis=1, RhinoSystems=1, RhinoNeuroptics=1, Cell=3),
+        name_en='Rhino Prime')
     add('Paris', 'Парис Прайм', 'Primary', 1,
         recipe(15000, 12, ParisBP=1, Grip=1, Cell=1))
     add('Skana', 'Скана', 'Melee', 0, recipe(None, None, SkanaBP=1, Alloy=150))

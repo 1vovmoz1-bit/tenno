@@ -1,3 +1,5 @@
+import { collectionName } from './labels.mjs';
+
 const nonnegative = value => Number.isSafeInteger(value) && value >= 0;
 const positive = value => nonnegative(value) && value > 0;
 const validId = id => typeof id === "string" && id.trim().length > 0;
@@ -30,11 +32,11 @@ export function planCrafts(items, targets) {
   let nodeCount = 0;
   let unresolvedRecipes = 0;
 
-  function issue(id, code) {
+  function issue(id, code, name) {
     const key = code + "/" + id;
     if (!issueKeys.has(key)) {
       issueKeys.add(key);
-      plan.issues.push({ id, code });
+      plan.issues.push(name ? { id, code, name } : { id, code });
     }
   }
 
@@ -52,21 +54,21 @@ export function planCrafts(items, targets) {
     return node;
   }
 
-  function unresolved(node, code) {
-    issue(node.id, code);
+  function unresolved(node, code, name) {
+    issue(node.id, code, name);
     unresolvedRecipes++;
     unknownCosts();
     node.batches = null;
     return leaf(node, null);
   }
 
-  function expand(id, required, isTarget) {
+  function expand(id, required, isTarget, ingredient) {
     if (++nodeCount > MAX_NODES || path.size > MAX_DEPTH) throw new PlanLimit(id);
     const item = catalog.get(id);
-    const node = { id, name: item?.name || id, required, used: 0, batches: 0, missing: 0, children: [] };
+    const node = { id, name: collectionName(item, ingredient), required, used: 0, batches: 0, missing: 0, children: [] };
     if (!item) {
       node.used = null;
-      return unresolved(node, "unknown-item");
+      return unresolved(node, "unknown-item", ingredient && node.name);
     }
 
     // Spend original ingredient stock first. Excess output can also satisfy a later target.
@@ -110,7 +112,7 @@ export function planCrafts(items, targets) {
     const unresolvedBefore = unresolvedRecipes;
     path.add(id);
     for (const part of ingredients) {
-      node.children.push(expand(part.id, safeCount(part.quantity * node.batches, part.id), false));
+      node.children.push(expand(part.id, safeCount(part.quantity * node.batches, part.id), false, part));
     }
     path.delete(id);
     if (unresolvedRecipes === unresolvedBefore) {

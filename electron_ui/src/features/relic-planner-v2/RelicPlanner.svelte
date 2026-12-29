@@ -1,5 +1,5 @@
 <script>
-  import { grades, planRelics } from './planner.mjs';
+  import { grades, matchesRelic, planRelics, relicName } from './planner.mjs';
 
   let { snapshot, initialSquad = [] } = $props();
   const metrics = [
@@ -14,7 +14,7 @@
   const number = value => value == null ? '—' : decimals.format(value);
   const percent = value => value == null ? '—' : number(value * 100) + ' %';
   const priceNote = quote => quote
-    ? `${quote.source} · ${timestamp.format(quote.checked * 1000)} UTC${quote.stale ? ' · устарела' : ''}`
+    ? `${quote.source} · ${timestamp.format(quote.checked * 1000)} UTC${quote.stale === true ? ' · устарела' : quote.stale === null ? ' · актуальность неизвестна' : ''}`
     : 'Нет подтверждённой цены';
   const playerName = i => i === 0 ? 'Моя реликвия' : `Игрок ${i + 1}`;
   const vaultLabel = status => status === true ? 'Вне ротации' : status === false ? 'В ротации' : 'Ротация неизвестна';
@@ -38,11 +38,12 @@
   let ranks = $derived(plan.rankings[goal]);
   let positions = $derived(new Map(ranks.map((o, i) => [o.key, i + 1])));
   let excluded = $derived(plan.options.filter(o => !o.affordable || o[goal] == null));
+  let unpriced = $derived(goal === 'platinum' ? excluded.filter(o => o.affordable && o.platinum === null) : []);
+  let hiddenCount = $derived(excluded.length - unpriced.length);
   let matches = $derived.by(() => {
-    const term = query.trim().toLowerCase();
-    const rows = showAll || !ranks.length ? [...ranks, ...excluded] : ranks;
+    const rows = [...ranks, ...(showAll || !ranks.length ? excluded : unpriced)];
     return rows.filter(o => (rotation === 'all' || rotation === String(o.vaulted))
-      && (!term || o.table.label.toLowerCase().includes(term)));
+      && matchesRelic(o.table, query));
   });
   let selected = $derived(matches.find(o => o.key === chosen) ?? matches[0]);
   let group = $derived(selected ? [selected.table, ...plan.allies] : []);
@@ -135,7 +136,7 @@
                 onchange={e => changeAlly(i, e.currentTarget.value)}>
                 {#if !plan.tables.some(t => t.id === ally?.id && t.state === ally?.state)}
                   <option value={JSON.stringify([ally?.id, ally?.state])} disabled>
-                    {ally?.id ? ally.id + ' · нет данных' : 'Выберите реликвию'}
+                    {ally?.id ? relicName(ally) + ' · нет данных' : 'Выберите реликвию'}
                   </option>
                 {/if}
                 {#each plan.tables as table (table.key)}
@@ -165,7 +166,7 @@
                 <svg width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
                   <circle cx="7" cy="7" r="5.2"/><path d="m11 11 5 5"/>
                 </svg>
-                <input type="search" aria-label="Поиск по реликвиям" placeholder="Найти реликвию" bind:value={query}
+                <input type="search" aria-label="Поиск реликвии или награды" placeholder="Реликвия или награда" bind:value={query}
                   oninput={resetSelection}/>
               </label>
             </div>
@@ -191,12 +192,15 @@
                   <span class="rank">{ranked ? positions.get(row.key) : '—'}</span>
                   <span class="relic" data-grade={row.state}>
                     {@render gradeMark(row.state)}
-                    <span><b>{row.id}</b> <small>×{row.quantity}</small>
+                    <span><b>{row.table.name}</b> <small>×{row.quantity}</small>
                       <span class="subtitle">{grades[row.state]}{row.vaulted ? ' · Вне ротации' : ''}</span>
                     </span>
                   </span>
                   <span class:danger={!row.affordable}>{row.cost === 0 ? 'Без затрат' : row.cost}</span>
-                  <span class:active={goal === 'platinum'}>{number(row.platinum)}</span>
+                  <span class:active={goal === 'platinum'}>
+                    {number(row.platinum)}
+                    {#each row.priceWarnings as warning (warning)}<small class="price-note">{warning}</small>{/each}
+                  </span>
                   <span class:active={goal === 'ducats'}>{number(row.ducats)}</span>
                   <span class:active={goal === 'wanted'}>{percent(row.wanted)}</span>
                 </button>
@@ -209,9 +213,9 @@
             </div>
             <div class="counts">
               <span>В рейтинге {ranks.length} из {plan.options.length}</span>
-              {#if excluded.length && ranks.length}
+              {#if hiddenCount > 0 && ranks.length}
                 <button type="button" aria-pressed={showAll} onclick={() => { showAll = !showAll; if (!showAll) resetSelection(); }}>
-                  {showAll ? 'Скрыть вне рейтинга' : 'Показать вне рейтинга'} · {excluded.length}
+                  {showAll ? 'Скрыть остальные' : 'Показать остальные'} · {hiddenCount}
                 </button>
               {:else if !ranks.length}
                 <span class="danger">Все варианты вне рейтинга</span>
@@ -227,7 +231,7 @@
                 </div>
                 <div class="summary">
                   <span class="eyebrow">{selected.affordable && selected[goal] != null ? 'Ваша реликвия' : 'Вне рейтинга'}</span>
-                  <h2>{selected.id}</h2>
+                  <h2>{selected.table.name}</h2>
                   <p>{grades[selected.state]} · {vaultLabel(selected.vaulted)}</p>
                 </div>
                 <div class="payout" aria-live="polite">
@@ -252,7 +256,7 @@
                   {#if group.length > 1}
                     <select aria-label="Чьи награды показать" bind:value={inspecting}>
                       {#each group as entry, i (i)}
-                        <option value={i}>{playerName(i)} · {entry.id}</option>
+                        <option value={i}>{playerName(i)} · {entry.name}</option>
                       {/each}
                     </select>
                   {/if}
@@ -280,8 +284,8 @@
                   <details class="wishes">
                     <summary>Желанные награды · {wanted.length}</summary>
                     {#each wanted as id (id)}
-                      <button type="button" aria-label={'Убрать из желанных · ' + (rewardNames.get(id) ?? id)}
-                        onclick={() => toggleReward(id)}>{@render star(true)} {rewardNames.get(id) ?? id}</button>
+                      <button type="button" aria-label={'Убрать из желанных · ' + (rewardNames.get(id) ?? 'Неизвестная награда')}
+                        onclick={() => toggleReward(id)}>{@render star(true)} {rewardNames.get(id) ?? 'Неизвестная награда'}</button>
                     {:else}
                       <p>Пока ничего не выбрано.</p>
                     {/each}
@@ -410,6 +414,7 @@
   .result > :nth-child(3):not(.danger), .rank, small, .subtitle { color: var(--muted); font-size: 12px }
   .relic { gap: 10px; min-width: 0; overflow-wrap: anywhere; padding: 5px 0 }
   .relic b { font-size: 15px; font-weight: 600; color: #f5ebd6 }
+  .result .price-note { display: block; color: #ffb18c; font-size: 11px; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere }
   .relic small { margin-left: 4px }
   .subtitle { display: block; margin-top: 1px }
   .grade { flex: none; width: 32px; color: #c79974 }

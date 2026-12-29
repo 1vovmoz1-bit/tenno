@@ -1,11 +1,10 @@
 <script>
-  import { categories, searchCatalog } from '../../catalog-search.mjs';
+  import { categoryName, collectionName, searchCollection } from './labels.mjs';
   import { planCrafts } from './planner.mjs';
 
   let { adapter, initialTargets = [] } = $props();
   const kindNames = { item: 'Предметы', blueprint: 'Чертежи', component: 'Компоненты' };
   const labels = { mastered: 'Освоено', unmastered: 'Не освоено', unknown: 'Неизвестно' };
-  const categoryNames = new Map(categories);
   const number = new Intl.NumberFormat('ru-RU');
   const format = value => value == null ? 'Неизвестно' : number.format(value);
   const problems = {
@@ -91,7 +90,7 @@
   const byId = $derived(new Map(items.map(item => [item.id, item])));
   const equipment = $derived(items.filter(i => i.kind === 'item'));
   const mastered = $derived(equipment.filter(i => i.mastery.status === 'mastered').length);
-  const filtered = $derived(searchCatalog(items, query, 'all').filter(item =>
+  const filtered = $derived(searchCollection(items, query).filter(item =>
     (!kind || item.kind === kind) &&
     (!status || (item.kind === 'item' && item.mastery.status === status)) &&
     (!stock || (stock === 'recipe' ? item.recipe : stock === 'owned' ? item.owned : item.owned === false))
@@ -124,7 +123,7 @@
 
   function glyph(item) {
     if (item?.kind === 'blueprint') return 'blueprint';
-    if (item?.kind === 'component') return item.category === 'Ресурсы' ? 'resource' : 'part';
+    if (item?.kind === 'component') return categoryName(item.category) === 'Ресурсы' ? 'resource' : 'part';
     if (item?.category === 'Warframes') return 'frame';
     return item?.category === 'Melee' ? 'melee' : 'weapon';
   }
@@ -143,7 +142,7 @@
 
 {#snippet issues(summary)}
   {#each summary.issues as issue (issue)}
-    <p class="warning">{problems[issue.code] ?? 'Расчёт неполный'} · {byId.get(issue.id)?.name ?? issue.id}</p>
+    <p class="warning">{problems[issue.code] ?? 'Расчёт неполный'} · {issue.name || collectionName(byId.get(issue.id))}</p>
   {/each}
 {/snippet}
 
@@ -225,9 +224,9 @@
           {#each filtered.slice(0, limit) as item (item.id)}
             <button class="record" aria-pressed={selected?.id === item.id} onclick={() => selectedId = item.id}>
               <span class="tile">{@render symbol(item)}</span>
-              <span class="title">{item.name}
+              <span class="title">{collectionName(item)}
                 <small class:covered={item.mastery.status === 'mastered'}>
-                  {categoryNames.get(item.category) ?? item.category}
+                  {categoryName(item.category)}
                   {#if item.kind === 'item'} · {labels[item.mastery.status]}{/if}
                 </small>
               </span>
@@ -247,8 +246,8 @@
           <div class="hero">
             <div class="seal">{@render symbol(selected)}</div>
             <div>
-              <small>{categoryNames.get(selected.category) ?? selected.category}</small>
-              <h2>{selected.name}</h2>
+              <small>{categoryName(selected.category)}</small>
+              <h2>{collectionName(selected)}</h2>
               <span>В наличии · {stockLabel(selected)}</span>
             </div>
           </div>
@@ -257,8 +256,8 @@
               <div>
                 <small>Мастерство</small>
                 <b class:covered={selected.mastery.status === 'mastered'}>{labels[selected.mastery.status]}</b>
-                <small>{manual ? 'Вручную' : selected.xp ? 'XPInfo' : 'Нет данных XPInfo'}
-                  {#if manual && selected.xp} · XPInfo — {labels[selected.xp]}{/if}
+                <small>{manual ? 'Вручную' : selected.xp ? 'По опыту профиля' : 'Нет данных об опыте'}
+                  {#if manual && selected.xp} · По опыту — {labels[selected.xp]}{/if}
                 </small>
               </div>
               <label>Ручная отметка
@@ -269,7 +268,7 @@
                 </select>
               </label>
             </div>
-            {#if !data.writable}<p class="warning">Хранилище отметок недоступно. Показаны данные XPInfo.</p>{/if}
+            {#if !data.writable}<p class="warning">Хранилище отметок недоступно. Показаны данные об опыте профиля.</p>{/if}
             {#if markError}<p class="warning" role="alert">{markError}</p>{/if}
           {/if}
           {#if single}
@@ -313,7 +312,7 @@
           <div class="plan-body">
             {#each targets as target (target.id)}
               {@const item = byId.get(target.id)}
-              {@const name = item?.name ?? target.id}
+              {@const name = collectionName(item)}
               <div class="target">
                 <button class="jump" disabled={!item} onclick={() => reset(target.id)}>
                   {@render symbol(item)}{name}
@@ -344,7 +343,7 @@
                       <div class="shared">
                         <small>Общий компонент</small>
                         {#each [...sources] as [id, quantity] (id)}
-                          <small>{byId.get(id)?.name ?? id} <span>×{format(quantity)}</span></small>
+                          <small>{collectionName(byId.get(id))} <span>×{format(quantity)}</span></small>
                         {/each}
                       </div>
                     {/if}
