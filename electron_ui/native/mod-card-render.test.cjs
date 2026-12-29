@@ -15,12 +15,21 @@ async function installFixture(){
   let emit,items=[],writes=0;
   const calls=[];
   const later=(ms=30)=>new Promise(resolve=>setTimeout(resolve,ms));
+  // The pager schedules a separate render. Wait for its result even on slow headless hosts.
+  async function waitForPage(ready, label){
+    const limit=performance.now()+4000;
+    while(!ready()){
+      if(performance.now()>=limit)throw new Error('Inventory did not finish rendering '+label);
+      await later(16);
+    }
+  }
   const invalidate=()=>emit({event:'public_cache',value:{inventory:{invalidated:true,state:{inventory_count:items.length}}}});
   window.tenno=new Proxy({
     onBackend(listener){emit=listener;return ()=>{}},
     call:async(cmd,args={})=>{
       calls.push({cmd,args});
-      if(cmd==='publish'){writes++;throw new Error('test must never send an order');}
+      if(cmd==='market_preview')return {ok:true,data:{ticket:'fixture',summary:'SELL 2 × 71'}};
+      if(cmd==='market_confirm'||cmd==='publish'){writes++;throw new Error('test must never send an order');}
       if(cmd==='status')return {ok:true,data:{connected:true,verified:true}};
       if(cmd==='detail'){
         const data=items.find(i=>i.key===args.key);
@@ -55,11 +64,14 @@ async function installFixture(){
     items=Array.from({length:205},(_,i)=>({key:'page-'+i,name:'Строка '+String(i).padStart(3,'0'),
       category:'mods',quantity:4,sell:i+1,slug:'test_'+i,market_id:'id_'+i,tradable:true,
       publish_eligible:true,description:'Описание '+i,ru_description_ready:true,price_checked:10}));
-    invalidate();await later();
+    invalidate();
     const tiles=()=>[...document.querySelectorAll('.ux-item-tile')];
     const pageButton=()=>document.querySelector('.ux-inventory-pagination button:last-child');
+    await waitForPage(()=>tiles().length===100 && pageButton() && !pageButton().disabled,'first page');
     if(tiles().length!==100||!pageButton())throw new Error('Missing first bounded page');
-    pageButton().click();await later();tiles()[0].click();tiles()[1].click();await later(150);
+    pageButton().click();
+    await waitForPage(()=>tiles().length===100 && tiles()[0].textContent.includes('100'),'second page');
+    tiles()[0].click();tiles()[1].click();await later(150);
     const title=()=>document.querySelector('.ux-inventory-selected-title').textContent;
     if(!title().includes('101'))throw new Error('Late selected detail replaced the newer key');
     const edit=(node,value)=>{node.value=value;node.dispatchEvent(new Event('input',{bubbles:true}));};
@@ -67,7 +79,8 @@ async function installFixture(){
     const quantity=()=>document.querySelector('#inventory-sale-quantity');
     edit(price(),'71');edit(quantity(),'2');
     emit({event:'price',value:{key:'page-101',sell:88,buy:77,price_checked:20}});
-    pageButton().click();await later();
+    pageButton().click();
+    await waitForPage(()=>tiles().length===5,'third page');
     if(tiles().length!==5||!title().includes('101')||price().value!=='71'||quantity().value!=='2')
       throw new Error('Page switch/quote discarded selection or edited sale data');
     const publish=document.querySelector('.ux-inventory-sale-actions button');
@@ -75,12 +88,14 @@ async function installFixture(){
     publish.click();await later();
     if(!publish.textContent.includes('Подтвердить')||writes)throw new Error('Publication confirmation guard changed');
     const search=document.querySelector('[aria-label="Поиск по инвентарю"]');
-    edit(search,'020');await later(140);
+    edit(search,'020');await waitForPage(()=>tiles().length===1,'search result');
     if(tiles().length!==1||!tiles()[0].textContent.includes('020'))throw new Error('Search outside current page failed');
-    edit(search,'');await later(140);
+    edit(search,'');await waitForPage(()=>tiles().length===100,'cleared search');
     const sort=document.querySelector('.ux-list-tools select');sort.value='sell';sort.dispatchEvent(new Event('change',{bubbles:true}));await later();
+    await waitForPage(()=>tiles()[0]?.textContent.includes('204'),'sorted page');
     if(!tiles()[0].textContent.includes('204'))throw new Error('Global sort did not affect page 1');
     items=items.filter(item=>item.key!=='page-101');invalidate();await later();
+    await waitForPage(()=>!price(),'removed item');
     if(price())throw new Error('Removed item remained publishable');
     sort.value='name';sort.dispatchEvent(new Event('change',{bubbles:true}));await later();
     if(calls.some(({cmd,args})=>cmd==='inventory'&&args.page_size!==100))throw new Error('Unbounded inventory request');
@@ -232,7 +247,7 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
     try {
       rows=await new Promise((resolve,reject)=>{
         acceptResult=resolve;
-        timer=setTimeout(()=>reject(new Error('Inventory scenario timed out in renderer')),20000);
+        timer=setTimeout(()=>reject(new Error('Inventory scenario timed out in renderer')),45000);
         child.once('error',reject);exited.then(()=>reject(new Error('Browser exited before the inventory scenario finished')));
       });
     } finally {clearTimeout(timer);child.kill();await exited}

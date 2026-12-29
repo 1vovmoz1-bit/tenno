@@ -465,26 +465,42 @@ def _detail_cache_path() -> Path:
     return CACHE_DIR / DETAIL_CACHE_FILE
 
 
-def load_detail_cache() -> dict[str, dict]:
-    """Public metadata only. No usernames, tokens or inventory details."""
+_detail_write_lock = threading.Lock()
+
+
+def load_detail_cache(*, include_stale=False) -> dict[str, dict]:
+    """Only public item capabilities. Keep a week of history for offline browsing."""
     try:
         cache = json.loads(_detail_cache_path().read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
         return {}
     if not isinstance(cache, dict):
         return {}
-    return {slug: rec for slug,rec in cache.items()
+    now = time.time()
+    max_age = 7 * DETAILS_TTL if include_stale else DETAILS_TTL
+    return {slug: rec for slug, rec in cache.items()
             if isinstance(slug, str) and isinstance(rec, dict)
-            and isinstance(rec.get("timestamp"), (int, float))
-            and time.time()-rec["timestamp"] <= DETAILS_TTL}
+            and type(rec.get("timestamp")) in (int, float)
+            and 0 <= now - rec["timestamp"] <= max_age}
 
 
 def save_detail_cache(cache: dict[str, dict]) -> None:
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    path = _detail_cache_path()
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    from tempfile import NamedTemporaryFile
+    # Concurrent requests for different items may finish in either order.
+    with _detail_write_lock:
+        current = load_detail_cache(include_stale=True)
+        for slug, record in cache.items():
+            if record["timestamp"] >= current.get(slug, {}).get("timestamp", 0):
+                current[slug] = record
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=CACHE_DIR, delete=False)
+        tmp = Path(stream.name)
+        try:
+            with stream:
+                json.dump(current, stream, ensure_ascii=False, separators=(",", ":"))
+            os.replace(tmp, _detail_cache_path())
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def apply_item_detail(item: Item, detail: dict) -> bool:
@@ -523,22 +539,20 @@ def apply_item_detail(item: Item, detail: dict) -> bool:
     return isinstance(flag, bool)
 
 
-def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
-    """Check single item with /v2/item/{slug}; cache 24 h.
-
-    Returns True if trade status was supplied, False otherwise.
-    Network errors bubble up so callers can display honest progress.
-    """
+def market_detail_record(item: Item, cache: dict, *, by_id=False, force=False) -> dict:
+    """Get full structural metadata. ID-based lookups verify both catalog identifiers."""
     if not item.slug:
         raise ValueError("Предмет не сопоставлен с рынком")
-    cache = cache if cache is not None else load_detail_cache()
     cached = cache.get(item.slug)
-    if (isinstance(cached, dict) and isinstance(cached.get("timestamp"), (int, float))
-            and time.time()-cached["timestamp"] <= DETAILS_TTL
-            and isinstance(cached.get("detail"), dict)):
-        return apply_item_detail(item, cached["detail"])
-
-    url = BASE + "/item/" + urllib.parse.quote(item.slug, safe="")
+    if not force and isinstance(cached, dict) and type(cached.get("timestamp")) in (int, float):
+        detail = cached.get("detail")
+        if (0 <= time.time() - cached["timestamp"] < DETAILS_TTL and isinstance(detail, dict)
+                and (not by_id or (detail.get("id"), detail.get("slug")) == (item.market_id, item.slug))):
+            return cached
+    # Maintain the legacy slug-based lookup for existing inventory callers.
+    path = ("/itemId/" + urllib.parse.quote(item.market_id, safe="") if by_id else
+            "/item/" + urllib.parse.quote(item.slug, safe=""))
+    url = BASE + path
     response = request_json(url)
     detail = response.get("data") if isinstance(response, dict) else None
     if isinstance(detail, dict) and "item" in detail and isinstance(detail["item"], dict):
@@ -549,13 +563,21 @@ def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
         raise RuntimeError("Ответ рынка относится к другому предмету")
     if isinstance(detail.get("id"), str) and item.market_id and detail["id"] != item.market_id:
         raise RuntimeError("Несовпадение идентификатора предмета")
+    if by_id and (detail.get("id"), detail.get("slug")) != (item.market_id, item.slug):
+        raise RuntimeError("Ответ WFM не подтверждает ID и адрес выбранного товара")
     # Store only structural metadata needed for tradeability and variant safety.
     fields = ("slug", "id", "tradable", "bulkTradable", "setRoot", "subtypes",
               "maxCharges", "maxAmberStars", "maxCyanStars", "maxRank")
     clean = {k:detail[k] for k in fields if k in detail}
     cache[item.slug] = {"timestamp": time.time(), "detail": clean}
-    save_detail_cache(cache)
-    return apply_item_detail(item, clean)
+    save_detail_cache({item.slug: cache[item.slug]})
+    return cache[item.slug]
+
+
+def fetch_item_detail(item: Item, cache: dict[str, dict] | None = None) -> bool:
+    cache = cache if cache is not None else load_detail_cache()
+    record = market_detail_record(item, cache)
+    return apply_item_detail(item, record["detail"])
 
 
 def _market_name_key(name: str) -> str:

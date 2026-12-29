@@ -50,6 +50,8 @@ from inventory_prices import InventoryPriceCache
 from relic_contents import get_relic_contents
 from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
 from order_market import PublicOrderMarket, price_guidance
+from market_catalog import MarketCatalog
+from market_orders import MarketOrders
 
 MAX_INBOUND = 160_000
 SEND_LOCK = threading.Lock()
@@ -141,11 +143,15 @@ class Engine:
         self.snapshot = None
         self._restored_inventory = False  # Only an authenticated, previously verified local cache.
         self.orders = []
+        self.market_catalog = MarketCatalog(self)
+        self.market_orders = MarketOrders(self)
         self.inquiries = []
         self.auto = False  # Explicit opt-in; never auto-mutate upon initial launch.
         self.consumed = set()
         self._clear_plan()
         self._sales_dirty = False
+        self._sold_fingerprints = set()
+        self._sales_changed_at = 0.0
         self._prime_sets = PrimeSetCatalog(CACHE_DIR / 'prime_sets_v1.json')
         self._inspected_set = None
         self.tail = ChatLogTail()
@@ -197,7 +203,7 @@ class Engine:
             self.market_by_slug = {entry['slug']: entry for entry in rows}
             self._bind_catalog()
 
-    def _refresh_market_catalog(self, *, warm=False):
+    def _refresh_market_catalog(self, *, warm=False, force=False):
         # Serialize startup and explicit refresh without holding the inventory lock
         # while offline / waiting on HTTP. A valid stale disk generation is playable
         # immediately, even when the schema/TTL requires a subsequent request.
@@ -209,13 +215,21 @@ class Engine:
                 self._reconcile_relic_auto()
                 send({'event':'relic_catalog_ready','value':{'count':len(disk),'source':'disk'}})
             try:
-                rows = load_catalog(directory=CACHE_DIR, disk_cache=(disk, stamp))
+                rows = load_catalog(directory=CACHE_DIR, disk_cache=(disk, stamp),
+                                    **({'cache_max_age': 0} if force else {}))
             except Exception:
                 if not warm or not self.catalog:
                     raise
+                self._catalog_stamp = None
                 return  # Keep the already indexed generation for offline OCR.
             self._install_market_catalog(rows)
-            self._catalog_stamp = stamp if rows is disk else None
+            if rows is not disk:
+                try:
+                    stat = (CACHE_DIR / 'market_items.json').stat()
+                    stamp = (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+                except OSError:
+                    stamp = None
+            self._catalog_stamp = stamp
             self._reconcile_relic_auto()
 
     def _resolve_item_metadata(self):
@@ -553,12 +567,15 @@ class Engine:
     def import_inventory(self, args):
         source = Path(string(args.get('path'), 1000, 'Путь инвентаря'))
         if not source.is_file(): raise ValueError('Файл инвентаря не найден')
+        modified = source.stat().st_mtime
         snapshot = load_inventory_file(source)
-        with self.lock:
+        with self._sales_lock, self.lock:
             self.snapshot = snapshot
             self._restored_inventory = False
             self._clear_plan()
-            self._sales_dirty = False
+            self._sales_dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
+                                 or snapshot.fingerprint in self._sold_fingerprints
+                                 or modified <= self._sales_changed_at)
             self.items = snapshot.items
             self._bind_catalog()
             if snapshot.verified_for_trading:
@@ -568,12 +585,15 @@ class Engine:
     def sync_helper(self, args):
         location = str(args.get('helper_path') or '')
         helper = ensure_helper(location or None)
+        started = time.time()
         snapshot = acquire_with_helper(helper)
-        with self.lock:
+        with self._sales_lock, self.lock:
             self.snapshot = snapshot
             self._restored_inventory = False
             self._clear_plan()
-            self._sales_dirty = False
+            self._sales_dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
+                                 or snapshot.fingerprint in self._sold_fingerprints
+                                 or started <= self._sales_changed_at)
             self.items = snapshot.items
             self._bind_catalog()
             if snapshot.verified_for_trading:
@@ -815,9 +835,10 @@ class Engine:
 
     def orders_list(self, _):
         if not self.trade.connected: raise ValueError('Сначала войди в WFM')
-        orders = self.trade.my_orders()
-        with self.lock: self.orders = orders
-        return {'orders': self._order_rows(), 'state':self.state()}
+        with self.trade.order_lock():
+            orders = self.trade.my_orders()
+            with self.lock: self.orders = orders
+            return {'orders': self._order_rows(), 'state':self.state()}
 
     def _after_order_mutation(self, confirmation):
         # The WFM client already verified the write; reloading the display
@@ -847,12 +868,10 @@ class Engine:
         try:
             self.trade.close_order(oid, qty)
         except MarketUncertainError:
-            self._sales_dirty = True
-            self._clear_plan()
+            self._invalidate_sales()
             raise
         if before and before.get('type') == 'sell':
-            self._sales_dirty = True
-            self._clear_plan()
+            self._invalidate_sales()
         self.journal.add('wfm_changed', order_id=oid,operation='close',before=before,
                          quantity=qty,status='confirmed')
         return self._after_order_mutation('Обмен подтверждён')
@@ -864,13 +883,20 @@ class Engine:
         self.journal.add('wfm_changed',order_id=oid,operation='delete',status='confirmed')
         return self._after_order_mutation('Ордер удалён')
 
+    def _invalidate_sales(self):
+        self._sales_dirty = True
+        self._sales_changed_at = time.time()
+        if self.snapshot and self.snapshot.fingerprint:
+            self._sold_fingerprints.add(self.snapshot.fingerprint)
+        self._clear_plan()
+
     def _clear_plan(self):
         self._prepared = []
         self._allocation = {}
         self._plan_id = ''
         self._plan_rows = []
 
-    def _sale_stock(self, orders, args=None, *, orders_known=True):
+    def _sale_stock(self, orders, args=None, *, orders_known=True, market_item=None):
         """Use only owned items, local rules and verified catalog IDs. Never alter Item stock."""
         with self.lock:
             items = [copy(i) for i in self.items]
@@ -883,6 +909,15 @@ class Engine:
             cached = details.get(item.slug)
             if cached and item.tradable is not False:
                 apply_item_detail(item, cached.get('detail'))
+            # Resolve the selected variant on a private copy. Never override an explicit ban.
+            if (market_item and market_item.get('item_id') == item.market_id
+                    and market_item.get('slug', item.slug) == item.slug and item.tradable is not False
+                    and market_item.get('stale') is False and market_item.get('tradable') is True):
+                apply_item_detail(item, dict(tradable=True, bulkTradable=market_item.get('bulk') is True,
+                    maxRank=market_item.get('max_rank'),
+                    maxCharges=market_item.get('max_charges'), setRoot=market_item.get('set_root', False),
+                    subtypes=market_item.get('subtypes'), maxAmberStars=market_item.get('max_amber_stars'),
+                    maxCyanStars=market_item.get('max_cyan_stars')))
             price = self.price_cache.get(item, fresh=True)
             if isinstance(price, dict) and price['timestamp'] > (item.price_checked or 0):
                 self.price_cache.apply(item)
@@ -1323,11 +1358,11 @@ class Engine:
             except Exception as exc:
                 send({'event':'notice','value':'Ошибка обработки EE.log: '+str(exc)[:170]})
 
+    @_serial_sales
     def _record_game(self, trade):
         if trade.offered:
             with self.lock:
-                self._sales_dirty = True
-                self._clear_plan()
+                self._invalidate_sales()
         current = self._order_rows()
         candidates=[]
         for o in current:
@@ -1351,15 +1386,8 @@ class Engine:
         if not matched or token in self.consumed:
             return
         self.consumed.add(token)
-        # WFM close_order re-checks server ownership and quantity and fails closed.
-        def attempt():
-            try:
-                result = self.close_order({'id':str(o['id']),'quantity':qty})
-                send({'event':'orders_changed','value':result})
-                send({'event':'notice','value':f'Автоучёт: {name}, {qty} шт. подтверждён WFM'})
-            except Exception as exc:
-                send({'event':'notice','value':'Автосписание не подтверждено. Не повторяй без сверки WFM: '+str(exc)[:160]})
-        self.pool.submit(attempt)
+        # A matched game log supplies a suggestion, never a write authorization.
+        send({'event':'order_close_suggested','value':{'id':str(o['id']),'quantity':qty,'name':name}})
 
     def dispatch(self, command, args):
         funcs={'game_bounds':lambda a:warframe_client_bounds(),
@@ -1369,8 +1397,10 @@ class Engine:
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
                'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,
                'login':self.login, 'logout':self.logout, 'orders':self.orders_list,
-               'order_update':self.update_order,'order_close':self.close_order,
-               'order_delete':self.delete_order,'publish':self.publish,
+               'market_search':lambda a:self.market_catalog.search(a),
+               'market_book':lambda a:self.market_orders.book(a),
+               'market_preview':lambda a:self.market_orders.preview(a),
+               'market_confirm':lambda a:self.market_orders.confirm(a),
                'plan':self.plan, 'publish_prepared':self.publish_prepared,
                'stats':self.stats,'cost_set':self.cost,'market_week':self.market_week,
                'world':self.world,'inquiry':self.inquiry,'auto':self.set_auto,

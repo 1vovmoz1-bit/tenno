@@ -1,4 +1,4 @@
-"""Real WFM SELL integration. Explicit opt-in, no credential persistence.
+"""Authenticated WFM order integration. Explicit opt-in, no credential persistence.
 
 Only published via the documented v2 API after server-side authentication.
 All secrets live in RAM; do not log payload/headers. No automatic retries of POST.
@@ -167,7 +167,8 @@ class WFMTradeClient:
         self._transport=transport
         self._token=None
         self.username = ''  # /v2/me slug, verified server-side; never guessed.
-        self._lock=threading.Lock()
+        self._lock=threading.RLock()
+        self.session_revision = 0
 
     @property
     def connected(self): return bool(self._token)
@@ -178,7 +179,8 @@ class WFMTradeClient:
     def disconnect(self):
         with self._lock:
             self._token=None
-            self.username='' 
+            self.session_revision += 1
+            self.username=''
 
     def connect_with_token(self, token: str):
         """Authenticate without switching account during any ongoing order edit."""
@@ -194,10 +196,28 @@ class WFMTradeClient:
                 self.my_orders()
                 slug=me.get('slug')
                 self.username=slug.strip() if isinstance(slug,str) else ''
+                self.session_revision += 1
             except Exception:
                 self._token=old
                 self.username=old_name
                 raise
+
+    def order_lock(self):
+        """Keep the same authenticated session through preflight, write and verification."""
+        return self._lock
+
+    def submit_order_change(self, action, order_id, body):
+        """One dispatch of a validated, confirmed change. The caller reconciles /orders/my."""
+        if action == 'create':
+            return self._request('POST', '/order', body)
+        path = '/order/' + self._order_id(order_id)
+        if action == 'close':
+            return self._request('POST', path + '/close', body)
+        if action == 'delete':
+            return self._request('DELETE', path)
+        if action in ('update', 'visibility'):
+            return self._request('PATCH', path, body)
+        raise ValueError('Операция недоступна. Открой ордер на WFM.')
 
     def _request(self, method, path, data=None):
         if not self._token: raise MarketAuthError("Нет подтверждённой API-сессии Warframe Market")
@@ -212,7 +232,8 @@ class WFMTradeClient:
 
     def my_orders(self) -> list[dict]:
         data=self._request('GET','/orders/my')
-        if not isinstance(data,list): raise MarketAPIError('Не удалось получить мои объявления. Доступ не подтверждён')
+        if not isinstance(data, list) or not all(isinstance(row, dict) and row.get('id') for row in data):
+            raise MarketAPIError('Не удалось получить мои объявления. Доступ не подтверждён')
         return data
 
     @staticmethod
@@ -438,8 +459,17 @@ def publish_batch(client:WFMTradeClient, drafts, by_key, fingerprint, progress=N
                            'rank':d.rank,'charges':d.charges})
             results.append((d,'published',str(result['id'])))
             if progress: progress(i,len(drafts),d.name,'published')
-        except MarketUncertainError as e:
-            results.append((d,'uncertain',str(e)))
+        except (MarketUncertainError, OSError, json.JSONDecodeError, UnicodeError):
+            # One GET after a lost response. Even an exact match cannot authorize the next POST.
+            try:
+                current = client.my_orders()
+                expected = order_body(d, by_key[d.item_key])
+                matches = [r for r in current if r.get('id') and all(r.get(k) == v for k,v in expected.items())]
+                note = ('Ордер с этими параметрами найден на WFM.' if len(matches) == 1
+                        else 'Точное совпадение не подтверждено. Проверь ордера на WFM.')
+            except (MarketAPIError, MarketAuthError, OSError, ValueError):
+                note = 'Не удалось сверить ордера. Открой WFM.'
+            results.append((d,'uncertain', note + ' Пакет остановлен без повтора.'))
             if progress: progress(i,len(drafts),d.name,'uncertain')
             break  # MUST NOT retry a possibly successful POST
         except (MarketAPIError, ValueError) as e:

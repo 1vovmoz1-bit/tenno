@@ -118,18 +118,20 @@ class AutoCloseTests(unittest.TestCase):
                              offered_platinum=0,received_platinum=10*qty,
                              seen_at=seen_at or time.time())
 
-    def test_successful_single_item_decrements_one(self):
+    def test_successful_single_item_suggests_one_for_confirmation(self):
         with patch('electron_bridge.send') as send:
             self.engine._record_game(self.trade())
-        self.engine.close_order.assert_called_once_with({'id':'my-order','quantity':1})
-        self.assertIn('orders_changed',[call.args[0]['event'] for call in send.call_args_list])
+        self.engine.close_order.assert_not_called()
+        send.assert_any_call({'event':'order_close_suggested',
+                              'value':{'id':'my-order','quantity':1,'name':'Prime Part'}})
 
-    def test_successful_last_item_closes_one_quantity(self):
+    def test_successful_last_item_suggests_full_close_for_confirmation(self):
         self.engine.orders[0]['quantity']=1
         with patch('electron_bridge.send') as send:
             self.engine._record_game(self.trade())
-        self.engine.close_order.assert_called_once_with({'id':'my-order','quantity':1})
-        self.assertIn('orders_changed',[call.args[0]['event'] for call in send.call_args_list])
+        self.engine.close_order.assert_not_called()
+        send.assert_any_call({'event':'order_close_suggested',
+                              'value':{'id':'my-order','quantity':1,'name':'Prime Part'}})
         # WFMTradeClient.close_order verifies that qty=1 creates a close transaction
         # and leaves no active order (test_order_management_076.py).
 
@@ -147,10 +149,11 @@ class AutoCloseTests(unittest.TestCase):
 
     def test_duplicate_trade_event_does_not_reclose(self):
         trade=self.trade()
-        with patch('electron_bridge.send'):
+        with patch('electron_bridge.send') as send:
             self.engine._record_game(trade)
             self.engine._record_game(trade)
-        self.engine.close_order.assert_called_once()
+        self.engine.close_order.assert_not_called()
+        self.assertEqual(sum(call.args[0]['event']=='order_close_suggested' for call in send.call_args_list), 1)
 
     def test_cancelled_dialog_not_recorded_as_success(self):
         detector=TradeDetector()
