@@ -27,3 +27,12 @@ export function publishBlockReason(item,state,platinum,quantity,{busy='',busyCom
 export function canPublishItem(item,state,platinum,quantity,busyState){
   return publishBlockReason(item,state,platinum,quantity,busyState)==='';
 }
+
+export function publicationPayload(item, platinum, quantity) {
+  return item ? {key:item.key, platinum:Number(platinum), quantity:Number(quantity)} : null;
+}
+
+export function samePublication(previous, current) {
+  return Boolean(previous && current && previous.key===current.key &&
+    previous.platinum===current.platinum && previous.quantity===current.quantity);
+}

@@ -1,5 +1,6 @@
 <script>
   import {onMount} from 'svelte';
+  import {categories as types, catalogImage as safeImage, searchCatalog} from './catalog-search.mjs';
   let items=$state([]);
   let failed=$state([]);
   let loading=$state(false);
@@ -11,18 +12,10 @@
   let progressFilter=$state('all');
   let visible=$state(72);
   let selected=$state(null);
-  const types=[['all','Все'],['Warframes','Варфреймы'],['Primary','Основное'],
-    ['Secondary','Вторичное'],['Melee','Ближний бой'],['Arch-Gun','Арч-пушки'],
-    ['Arch-Melee','Арч-ближнее'],['Archwing','Арчвинги'],['SentinelWeapons','Оружие стражей'],
-    ['Fish','Рыба'],['Ores','Руда'],['Gems','Самоцветы']];
-  const safeImage=key=>typeof key==='string' && /^[a-zA-Z0-9_/.-]{1,220}$/.test(key) &&
-    !key.includes('..') && /\.(png|jpe?g|webp)$/i.test(key)
-      ? 'tenno-image://asset/item?scope=database&key='+encodeURIComponent(key) : '';
-  let filtered=$derived(items.filter(x=>(type==='all'||x.category===type) &&
-    (progressFilter==='all'||(progressFilter==='mastered'&&x.mastered===true)||
+  let filtered=$derived(searchCatalog(items, keyword, type).filter(x=>
+    progressFilter==='all'||(progressFilter==='mastered'&&x.mastered===true)||
       (progressFilter==='missing'&&progressKnown&&x.mastered===false)||
-      (progressFilter==='owned'&&x.owned===true)) &&
-    (!keyword||[x.name,x.search_alias,x.zone,x.habitat].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.trim().toLocaleLowerCase())))));
+      (progressFilter==='owned'&&x.owned===true)));
   let cards=$derived(filtered.slice(0,visible));
   let masteredCount=$derived(items.filter(x=>x.mastered===true).length);
   let ownedCount=$derived(items.filter(x=>x.owned===true).length);
@@ -83,7 +76,7 @@
     </div>
     <aside class="db-details">
       {#if selected}
-        <div class="db-detail-top"><span class="db-detail-icon">{#if safeImage(selected.image)}<img src={safeImage(selected.image)} alt=""/>{:else}◇{/if}</span><span><small>АРХИВ ПРЕДМЕТОВ</small><h2>{selected.name}</h2><p>{types.find(x=>x[0]===selected.category)?.[1]||selected.category}</p></span></div>
+        <div class="db-detail-top"><span class="db-detail-icon">{#if safeImage(selected.image)}<img src={safeImage(selected.image)} alt=""/>{:else}◇{/if}</span><span><small>АРХИВ ПРЕДМЕТОВ</small><h2>{selected.name_ru || selected.name}</h2>{#if selected.name_ru && selected.name_ru!==selected.name}<p>{selected.name}</p>{/if}<p>{types.find(x=>x[0]===selected.category)?.[1]||selected.category}</p></span></div>
         {#if !selected.guide_source}<div class="db-detail-progress"><span>{selected.mastered===true?'✦ Мастерство подтверждено':progressKnown?'○ Ещё не получено мастерство':'◇ Мастерство неизвестно'}</span><span>{selected.owned===true?'✓ В наличии':selected.owned===false?'Нет в текущем инвентаре':'Наличие неизвестно'}</span></div>{/if}
         {#if selected.masteryReq!==null}<div class="db-section"><small>ТРЕБОВАНИЕ МАСТЕРСТВА</small><strong>Ранг {selected.masteryReq}</strong></div>{/if}
         {#if selected.description}<div class="db-section"><small>ОПИСАНИЕ</small><p>{selected.description}</p></div>{/if}
@@ -94,6 +87,7 @@
             <p>{selected.category==='Fish'?'Фаза / погода':'Время'}: {selected.phase}</p>
             {#if selected.category==='Fish'}<p>Приманка: {selected.bait}</p>{/if}
             <p>Инструмент: {selected.equipment}</p>
+            {#if selected.refinement}<p>Переработка: {selected.refinement}</p>{/if}
             {#if selected.rarity}<p>Редкость: {selected.rarity}</p>{/if}
           </div>
         {:else}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {publishBlockReason,canPublishItem} from './inventory-publish-readiness.mjs';
+import {publishBlockReason,canPublishItem,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
 import fs from 'node:fs';
 const state={connected:true,verified:true,cached_inventory:false};
 const item={slug:'jahuu',market_id:'verified-market-id',quantity:4,
@@ -26,4 +26,57 @@ test('single batch charge warning and dedicated publish gate are wired to UI',()
   assert.match(ui,/publishing=true/);
   assert.match(ui,/inventoryPublishReason=\$derived\(publishBlockReason/);
   assert.doesNotMatch(ui,/12 раз|подтверди заряды каждого/);
+});
+
+test('confirmation binds the exact listing, not the next automatic quote',()=>{
+  const selected={key:'mod-1'};
+  const pending=publicationPayload(selected,70,2);
+  assert.deepEqual(pending,{key:'mod-1',platinum:70,quantity:2});
+  assert.equal(samePublication(pending,publicationPayload(selected,10,2)),false);
+  assert.equal(samePublication(pending,publicationPayload(selected,'70','2')),true);
+  assert.equal(samePublication(pending,publicationPayload(selected,70,1)),false);
+  assert.equal(samePublication(pending,publicationPayload({key:'mod-2'},70,2)),false);
+  assert.equal(samePublication(pending,publicationPayload(null,70,2)),false);
+});
+
+test('price refresh between clicks requires a new confirmation and exactly one write',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const app=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
+  const writes=[];
+  const ctx={publicationPayload,samePublication,selected:{key:'mod-1',tradable:true},
+    state:{},inventoryPublishReady:true,publishing:false,platinum:70,quantity:2,
+    publishConfirmation:null,notice(){},fetchOrders:async()=>{},
+    window:{tenno:{call:async(cmd,payload)=>{writes.push([cmd,payload]);return {ok:true,data:{}};}}}};
+  runInNewContext(app.slice(app.indexOf('  async function publish(){'), app.indexOf('  async function orderAction(')),ctx);
+  await ctx.publish();
+  ctx.platinum=10;
+  await ctx.publish();
+  assert.equal(writes.length,0);
+  await ctx.publish();
+  assert.deepEqual(writes,[['publish',{key:'mod-1',platinum:10,quantity:2}]]);
+});
+
+test('late inventory updates leave order fields alone and order changes require reconfirmation',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const app=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
+  const writes=[];
+  const ctx={page:'Мои ордера',selectedOrder:{id:'a'},platinum:70,quantity:1,confirmed:'',
+    staleOrdersWarning:'',overviewOrderSaveReady:true,confirmedOrder:null,notice(){},
+    request:async(cmd,payload)=>{writes.push([cmd,payload]);return {refresh_warning:'stale'};}};
+  runInNewContext(app.slice(app.indexOf('  function syncSuggestedSalePrice'),app.indexOf('  function loadInventoryPeers')),ctx);
+  runInNewContext(app.slice(app.indexOf('  async function orderAction('),app.indexOf('  async function autoSwitch(')),ctx);
+  await ctx.orderAction('update');
+  ctx.syncSuggestedSalePrice({sell:10});
+  assert.equal(ctx.platinum,70);
+  ctx.platinum=10;
+  await ctx.orderAction('update');
+  ctx.quantity=3;
+  await ctx.orderAction('update');
+  ctx.selectedOrder={id:'b'};
+  await ctx.orderAction('update');
+  assert.equal(writes.length,0);
+  await ctx.orderAction('update');
+  assert.deepEqual(JSON.parse(JSON.stringify(writes)),[['order_update',{id:'b',platinum:10,quantity:3}]]);
+  await ctx.orderAction('update');await ctx.orderAction('update');
+  assert.equal(writes.length,1);
 });

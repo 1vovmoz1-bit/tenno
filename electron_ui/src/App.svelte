@@ -1,7 +1,7 @@
 <script>
-  import {onMount} from 'svelte';
+  import {onMount,tick} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
-  import {publishBlockReason} from './inventory-publish-readiness.mjs';
+  import {publishBlockReason,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
   import {inventoryValuation} from './inventory-analytics.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
@@ -30,6 +30,10 @@
   let selected=$state(null),selectedOrder=$state(null),keyword=$state(''),category=$state('mods'),orderFilter=$state('all');
   let busy=$state(''),busyCommand=$state(''),publishing=$state(false),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state('');
+  let publishConfirmation=$state.raw(null);
+  let publicationToConfirm=$derived(publicationPayload(selected,platinum,quantity));
+  let publicationConfirmed=$derived(samePublication(publishConfirmation,publicationToConfirm));
+  let itemDialog=$state(null),itemDialogTrigger;
   let salePriceEdited=$state(false),inventoryMarket=$state(null),inventoryMarketLoading=$state(false),inventoryMarketError=$state('');
   let inventoryMarketGeneration=0,inventoryMarketTimer=null;
   let confirmPreparedStock=$state(false);
@@ -57,9 +61,12 @@
   let diagnosticsBusy=$state(false);
   let prepared=$state([]),skipped=$state([]),preparedKind=$state('');
   let relicMatches=$state([]),relicAuto=$state(false),relicAutoStage=$state('off'),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
+  let relicAutoError=$state(''),manualPending=$state(false),relicPending=$state(false),relicOpening=$state(null);
   let clockNow=$state(Math.floor(Date.now()/1000));
   let unsubs=[];
   let overviewOrdersLoaded=$state(false);
+  let staleOrdersWarning=$state('');
+  let confirmedOrder=null;
   let overviewOrderOpen=$state(false);
   let overviewOrderSaveReady=$derived(
     !!selectedOrder && Number.isInteger(Number(platinum)) && Number(platinum)>=1 && Number(platinum)<=900000 &&
@@ -68,13 +75,15 @@
   );
   // Page-local presentation state. No new WFM API commands are introduced.
   const INVENTORY_PAGE_SIZE=100;
-  let inventorySort=$state('name'), inventoryPage=$state(0), inventoryGridElement, itemCardOpen=$state(false);
+  let inventorySort=$state('name'), inventoryPage=$state(0), inventoryGridElement=$state(), itemCardOpen=$state(false);
   let relicContents=$state(null), relicContentsError=$state(''), relicContentsLoading=$state(false);
   let orderMode=$state('table'), orderDetailMode=$state('sell'), orderSort=$state('name');
   let orderMarket=$state(null),orderMarketLoading=$state(false),orderMarketError=$state('');
   let orderMarketGeneration=0,urgentItemGeneration=0;
   let analyticsMode=$state('summary'), analyticsFocus=$state('inventory'), marketMode=$state('top'), costExpanded=$state(false);
   let worldOverlayHotkey=$state('Control+Shift+O');
+  let guideHotkey=$state('Control+Shift+G');
+  let guideKeyActive=$state(true);
   const worldHotkeys=['Control+Shift+O','Control+Shift+P','Control+Shift+U','Control+Shift+Y','Control+Shift+F9','Control+Shift+F10','Control+Shift+F11','Control+Shift+F12'];
   let inventoryStats=$derived(inventoryValuation(inventory));
 
@@ -154,7 +163,12 @@
     return typeof quote==='number'&&Number.isFinite(quote)&&quote>0?Math.ceil(quote):'';
   };
   function syncSuggestedSalePrice(item){
-    if(!salePriceEdited)platinum=suggestedSalePrice(item,inventoryMarket);
+    // Inventory and order editors share numeric inputs. A delayed inventory
+    // response must never replace a price in the active order editor.
+    if(page!=='Инвентарь' || salePriceEdited)return;
+    const next=suggestedSalePrice(item,inventoryMarket);
+    if(next!==platinum)publishConfirmation=null;
+    platinum=next;
   }
   function loadInventoryPeers(item){
     const generation=++inventoryMarketGeneration;
@@ -174,7 +188,7 @@
         if(generation!==inventoryMarketGeneration||selected?.key!==item.key)return;
         if(!reply?.ok)throw new Error(reply?.error||'Не удалось загрузить ордера WFM');
         inventoryMarket=reply.data;
-        if(!salePriceEdited)platinum=suggestedSalePrice(selected,inventoryMarket);
+        syncSuggestedSalePrice(selected);
       }catch(err){
         if(generation===inventoryMarketGeneration)inventoryMarketError=String(err?.message||err).slice(0,160);
       }finally{
@@ -284,6 +298,7 @@
   }
   function focusItem(item){
     if(!item)return;
+    publishConfirmation=null;
     selected=item;quantity=Math.max(1,Math.min(Number(item.quantity||1),1));
     salePriceEdited=false;platinum=suggestedSalePrice(item);confirmed='';
     void loadInventoryPeers(item);
@@ -305,8 +320,12 @@
   }
   async function openItemCard(item){
     if(!item)return;
+    if(!itemCardOpen)itemDialogTrigger=document.activeElement;
     focusItem(item);
     itemCardOpen=true;
+    await tick();
+    if(!itemCardOpen||selected?.key!==item.key||!itemDialog)return;
+    if(!itemDialog.open)itemDialog.showModal();
     modLogText='Нажми «Обновить лог», чтобы увидеть последние запросы перевода.';
     // A double click bypasses the normal inventory FIFO price queue.
     // It is a read-only fetch, so it never publishes a WFM order.
@@ -346,7 +365,14 @@
     }catch(e){if(itemCardOpen&&selected?.key===item.key)relicContentsError=String(e.message||e);}
     finally{if(itemCardOpen&&selected?.key===item.key)relicContentsLoading=false;}
   }
-  function closeItemCard(){itemCardOpen=false;relicContents=null;relicContentsError='';relicContentsLoading=false;}
+  async function closeItemCard(){
+    const trigger=itemDialogTrigger;
+    itemDialogTrigger=null;
+    itemDialog?.close();
+    itemCardOpen=false;relicContents=null;relicContentsError='';relicContentsLoading=false;
+    await tick();
+    if(trigger?.isConnected)trigger.focus();
+  }
 
   async function pick(item){
     focusItem(item);
@@ -383,10 +409,10 @@
     busy='Завершаю сессию WFM';busyCommand='logout';
     try{
       const x=await window.tenno.logout();
-      state=x;orders=[];selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
+      publishConfirmation=null;staleOrdersWarning='';state=x;orders=[];selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
     }catch(e){notice(e.message,true);}finally{busy='';busyCommand='';}
   }
-  async function fetchOrders(){const x=await request('orders',{},'Загружаю объявления WFM');if(x){orders=x.orders||[];overviewOrdersLoaded=true;state={...state,...x.state};selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();notice(`${orders.length} ордеров получено`);}}
+  async function fetchOrders(){const x=await request('orders',{},'Загружаю объявления WFM');if(x){staleOrdersWarning='';orders=x.orders||[];overviewOrdersLoaded=true;state={...state,...x.state};selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();notice(`${orders.length} ордеров получено`);}}
   function pickOrder(o){
     if(!o)return;
     selectedOrder=o;quantity=o.quantity||1;platinum=o.platinum||1;
@@ -419,19 +445,20 @@
   }
   async function publish(){
     if(!selected)return;
-    if(!inventoryPublishReady){confirmed='';notice(inventoryPublishReason||'Публикация сейчас недоступна',true);return;}
-    if(confirmed!=='publish'){
-      confirmed='publish';
+    if(!inventoryPublishReady){publishConfirmation=null;notice(inventoryPublishReason||'Публикация сейчас недоступна',true);return;}
+    const current=publicationPayload(selected,platinum,quantity);
+    if(!samePublication(publishConfirmation,current)){
+      publishConfirmation=current;
       if(state.cached_inventory || selected.tradable!==true)remindStock();
       return;
     }
-    confirmed='';
-    // Independent of read-only WFM queries; guard against duplicate POSTs.
-    const key=selected.key,price=Number(platinum),amount=Number(quantity);
+    // Send only the payload the user saw when requesting confirmation.
+    const confirmedPayload=publishConfirmation;
+    publishConfirmation=null;
     publishing=true;
     let result=null;
     try{
-      const reply=await window.tenno.call('publish',{key,platinum:price,quantity:amount});
+      const reply=await window.tenno.call('publish',confirmedPayload);
       if(!reply?.ok)throw new Error(reply?.error||'WFM не подтвердил публикацию');
       result=reply.data;
     }catch(err){notice(String(err?.message||err).slice(0,240),true);}
@@ -443,14 +470,31 @@
   }
   async function orderAction(action){
     if(!selectedOrder)return;
+    if(staleOrdersWarning){notice(staleOrdersWarning);return;}
     if(action==='update' && !overviewOrderSaveReady){notice('Укажи корректные новые цену или количество',true);return;}
-    if(confirmed!==action){confirmed=action;notice('Повтори нажатие, чтобы подтвердить '+({update:'изменение',close:'списание',delete:'удаление'}[action]||action));return;}
-    confirmed='';
     const id=selectedOrder.id;
     const args=action==='update'?{id,platinum:Number(platinum),quantity:Number(quantity)}:action==='close'?{id,quantity:Number(quantity)}:{id};
+    if(confirmedOrder?.id!==id || confirmedOrder?.platinum!==args.platinum ||
+        confirmedOrder?.quantity!==args.quantity)confirmed='';
+    if(confirmed!==action){
+      confirmedOrder=args;
+      confirmed=action;
+      notice('Повтори нажатие, чтобы подтвердить '+({update:'изменение',close:'списание',delete:'удаление'}[action]||action));
+      return;
+    }
+    confirmed='';
+    confirmedOrder=null;
     const cmd=action==='update'?'order_update':action==='close'?'order_close':'order_delete';
     const result=await request(cmd,args,'Изменение WFM (без автоповтора)');
-    if(result){orders=result.orders||[];state={...state,...result.state};selectedOrder=orders.find(o=>o.id===id)||null;if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();notice('WFM подтвердил изменение');}
+    if(result){
+      if(Array.isArray(result.orders)){
+        orders=result.orders;state={...state,...result.state};
+        selectedOrder=orders.find(o=>o.id===id)||null;
+        if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
+      }
+      staleOrdersWarning=result.refresh_warning||'';
+      notice(staleOrdersWarning||'WFM подтвердил изменение');
+    }
   }
   async function autoSwitch(){const x=await request('auto',{enabled:!state.auto},'Настраиваю автоучёт');if(x){state={...state,...x};notice(`Автоучёт: ${state.auto?'включён':'выключен'}`);}}
   async function fetchStats(){const x=await request('stats',{period},'Считаю историю обменов');if(x){report=x.personal;history=(x.history||[]).filter(e=>e?.event==='game_trade');}}
@@ -477,8 +521,32 @@
   async function marketStats(){const x=await request('market_week',{limit:10},'История закрытых ордеров WFM');if(x){market=x.items||[];scope=x.scope||'';notice(`Проанализировано предметов: ${x.scanned}`);}}
   async function saveCost(){const x=await request('cost_set',{name:basisName,value:basisValue},'Сохраняю себестоимость');if(x){notice(`Себестоимость сохранена: ${x.name}`);await fetchStats();}}
   async function setMarketStatus(next){const x=await request('wfm_status',{status:next},'Изменяю статус WFM');if(x)notice('Статус запрошен, ждём подтверждения WFM');}
-  async function scanRelic(){const x=await request('relic_scan',{},'Распознаю экран наград');if(x){relicMatches=x.matches||[];notice(relicMatches.some(m=>m?.slug)?`OCR завершён за ${(Number(x.scan_ms||0)/1000).toFixed(1)} с, проверь результаты`:'OCR не распознал награды: проверь область и захват экрана Warframe',!relicMatches.some(m=>m?.slug));}}
-  async function toggleRelic(){const x=await request('relic_auto',{enabled:!relicAuto},'Автосканер реликвий');if(x){relicAuto=x.enabled;relicAutoStage=x.enabled?'starting':'off';notice('Автосканер '+(x.enabled?'включён':'выключен'));}}
+  function applyScanner(status){
+    if(!status)return;
+    relicAuto=status.enabled===true;
+    relicAutoStage=status.state||'off';
+    relicAutoError=status.error||'';
+  }
+  async function scanRelic(){
+    // The scanner only reads Warframe in the foreground. Give the user a
+    // moment to switch back after clicking the button in the main window.
+    if(!isDesktop() || manualPending)return;
+    manualPending=true;
+    notice('Переключись в окно Warframe. Сканирование через 3 секунды.');
+    try{
+      await new Promise(resolve=>setTimeout(resolve,3000));
+      const reply=await window.tenno.call('relic_scan',{game_only:true});
+      if(!reply?.ok)throw new Error(reply?.error||'Нет ответа Python');
+    }catch(error){notice(error.message,true);}
+    finally{manualPending=false;}
+  }
+  async function toggleRelic(){
+    const x=await request('relic_auto',{enabled:!relicAuto},'Автосканер реликвий');
+    if(x){
+      applyScanner(x);
+      notice(x.error || (x.enabled?(x.running?'Автосканер включён':'Ожидание каталога WFM'):'Автосканер выключен'),!!x.error);
+    }
+  }
   async function saveRoi(){
     const nums=relicRoi.split(',').map(x=>Number(x.trim()));
     const x=await request('relic_roi',{roi:nums},'Проверка области OCR');
@@ -507,7 +575,7 @@
     }finally{worldRefreshing=false;}
   }
   async function copyReply(e){if(!e?.sender)return;try{await navigator.clipboard.writeText(`/w ${e.sender} Привет! Готов к обмену.`);notice('Ответ скопирован');}catch{notice('Не удалось скопировать',true);}}
-  async function choosePage(name){if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';
+  async function choosePage(name){if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';publishConfirmation=null;
     // The workspace is reused across tabs; do not carry its previous scroll position into a new page.
     if(workspaceElement)workspaceElement.scrollTop=0;
     if((name==='Мои ордера'||name==='Обзор')&&state.connected)await fetchOrders();
@@ -537,6 +605,12 @@
     if(r?.ok){worldOverlayHotkey=r.hotkey;notice('Горячая клавиша сохранена: '+r.hotkey);}
     else{notice(r?.error||'Невозможно зарегистрировать сочетание',true);const old=await window.tenno.overlayHotkeyGet();if(old?.ok)worldOverlayHotkey=old.hotkey;}
   }
+  async function saveGuideHotkey(input){
+    const r=await window.tenno.guideHotkeySet(input.value.trim());
+    if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=true;notice('Клавиша справочника сохранена');}
+    else notice(r?.error||'Не удалось назначить клавишу',true);
+    input.value=guideHotkey;
+  }
   async function showWorldOverlay(){const r=await window.tenno.showWorldOverlay();if(!r?.ok)notice(r?.error||'Оверлей недоступен',true);}
   onMount(()=>{
     const wheelListener=installWorkspaceWheel(workspaceElement);
@@ -544,6 +618,7 @@
     const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
+    window.tenno.guideHotkeyGet?.().then(r=>{if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=r.active;}}).catch(()=>{});
     window.tenno.overlayHotkeyGet().then(r=>{if(r?.ok)worldOverlayHotkey=r.hotkey;}).catch(()=>{});
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
     unsubs.push(window.tenno.onTrade(x=>{
@@ -551,11 +626,15 @@
       notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
     unsubs.push(window.tenno.onBackend(x=>{
-      if(x.event==='ready'){state={...state,...x.value};relicAuto=false;relicAutoStage='off';}
+      if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
       if(x.event==='orders_changed' && x.value){
-        orders=x.value.orders||[];state={...state,...x.value.state};overviewOrdersLoaded=true;
-        selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
-        if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
+        if(Array.isArray(x.value.orders)){
+          orders=x.value.orders;state={...state,...x.value.state};overviewOrdersLoaded=true;
+          selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
+          if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
+        }
+        staleOrdersWarning=x.value.refresh_warning||'';
+        if(staleOrdersWarning)notice(staleOrdersWarning);
       }
       if(x.event==='public_cache'){
         if(x.value?.inventory){
@@ -580,15 +659,29 @@
         modDescriptionStatus={...modDescriptionStatus,[x.value.key]:''};
       }
       if(x.event==='mod_ru_status')modRussianReady=x.value?.ready===true;
-      if(x.event==='relic_auto_status' && typeof x.value?.state==='string')relicAutoStage=x.value.state;
-      if(x.event==='relic'){
-        relicMatches=x.value.matches||[];
-        notice(relicMatches.some(reward=>reward?.slug)?'Награды реликвии распознаны':'Экран наград найден в EE.log, но OCR не распознал предметы',!relicMatches.some(reward=>reward?.slug));
+      if(x.event==='relic_auto_status')applyScanner(x.value);
+      if(x.event==='relic' && x.value?.opening_id){
+        if(x.value.pending){
+          relicPending=true;
+          relicOpening=x.value.opening_id;
+          relicMatches=[];
+        }else if(x.value.opening_id===relicOpening){
+          relicPending=false;
+          relicMatches=x.value.matches||[];
+          const recognized=relicMatches.filter(r=>r?.slug||r?.nonmarket).length;
+          notice(recognized?`Распознано наград: ${recognized} из ${relicMatches.length}`:
+            'Не удалось прочитать названия наград. Проверь журнал реликвий.',!recognized);
+        }
+      }
+      if(x.event==='relic_closed' && x.value?.opening_id===relicOpening){
+        relicOpening=null;
+        relicPending=false;
       }
       if(x.event==='relic_prices'){
-        const {slug,market}=x.value||{};
+        const {slug,market,opening_id}=x.value||{};
         if(slug&&market){
-          relicMatches=relicMatches.map(r=>r?.slug===slug?{...r,market}:r);
+          if(relicOpening && opening_id===relicOpening)
+            relicMatches=relicMatches.map(r=>r?.slug===slug?{...r,market}:r);
           if(relicContents?.rewards?.length){
             relicContents={...relicContents,rewards:relicContents.rewards.map(r=>r?.slug===slug?{...r,market}:r)};
           }
@@ -601,14 +694,16 @@
     unsubs.push(window.tenno.onNotice(x=>notice(x,true)));
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
-    request('status',{},'Подключение').then(async x=>{if(x)state={...state,...x};await loadInventory();if(state.connected)await fetchOrders();});
+    request('status',{},'Подключение').then(async x=>{if(x){state={...state,...x};applyScanner(x.relic_auto);}await loadInventory();if(state.connected)await fetchOrders();});
     return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
 {#if itemCardOpen && selected}
-  <div class="tenno-item-dialog-backdrop" role="presentation" onclick={closeItemCard}>
-    <section class="tenno-item-dialog" role="dialog" aria-modal="true" aria-label={'Карточка: '+readable(selected)} onclick={e=>e.stopPropagation()}>
+  <dialog class="tenno-item-dialog-backdrop" bind:this={itemDialog} aria-label={'Карточка: '+readable(selected)}
+    onclick={e=>{if(e.target===e.currentTarget)void closeItemCard();}}
+    oncancel={e=>{e.preventDefault();void closeItemCard();}}>
+    <div class="tenno-item-dialog">
       <button class="tenno-item-dialog-close" onclick={closeItemCard} aria-label="Закрыть карточку">✕</button>
       {#if selected.category==='relics'}
         <div class="tenno-relic-dialog-body">
@@ -700,8 +795,8 @@
         <button class="ux-full" onclick={closeItemCard}>Закрыть карточку</button>
       </div>
       {/if}
-    </section>
-  </div>
+    </div>
+  </dialog>
 {/if}
 {#if isDesktop()}
   <div class="tenno-window-titlebar" aria-label="Перетаскивание окна Tenno Trade"></div>
@@ -819,11 +914,12 @@
                       </div>
                     </div>
                   </div>
-                  <button class="overview-order-primary" onclick={()=>orderAction('update')} disabled={!!busy||!overviewOrderSaveReady}>{confirmed==='update'?'Подтвердить сохранение':'Сохранить изменения'}</button>
+                  {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning}</p><button class="outline" onclick={fetchOrders} disabled={!!busy}>Обновить список ордеров</button>{/if}
+                  <button class="overview-order-primary" onclick={()=>orderAction('update')} disabled={!!staleOrdersWarning||!!busy||!overviewOrderSaveReady}>{confirmed==='update'?'Подтвердить сохранение':'Сохранить изменения'}</button>
                   {#if confirmed==='update'}<p class="overview-order-save-warning" role="status">Повтори нажатие, чтобы отправить изменения на WFM.</p>{/if}
                   <div class="overview-order-secondary-actions">
-                    <button onclick={()=>orderAction('close')} disabled={!!busy}>{confirmed==='close'?'Подтвердить обмен':'Отметить обмен'}</button>
-                    <button class="danger" onclick={()=>orderAction('delete')} disabled={!!busy}>{confirmed==='delete'?'Подтвердить удаление':'Удалить ордер'}</button>
+                    <button onclick={()=>orderAction('close')} disabled={!!staleOrdersWarning||!!busy}>{confirmed==='close'?'Подтвердить обмен':'Отметить обмен'}</button>
+                    <button class="danger" onclick={()=>orderAction('delete')} disabled={!!staleOrdersWarning||!!busy}>{confirmed==='delete'?'Подтвердить удаление':'Удалить ордер'}</button>
                   </div>
                   {#if selectedOrder.slug}<a class="overview-order-market" href={'https://warframe.market/items/'+selectedOrder.slug} target="_blank" rel="noreferrer">Открыть на Warframe Market ↗</a>{/if}
                   <p class="overview-order-safety">Операции WFM требуют подтверждения. Повторной отправки при ошибке нет.</p>
@@ -936,7 +1032,7 @@
                       {#if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
                     </div>
                     {#if (Array.isArray(selected.stats) && selected.stats.length>0) || String(selected.description||'').trim()}
-                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardLines.join(' • ')}>{modCardLines.join(' • ')}</p>
+                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardDisplayLines.join(' • ')}>{modCardDisplayLines.join(' • ')}</p>
                     {:else}
                       <p class="ux-inventory-product-description ux-inventory-mod-empty">Двойной щелчок — описание эффекта</p>
                     {/if}
@@ -949,20 +1045,21 @@
                   {/if}
                 </div>
               </div>
+              <button class="outline ux-inventory-open-card" type="button" onclick={()=>openItemCard(selected)}>{selected.category==='relics'?'Открыть награды реликвии':'Открыть карточку'}</button>
               <div class="ux-detail-body ux-inventory-sale-detail">
                 <div class="ux-inventory-sale-metrics ux-inventory-unified-metrics" aria-label="Цена, количество и рыночные ориентиры">
                   <div>
                     <label for="inventory-sale-platinum">Цена продажи, пл.</label>
                     <div class="ux-inventory-editable-value">
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
-                      <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;confirmed='';}} disabled={!!busy}/>
+                      <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;publishConfirmation=null;}} disabled={!!busy}/>
                     </div>
                     <small class="ux-inventory-market-hint" title="Проверенные публичные предложения онлайн, за одну штуку; не завершённые сделки">WFM: продают {fmt(inventoryMarket?.best_sell)} · покупают {fmt(inventoryMarket?.best_buy)} пл./шт.</small>
                   </div>
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
                     <div class="ux-inventory-editable-value">
-                      <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{confirmed='';}} disabled={!!busy}/>
+                      <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{publishConfirmation=null;}} disabled={!!busy}/>
                       <span class="ux-inventory-quantity-unit">шт.</span>
                     </div>
                     <small class="ux-inventory-stock-hint">По снимку: {selected.quantity} шт.</small>
@@ -976,7 +1073,7 @@
                 {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
                 <div class="ux-inventory-sale-actions">
                   <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
-                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady} title={inventoryPublishReason||'Готово к публикации'}>{confirmed==='publish'?'Подтвердить публикацию':'Выставить на продажу'}</button>
+                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady} title={inventoryPublishReason||'Готово к публикации'}>{publicationConfirmed?`Подтвердить: ${publishConfirmation.quantity} шт. × ${publishConfirmation.platinum} пл.`:'Выставить на продажу'}</button>
                   {#if inventoryPublishReason}<small class="ux-warning">{inventoryPublishReason}</small>{/if}
                 </div>
               </div>
@@ -989,6 +1086,7 @@
     {:else if page==='Мои ордера'}
       <div class="ux-page" aria-label="Управление ордерами">
         <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>choosePage('Инвентарь')}>+ Новый ордер</button></div>
+        {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning}</p>{/if}
         <div class="ux-mini-stats ux-orders-stats"><div><span>ВСЕГО ОРДЕРОВ</span><strong>{orders.length}</strong></div><div><span>АКТИВНЫЕ SELL</span><strong>{totals.sell}</strong></div><div><span>АКТИВНЫЕ BUY</span><strong>{totals.buy}</strong></div><div><span>СКРЫТЫЕ</span><strong>{totals.hidden}</strong></div></div>
         <div class="ux-dual-layout">
           <section class="ux-feature-panel ux-list-panel">
@@ -1032,11 +1130,11 @@
                     {:else}<p class="ux-empty-compact">{orderMarketError||'Нет предложений онлайн'}</p>{/if}
                   </div>
                   <div class="tenno-order-compact-edit">
-                    <label>Твоя цена, пл.<input type="number" min="1" bind:value={platinum}/></label>
-                    <label>Количество<input type="number" min="1" bind:value={quantity}/></label>
+                    <label>Твоя цена, пл.<input type="number" min="1" bind:value={platinum} oninput={()=>{confirmed='';}}/></label>
+                    <label>Количество<input type="number" min="1" bind:value={quantity} oninput={()=>{confirmed='';}}/></label>
                   </div>
                   {#if selectedOrder.type==='sell'}
-                    <button class="ux-gold-button ux-full tenno-compact-update" onclick={()=>orderAction('update')} disabled={!!busy}>{confirmed==='update'?'Подтвердить изменение':'Сохранить изменения'}</button>
+                    <button class="ux-gold-button ux-full tenno-compact-update" onclick={()=>orderAction('update')} disabled={!!staleOrdersWarning||!!busy}>{confirmed==='update'?'Подтвердить изменение':'Сохранить изменения'}</button>
                   {:else}<p class="ux-warning">BUY-ордер редактируется через WFM.</p>{/if}
                 </div>
               {/key}
@@ -1122,18 +1220,18 @@
     {:else if page==='Реликвии и события'}
       <div class="toolbar"><button class="primary" onclick={fetchWorld}>Обновить мировые события</button><button onclick={()=>{choosePage('Инвентарь');category='relics';}}>Показать мои реликвии →</button></div>
       <section class="panel"><div class="panelhead"><h2>Распознавание наград реликвий</h2><span class="muted">Только скриншот на твоём ПК · OCR без доступа к памяти игры</span></div>
-        <div class="toolbar"><button class="primary" onclick={scanRelic} title="В активном Warframe: Ctrl+Shift+R">Сканировать экран</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><input class="roi-input" bind:value={relicRoi} title="Пока стоят стандартные координаты, используется автопоиск подписей наград. Измени координаты для ручной калибровки."/><button onclick={saveRoi}>Сохранить область</button><small class="muted" title="Работает, когда Warframe на переднем плане">В игре: Ctrl+Shift+R</small><small class="muted" aria-live="polite">{relicAuto?({starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен'}</small></div>
-        <div class="relic-grid" aria-live="polite">{#each Array.from({length:4},(_,i)=>relicMatches[i]||null) as reward,i}
+        <div class="toolbar"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: Ctrl+Shift+R">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><input class="roi-input" bind:value={relicRoi} title="Пока стоят стандартные координаты, используется автопоиск подписей наград. Измени координаты для ручной калибровки."/><button onclick={saveRoi}>Сохранить область</button><small class="muted" title="Работает, когда Warframe на переднем плане">В игре: Ctrl+Shift+R</small><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
+        <div class="relic-grid" aria-live="polite">{#each relicMatches as reward,i}
           <div class="reward relic-price-card">
             <small>НАГРАДА {i+1}</small>
-            <strong>{reward?.name||reward?.raw||reward?.problem||'Не распознано'}</strong>
+            <strong>{reward?.name||reward?.problem||'Не распознано'}</strong>
             <div class="relic-price-main">
               <span>Продажа от</span>
               <b><span class="plat-inline">{#if platinumText(reward?.market?.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.sell)}</span>{:else}<span>—</span>{/if}</span></b>
             </div>
             <div class="relic-price-extra"><span>Покупают за</span><b><span class="plat-inline">{#if platinumText(reward?.market?.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.buy)}</span>{:else}<span>—</span>{/if}</span></b></div>
             <div class="relic-price-extra"><span>Дукаты</span><b>{reward?.ducats??'—'}</b></div>
-            <p class="relic-price-status">{reward?.problem||(reward?.market?.status==='fresh'?'Цена из кэша WFM · свежая':reward?.market?.status==='stale'?'Сохранённая цена · обновляется':reward?.slug?'Цена загружается в фоне':'Ожидание OCR')}</p>
+            <p class="relic-price-status">{reward?.problem||(reward?.market?.status==='unavailable'?'Цена WFM недоступна':reward?.market?.status==='fresh'?(reward.market.sell==null?'Нет доступных продавцов':'Цена из кэша WFM · свежая'):reward?.market?.status==='stale'?'Сохранённая цена · обновляется':reward?.slug?'Цена загружается в фоне':'Ожидание OCR')}</p>
           </div>{/each}</div>
       </section>
       <p class="muted" class:cycle-warning={!!(worldError||worldStatus(world,clockNow))} aria-live="polite">{worldError||worldStatus(world,clockNow)|| (worldRefreshing?'Обновляем мировые события…':'Данные обновляются автоматически каждые 60 секунд')}</p>
@@ -1153,11 +1251,16 @@
       <div class="two-col"><section class="panel"><div class="panelhead"><h2>Уведомления</h2></div><p>Один баннер TENNO TRADE и один встроенный WAV при торговом сообщении.</p><button class="primary" onclick={sound}>Проверить уведомление и звук</button>
           <div class="tenno-hotkey-settings">
             <label for="world-overlay-key">Горячая клавиша циклов и разломов</label>
-            <input id="world-overlay-key" value={worldOverlayHotkey} placeholder="Control+Shift+O" onchange={e=>saveOverlayHotkey(e.currentTarget.value.trim())}/>
+            <input id="world-overlay-key" value={worldOverlayHotkey} placeholder="Control+Shift+O" onchange={async e=>{const input=e.currentTarget;await saveOverlayHotkey(input.value.trim());input.value=worldOverlayHotkey;}}/>
             <button class="outline" onclick={showWorldOverlay}>Показать оверлей на 5 секунд</button>
             <small>Нажми сочетание поверх игры. Не перехватывает мышь и клавиатуру. Пример: Control+Shift+O.</small>
+          </div>
+          <div class="tenno-hotkey-settings">
+            <label for="guide-key">Поиск по справочнику в Warframe</label>
+            <input id="guide-key" value={guideHotkey} placeholder="Control+Shift+G" onchange={e=>saveGuideHotkey(e.currentTarget)}/>
+            <small>{guideKeyActive?'Нажми сочетание в игре, введи название предмета. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</small>
           </div><div class="statusline"><span>EE.log</span><strong>{health.exists?'Подключен':'Недоступен'}</strong></div><div class="statusline"><span>Найдено WFM-меток</span><strong>{health.wfm||0}</strong></div><div class="statusline"><span>Распознано входящих WFM</span><strong>{health.incoming||0}</strong></div><p class="muted">Если Warframe показал сообщение, а оба счётчика остались на нуле, EE.log не передал его приложению. Если метки растут, но входящих ноль — формат сообщения не распознан.</p><div class="code">{health.file||'Путь определится при запуске'}</div></section>
-      <section class="panel"><div class="panelhead"><h2>Торговля и безопасность</h2></div><div class="toolbar"><label>Статус на WFM</label><select value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div><label class="checkline"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Автоматически списывать только однозначно подтверждённые обмены</label><p class="muted">После перезапуска автоматическое списание выключено. Никаких повторных POST после ошибок WFM.</p><button onclick={logout}>Завершить WFM-сессию</button></section></div>
+      <section class="panel"><div class="panelhead"><h2>Торговля и безопасность</h2></div><div class="toolbar"><label for="market-status">Статус на WFM</label><select id="market-status" value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div><label class="checkline"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Автоматически списывать только однозначно подтверждённые обмены</label><p class="muted">После перезапуска автоматическое списание выключено. Никаких повторных POST после ошибок WFM.</p><button onclick={logout}>Завершить WFM-сессию</button></section></div>
       <section class="panel"><div class="panelhead"><h2>Диагностика мировых событий</h2></div>
         <p>Запросы API, ответы сервера, причины отсутствия таймеров и ошибки Python записываются автоматически в UTF-8 TXT. Журнал не содержит токенов WFM, cookies или ответов API целиком.</p>
         <div class="toolbar">

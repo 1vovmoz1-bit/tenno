@@ -1,108 +1,176 @@
-/* Reference-style forged mod card: one SVG silhouette with live content above it.
-   Scoped to common / uncommon / rare only; other mod families are unchanged. */
+/* The metal, liner and content share one 232 × 418 coordinate system.
+   Percent tracks and an aspect-locked width keep each joint in place at 390px. */
 .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {
-  border:3px solid transparent;
-  /* Match the clipping geometry to the single SVG metal silhouette.
-     Relative coordinates adapt to both 418px and compact 390px frames. */
-  clip-path:polygon(50% 0.36%,54.55% 0.41%,58.95% 0.56%,63.2% 0.82%,67.27% 1.17%,71.15% 1.63%,74.83% 2.19%,78.29% 2.84%,81.52% 3.6%,84.5% 4.45%,87.23% 5.4%,89.68% 6.45%,91.85% 7.59%,93.71% 8.83%,95.26% 10.17%,96.71% 11.53%,97.77% 12.96%,98.61% 14.61%,99.16% 16.5%,99.35% 18.66%,99.57% 93.78%,99.15% 95.4%,98.54% 96.71%,97.53% 97.79%,96.12% 98.64%,94.3% 99.27%,92.07% 99.68%,89.44% 99.86%,10.78% 99.88%,7.93% 99.68%,5.7% 99.27%,3.88% 98.64%,2.47% 97.79%,1.46% 96.71%,0.85% 95.4%,0.65% 93.88%,0.43% 18.66%,0.84% 16.5%,1.39% 14.61%,2.23% 12.96%,3.29% 11.53%,4.53% 10.29%,6.29% 8.83%,8.15% 7.59%,10.32% 6.45%,12.77% 5.4%,15.5% 4.45%,18.48% 3.6%,21.71% 2.84%,25.17% 2.19%,28.85% 1.63%,32.73% 1.17%,36.8% 0.82%,41.05% 0.56%,45.45% 0.41%,50% 0.36%);
-  border-radius:0;
-  padding-top:28px;
-  background:
-    radial-gradient(ellipse 74% 42% at 50% 5%,color-mix(in srgb,var(--mod-glint) 12%,transparent),transparent 80%),
-    linear-gradient(90deg,#10191b 0%,#172125 10%,#10191c 50%,#172125 90%,#10191b 100%);
-  box-shadow:0 15px 29px #000a,0 2px 5px #0009;
-  overflow:hidden;
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])[data-mod-rank-stage="max"] {
-  box-shadow:0 15px 29px #000a,0 2px 5px #0009;
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::before {
-  /* The original SVG coordinates include the 3px transparent CSS border. */
-  inset:-3px;border:0;border-radius:0;box-shadow:none;
-  background:var(--mod-metal-frame) center / 100% 100% no-repeat;
-  opacity:1;z-index:0;pointer-events:none;
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"])::after {content:none}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) > * {position:relative;z-index:1}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank {
-  /* The curved inner arch is narrow near its crown: do not bridge metal rails. */
+  --frame-height:418px;
   box-sizing:border-box;
-  display:grid;grid-template-columns:27px minmax(0,1fr) 27px;gap:3px;
-  width:calc(100% - 66px);height:34px;min-height:34px;
-  margin:0 auto 5px;padding:4px 4px;
-  border:1px solid color-mix(in srgb,var(--mod-edge) 71%,#283338);
-  border-radius:7px 7px 4px 4px;
-  background:linear-gradient(180deg,#32312a,#1e2626 19%,#0d161a);
-  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 50%,transparent),inset 0 -1px 0 #070e10,0 2px 4px #0007;
+  flex:0 0 auto;
+  width:calc(var(--frame-height) * 232 / 418);
+  height:var(--frame-height);
+  min-height:var(--frame-height);
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:0;
+  background:none;
+  box-shadow:none;
+  overflow:visible;
+  display:grid;
+  grid-template-rows:10.67% 41.48% max-content minmax(0,1fr) 5.9% 5.6% 3.64%;
+
+  &::before {
+    content:"";
+    position:absolute;
+    inset:0;
+    z-index:1;
+    pointer-events:none;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
+    background:var(--mod-metal-frame) center / contain no-repeat;
+    opacity:1;
+  }
+  &[data-mod-rank-stage="max"] {box-shadow:none}
+  &[data-mod-rank-stage="max"]::before {filter:brightness(1.055)}
+  &::after {
+    content:"";
+    position:absolute;
+    inset:0;
+    z-index:0;
+    pointer-events:none;
+    border-radius:0;
+    opacity:1;
+    background:
+      radial-gradient(ellipse at 46% 12%,color-mix(in srgb,var(--mod-edge) 17%,transparent),transparent 44%),
+      linear-gradient(110deg,#141a1c,#101518 50%,#1b2020 78%,#12181a);
+    /* The liner stops underneath the metal; the arch joints and outer feet expose the dialog. */
+    clip-path:shape(from 50% .84%, curve to 97.4% 14% with 72% .84% / 95% 5.6%,
+      line to 98.2% 36.2%, vline to 92.4%, curve to 82% 99.1% with 98.2% 96.1% / 92% 98.6%,
+      hline to 18%, curve to 1.8% 92.4% with 8% 98.6% / 1.8% 96.1%,
+      vline to 36.2%, line to 2.6% 14%, curve to 50% .84% with 5% 5.6% / 28% .84%, close);
+  }
+  & > * {position:relative;z-index:2;min-width:0}
+  & .tenno-mod-rank {
+    align-self:end;
+    width:62%;
+    height:22px;
+    min-height:0;
+    display:grid;
+    grid-template-columns:24px minmax(0,1fr) 24px;
+    align-items:center;
+    margin:0 auto 1.6%;
+    padding:0;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
+    background:none;
+  }
+  & .tenno-mod-rank .tenno-mod-polarity,
+  & .tenno-mod-rank .tenno-mod-drain {
+    min-width:0;
+    width:auto;
+    height:auto;
+    padding:0;
+    background:none;
+    border:0;
+    box-shadow:none;
+    color:var(--mod-glint);
+  }
+  & .tenno-mod-rank .tenno-mod-rank-value {font-size:11px;letter-spacing:1.2px;color:var(--mod-glint)}
+  & .tenno-mod-rank > [aria-hidden] {font-size:8px;opacity:.6}
+  & .tenno-mod-image {
+    width:auto;
+    height:auto;
+    margin:0 6.93%;
+    padding:0;
+    border:0;
+    border-radius:0;
+    background:#10171b;
+    box-shadow:none;
+    /* This is the opening of the SVG bezel, including its arched top. */
+    clip-path:shape(from 50% 0, curve to 100% 18.4% with 79.2% 0 / 100% 6.4%,
+      vline to 95.75%, curve to 96.35% 100% with 100% 99% / 98.7% 100%,
+      hline to 3.65%, curve to 0 95.75% with 1.3% 100% / 0 99%,
+      vline to 18.4%, curve to 50% 0 with 0 6.4% / 20.8% 0, close);
+  }
+  & .tenno-mod-image::before,
+  & .tenno-mod-image::after,
+  & .tenno-mod-type::before,
+  & .tenno-mod-type::after {content:none}
+  & .tenno-mod-name {
+    margin:0 6.9%;
+    padding:9px 0 7px;
+    font-size:calc(var(--frame-height) * .0383);
+    line-height:1.16;
+    background:none;
+    color:color-mix(in srgb,var(--mod-glint) 75%,#fff5e3);
+    text-shadow:0 1px 2px #000;
+  }
+  & .tenno-mod-name::after {
+    left:0;right:0;
+    opacity:.7;
+    background:linear-gradient(90deg,transparent,var(--mod-edge) 15%,var(--mod-edge) 85%,transparent);
+  }
+  & .tenno-mod-stats {
+    margin:0 6.9%;
+    padding:8px 0 2px;
+    border:0;
+    color:#f1ece2;
+  }
+  & .tenno-mod-stats-line:only-child {font-size:min(1em,calc(var(--frame-height) * .036))}
+  & .tenno-mod-type {
+    display:grid;
+    place-items:center;
+    margin:0;
+    min-height:0;
+    padding:2px 0 0;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
+    background:none;
+    color:var(--mod-glint);
+    font-size:9px;
+    letter-spacing:1.6px;
+  }
+  & .tenno-mod-fusion {
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    width:76%;
+    max-width:none;
+    min-height:0;
+    margin:0 auto;
+    padding:0;
+    gap:2.2%;
+    border:0;
+    background:none;
+    box-shadow:none;
+  }
+  & .tenno-mod-fusion span {
+    position:relative;
+    flex:1 1 0;
+    max-width:25px;
+    height:12px;
+    opacity:1;
+    background:linear-gradient(175deg,var(--mod-edge),#333b3d 34%,#384040 70%,var(--mod-edge));
+    clip-path:polygon(17% 0,83% 0,100% 50%,83% 100%,17% 100%,0 50%);
+  }
+  & .tenno-mod-fusion span::after {
+    content:"";
+    position:absolute;
+    inset:1px;
+    clip-path:inherit;
+    background:linear-gradient(155deg,#090f12,#1b2020);
+  }
+  & .tenno-mod-fusion span.filled {
+    filter:none;
+    background:linear-gradient(175deg,var(--mod-glint),var(--mod-edge));
+  }
+  & .tenno-mod-fusion span.filled::after {
+    background:linear-gradient(165deg,var(--mod-glint),var(--mod-edge) 80%);
+  }
 }
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank::before,
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank::after {content:none}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-polarity,
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-drain {
-  width:27px;min-width:0;height:25px;box-sizing:border-box;padding:0;
-  display:grid;place-items:center;justify-self:center;
-  border:1px solid color-mix(in srgb,var(--mod-glint) 55%,#344045);
-  border-radius:6px;
-  background:linear-gradient(165deg,#283434,#10191c 63%,#080f14);
-  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 29%,transparent),0 1px 2px #0009;
-  color:var(--mod-glint);
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-polarity {font:700 16px/1 Georgia,serif}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-drain {font-size:12px}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank .tenno-mod-rank-value {
-  font-size:11px;letter-spacing:1.15px;white-space:nowrap;
-  color:color-mix(in srgb,var(--mod-glint) 92%,#fff3da);
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image {
-  margin:0 3px;
-  border:1px solid color-mix(in srgb,var(--mod-glint) 77%,#354043);
-  border-radius:11px;background:#091319;
-  box-shadow:0 0 0 2px #0a1013,0 0 0 3px color-mix(in srgb,var(--mod-edge) 85%,#384246),inset 0 1px 0 #fff3cc36;
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image::before {opacity:.25}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-image::after {
-  background:linear-gradient(180deg,rgba(9,15,17,.05),transparent 60%,rgba(6,13,16,.27));
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-name {
-  padding:11px 2px 6px;margin:0 2px;line-height:1.16;background:transparent;
-  color:color-mix(in srgb,var(--mod-glint) 74%,#fff6e7);text-shadow:0 1px 2px #000e;
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-name::after {
-  left:10px;right:10px;opacity:.55;
-  background:linear-gradient(90deg,transparent,var(--mod-edge) 17%,var(--mod-glint) 50%,var(--mod-edge) 83%,transparent);
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-stats {
-  margin-top:7px;padding:4px 5px 0;border:0;line-height:1.34;color:#f3e9d9;
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type {
-  min-height:23px;margin:5px 4px 0;padding:5px 13px 4px;
-  border:1px solid color-mix(in srgb,var(--mod-edge) 36%,#1b2629);border-radius:5px;
-  background:linear-gradient(180deg,#1d292c 0%,#131d21 42%,#0b1419 100%);
-  box-shadow:inset 0 1px 0 color-mix(in srgb,var(--mod-glint) 22%,transparent),
-             inset 0 -1px 0 #070e12,0 2px 3px #0008;
-  color:var(--mod-glint);font-size:9px;letter-spacing:1.8px;
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type::before,
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-type::after {font-size:9px}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion {
-  /* Recess the live fusion pips, leaving air above the structural bottom rim.
-     Never bake a 5-pip track into an asset: fusionLimit still owns its length. */
-  box-sizing:border-box;width:calc(100% - 30px);max-width:none;min-height:17px;
-  margin:5px auto 4px;padding:3px 6px;gap:4px;
-  border:1px solid color-mix(in srgb,var(--mod-edge) 26%,#0b1418);
-  border-radius:5px;
-  background:linear-gradient(180deg,#050c10 0%,#0d171c 54%,#142127 100%);
-  box-shadow:inset 0 2px 3px #000c,inset 0 0 0 1px #010709,
-             0 1px 0 color-mix(in srgb,var(--mod-glint) 16%,transparent);
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion span {
-  height:9px;background:linear-gradient(180deg,#344146,#142128 52%,#0a151b);
-  opacity:1;clip-path:polygon(12% 0,88% 0,100% 50%,88% 100%,12% 100%,0 50%);
-}
-.tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-fusion span.filled {
-  background:linear-gradient(180deg,#fff2cd,var(--mod-glint) 46%,var(--mod-edge));filter:none;
-}
-@media(max-height:620px) {
- .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {padding-top:23px}
- .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) .tenno-mod-rank {margin-bottom:3px}
+@media (max-height:620px) {
+  .tenno-item-dialog .tenno-mod-card:is([data-mod-theme="common"],[data-mod-theme="uncommon"],[data-mod-theme="rare"]) {
+    --frame-height:390px;
+  }
 }

@@ -549,7 +549,10 @@
 .ux-market-links a{font-weight:700;letter-spacing:.4px;color:#f5c77f;border:1px solid #76603b;border-radius:5px;text-decoration:none;padding:9px 14px;font-size:13px;background:#20303b}
 .ux-market-links a:hover{background:#453721;color:#ffdea3}
 .ux-inventory-sale-title{font-size:16px;font-weight:750;color:#f2bd73;padding:13px 0 3px;border-top:1px solid #51422d;margin-top:15px}
-.tenno-item-dialog-backdrop{position:fixed;inset:0;z-index:3000;background:#03070ddc;display:grid;place-items:center;padding:20px;backdrop-filter:blur(5px)}
+.ux-inventory-open-card{margin:0 0 8px;align-self:start}
+.tenno-item-dialog-backdrop:not([open]){display:none}
+.tenno-item-dialog-backdrop::backdrop{background:transparent}
+.tenno-item-dialog-backdrop{position:fixed;inset:0;margin:0;border:0;width:100%;height:100%;max-width:none;max-height:none;color:inherit;z-index:3000;background:#03070ddc;display:grid;place-items:center;padding:20px;backdrop-filter:blur(5px)}
 .tenno-item-dialog{position:relative;max-width:min(750px,95vw);width:100%;max-height:94vh;overflow:auto;display:flex;justify-content:center;align-items:center;gap:27px;background:linear-gradient(145deg,#11212b,#080f17);border:1px solid #ac8042;border-radius:10px;padding:28px;box-shadow:0 18px 90px #000b,0 0 30px #d99a3830;animation:tenno-inventory-dialog-250 .25s cubic-bezier(.2,.8,.2,1) both}
 @keyframes tenno-inventory-dialog-250{from{opacity:0;transform:translateY(12px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 .tenno-item-dialog-close{position:absolute;right:12px;top:10px;z-index:2;background:#152633;border:1px solid #785c36;color:#ffdda8;border-radius:5px;padding:6px 11px}
@@ -1336,3 +1339,8 @@ body{background:#08121b}
 .tenno-hotkey-settings input{min-height:37px;padding:8px;border:1px solid #4f646a;background:#102531;color:#f1ddb6}
 .tenno-hotkey-settings small{font-size:10px;color:#9daeba;line-height:1.45}
 @media(max-width:760px){.tenno-inventory-valuation-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tenno-valuation-groups{grid-template-columns:1fr}.tenno-valuation-rows>div{flex-wrap:wrap}}
+
+@media (min-width:1060px) and (max-width:1220px) and (max-height:740px) {
+  .wukong-overview .wukong-hero{height:148px;min-height:148px;margin-bottom:10px}
+  .wukong-overview .command-stats{margin-bottom:10px}
+}
