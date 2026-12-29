@@ -59,8 +59,8 @@ function allowedGuideLink(input) {
 }
 
 class GuideWindow {
-  constructor({BrowserWindow, foreground, toDip, load, openLink, onError}) {
-    Object.assign(this,{BrowserWindow, foreground, toDip, load, openLink, onError});
+  constructor({BrowserWindow, foreground, toDip, load, openLink, onError, preload="guide-preload.cjs", boundsFor=guideBounds}) {
+    Object.assign(this,{BrowserWindow, foreground, toDip, load, openLink, onError, preload, boundsFor});
     this.generation=0;
     this.win=null;
     this.opening=false;
@@ -80,16 +80,16 @@ class GuideWindow {
     try {
       const game = await this.foreground();
       if (!game || generation!==this.generation) return;
-      const bounds=guideBounds(this.toDip(game));
+      const bounds=this.boundsFor(this.toDip(game));
       if (!bounds) return;
       const win=new this.BrowserWindow({...bounds, show:false, frame:false, alwaysOnTop:true,
         skipTaskbar:true, resizable:false, fullscreenable:false, backgroundColor:'#0e1b23',
         webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false,
-          preload:path.join(__dirname,'guide-preload.cjs')}});
+          preload:path.join(__dirname,this.preload)}});
       this.win=win;
       win.setAlwaysOnTop(true,'screen-saver');
       win.webContents.setWindowOpenHandler(({url})=>{
-        if (this.owns(win.webContents) && allowedGuideLink(url)) void this.openLink(url).catch(this.onError);
+        if (this.openLink && this.owns(win.webContents) && allowedGuideLink(url)) void this.openLink(url).catch(this.onError);
         return {action:'deny'};
       });
       win.webContents.on('will-navigate', event => event.preventDefault());
@@ -100,7 +100,7 @@ class GuideWindow {
       if (generation!==this.generation) return;
       const current=await this.foreground();
       if (generation!==this.generation) return;
-      const latest=current && guideBounds(this.toDip(current));
+      const latest=current && this.boundsFor(this.toDip(current));
       if (!latest) { this.close(); return; }
       win.setBounds(latest);
       win.show();
