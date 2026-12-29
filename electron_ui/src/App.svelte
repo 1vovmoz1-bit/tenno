@@ -35,8 +35,6 @@
   let inventoryPriceErrors=$state({});
   let modRussianReady=$state(null);
   let modDescriptionStatus=$state({});
-  let modLogText=$state('Открой мод двойным щелчком, затем нажми «Обновить лог».');
-  let modLogBusy=$state(false);
   let selected=$state(null),selectedOrder=$state(null),keyword=$state(''),category=$state('mods'),orderFilter=$state('all');
   let busy=$state(''),busyCommand=$state(''),publishing=$state(false),info=$state(''),error=$state(''),feed=$state([]);
   let quantity=$state(1),platinum=$state(1),confirmed=$state('');
@@ -61,6 +59,7 @@
   }
   let inventoryPublishReason=$derived(publishBlockReason(
     selected,state,platinum,quantity,{busy,busyCommand,publishing}));
+  let savedView=$derived(state.connected && state.cached_inventory && !!inventoryPublishReason);
   let inventoryPublishReady=$derived(
     !!selected && state.connected &&
     !!selected.slug && !!selected.market_id && !inventoryPublishReason
@@ -399,19 +398,6 @@
     // Every click prioritizes this exact item; backend skips fresh cached prices.
     if(item.slug||item.market_link_slug)queueInventoryPrices(false,[item.key],true);
   }
-  async function refreshModLog(){
-    if(!isDesktop())return;
-    modLogBusy=true;
-    try{
-      const reply=await window.tenno.call('mod_localization_log',{limit:70});
-      modLogText=reply?.ok?reply.data?.text||'Записей пока нет.':reply?.error||'Лог недоступен';
-    }catch(e){modLogText=String(e?.message||'Не удалось получить лог');}
-    finally{modLogBusy=false;}
-  }
-  async function copyModLog(){
-    try{await navigator.clipboard.writeText(modLogText);notice('Лог русских описаний скопирован');}
-    catch{notice('Не удалось скопировать лог. Выдели текст вручную.',true);}
-  }
   async function openItemCard(item){
     if(!item)return;
     if(!itemCardOpen)itemDialogTrigger=document.activeElement;
@@ -420,7 +406,6 @@
     await tick();
     if(!itemCardOpen||selected?.key!==item.key||!itemDialog)return;
     if(!itemDialog.open)itemDialog.showModal();
-    modLogText='Нажми «Обновить лог», чтобы увидеть последние запросы перевода.';
     // A double click bypasses the normal inventory FIFO price queue.
     // It is a read-only fetch, so it never publishes a WFM order.
     const generation=++urgentItemGeneration;
@@ -919,7 +904,7 @@
             {#if modCardDrain !== null}
               <span class="tenno-mod-drain" title="Затраты вместимости без учёта полярности слота" aria-label={`Затраты вместимости: ${modCardDrain}, без учёта полярности слота`}>{modCardDrain}</span>
             {:else}
-              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else}<span class="tenno-mod-drain tenno-mod-unknown" aria-hidden="true">—</span>{/if}
+              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else if !modCardPolarity}<span class="tenno-mod-drain tenno-mod-unknown" aria-hidden="true">—</span>{/if}
             {/if}
           </div>
           <div class="tenno-mod-image">
@@ -931,8 +916,8 @@
           </div>
           {#if modFrame.layout==='reference'}<div class="tenno-mod-crest" aria-hidden="true"></div>{/if}
           <div class="tenno-mod-copy">
-            <div class="tenno-mod-name" class:tenno-mod-long-name={readable(selected).length>26} title={readable(selected)}>{readable(selected)}</div>
-            <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} title={modCardDisplayLines.join('\n')} aria-label="Описание мода">
+            <div class="tenno-mod-name" class:tenno-mod-long-name={readable(selected).length>26}>{readable(selected)}</div>
+            <div class="tenno-mod-stats" use:fitModDescription={modCardVersion} aria-label="Описание мода">
               {#each modCardDisplayLines as line,i (i)}<div class="tenno-mod-stats-line">{line}</div>{/each}
             </div>
           </div>
@@ -955,20 +940,10 @@
       <div class="tenno-item-dialog-data">
         {#if !isMod(selected)}<h2>{readable(selected)}</h2>{/if}
         <p>В наличии: {selected.quantity} · {#if modFrame.family==='requiem'}Заряды: {modRequiemCharges(selected)===null?'не определены':`${modRequiemCharges(selected)} из 3`}{:else}Ранг: {selected.rank??'—'}{/if}</p>
-        <div class="ux-price-pair tenno-item-market-strip"><div><span>SELL</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>BUY</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
-        <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цена проверена {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
-        <div class="ux-market-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
-        <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/> 
-        {#if isMod(selected)}
-          <details class="tenno-mod-log" ontoggle={e=>{if(e.currentTarget.open)void refreshModLog();}}>
-            <summary>Лог русского описания</summary>
-            <div class="tenno-mod-log-actions">
-              <button onclick={refreshModLog} disabled={modLogBusy}>{modLogBusy?'Загружаю…':'↻ Обновить лог'}</button>
-              <button onclick={copyModLog}>Скопировать</button>
-            </div>
-            <pre aria-label="Диагностика русского описания">{modLogText}</pre>
-          </details>
-        {/if}
+        <div class="ux-price-pair tenno-item-market-strip"><div><span>Продажа</span><strong><span class="plat-inline">{#if platinumText(selected.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.sell)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>Покупка</span><strong><span class="plat-inline">{#if platinumText(selected.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(selected.buy)}</span>{:else}<span>—</span>{/if}</span></strong></div></div>
+        <div class="ux-inventory-price-note" aria-live="polite">{#if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.price_checked}Цены на {stamp(selected.price_checked)}{:else if selected.market_link_slug}Проверяем предложения WFM…{:else}Нет подтверждённого товара WFM{/if}</div>
+        <div class="ux-market-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM ↗':'Найти на WFM ↗'}</a></div>
+        <WfmQuickQuotes {platinumIcon} market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError}/>
         <button class="ux-full" onclick={closeItemCard}>Закрыть карточку</button>
       </div>
       {/if}
@@ -1175,12 +1150,12 @@
             <div class="tt-grid-info" aria-label="Сведения об инвентаре"><span>В выборке <b>{inventoryMatchingCount}</b></span><span>В инвентаре <b>{state.inventory_count}</b></span><span>С ценой <b>{inventoryPricedCount}</b></span><span class="tt-grid-status">{state.verified?'Инвентарь проверен':state.cached_inventory?'Сохранённый снимок':'Режим просмотра'}</span></div>
             <div class="ux-card-grid ux-inventory-only-cards" bind:this={inventoryGridElement}>
               {#each inventoryRows as row (row.key)}
-                <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)} title="Один щелчок — цена; двойной — карточка или награды реликвии">
+                <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)}>
                   <span class="ux-thumb" class:ux-mod-thumb={isMod(row)}>{#if inventoryImageSource(row, inventoryPicture)}<img src={inventoryImageSource(row, inventoryPicture)} alt="" loading="lazy" onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,row,inventoryPicture)}/>{:else}◇{/if}</span>
                   <strong title={readable(row)}>{readable(row)}</strong>
                   <span class="tt-stock" aria-label={'В наличии: '+row.quantity}>×{row.quantity}</span>
                   <span class="ux-tile-meta">{isMod(row)&&row.rank!=null && row.category!=='requiem'?'Ранг '+row.rank:inventoryTypeLabel(row)}</span>
-                  <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет SELL-предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
+                  <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
                 </button>
               {:else}<div class="ux-empty-state">{inventoryPending?'Читаю страницу инвентаря…':'По этому фильтру предметы не найдены. Измени категорию или поиск.'}</div>{/each}
             </div>
@@ -1196,18 +1171,21 @@
             {#if selected}
               <div class="tt-sale-scroll">
             <div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2 class="ux-inventory-selected-title" title={selected?itemName(selected):'Выбери предмет'}>{selected?itemName(selected):'Выбери предмет'}</h2></div></div>
-              <div class="ux-context-title ux-inventory-product-card">
-                <div class="ux-context-art">{#if inventoryImageSource(selected, inventoryPicture)}<img src={inventoryImageSource(selected, inventoryPicture)} alt={itemName(selected)} onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>{:else}◈{/if}</div>
+              <div class="ux-context-title ux-inventory-product-card" class:tt-mod-preview={isMod(selected)} data-rarity={isMod(selected)?modFrame.rarity:undefined}>
+                <button class="ux-context-art ux-inventory-open-card" type="button" onclick={()=>openItemCard(selected)}
+                  aria-label={selected.category==='relics'?'Открыть награды реликвии':'Открыть карточку '+itemName(selected)}>
+                  {#if inventoryImageSource(selected, inventoryPicture)}
+                    <img src={inventoryImageSource(selected, inventoryPicture)} alt="" onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>
+                  {:else}◈{/if}
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 7V2h5m2 0h5v5m0 2v5H9m-2 0H2V9" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+                </button>
                 <div class="ux-inventory-product-info">
                   {#if isMod(selected)}
                     <div class="ux-inventory-mod-meta">
-                      <span>МОД</span>
                       {#if modFrame.family==='requiem'}<b>Заряды: {modRequiemCharges(selected)===null?'—':`${modRequiemCharges(selected)}/3`}</b>{:else if selected.rank!=null}<b>✦ Ранг {selected.rank}</b>{/if}
                     </div>
                     {#if (Array.isArray(selected.stats) && selected.stats.length>0) || String(selected.description||'').trim()}
-                      <p class="ux-inventory-product-description ux-inventory-mod-effect" title={modCardDisplayLines.join(' • ')}>{modCardDisplayLines.join(' • ')}</p>
-                    {:else}
-                      <p class="ux-inventory-product-description ux-inventory-mod-empty">Двойной щелчок — описание эффекта</p>
+                      <p class="ux-inventory-product-description ux-inventory-mod-effect">{modCardDisplayLines.join(' • ')}</p>
                     {/if}
                   {:else}
                     <p class="ux-inventory-product-description" title={itemDescription(selected)}>{itemDescription(selected)}</p>
@@ -1218,27 +1196,24 @@
                   {/if}
                 </div>
               </div>
-              <button class="outline ux-inventory-open-card" type="button" onclick={()=>openItemCard(selected)}>{selected.category==='relics'?'Открыть награды реликвии':'Открыть карточку'}</button>
                 <div class="ux-detail-body ux-inventory-sale-detail">
-                <div class="ux-inventory-price-note" title="Цена проверяется автоматически при выборе предмета. Свежий результат сохраняется локально.">
-                  {#if selected.price_checked}Обновлено {stamp(selected.price_checked)}{selected.price_scope==='visible'?' · включая игроков не в сети':''}{:else if inventoryPriceErrors[selected.key]}{inventoryPriceErrors[selected.key]}{:else if selected.market_link_slug}Проверяем цену в фоне…{:else}У предмета нет точного соответствия WFM{/if}
-                  {#if selected.price_reference_only} · справочная{/if}
-                </div>
-                <WfmQuickQuotes market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError} itemUrl={wfmItemUrl(selected)}/>
-                {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Справочная цена не подтверждает возможность публикации; требуется точный ID WFM.</p>{/if}
-                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM · Предмет ↗':'Найти на WFM ↗'}</a></div>
+                {#if inventoryPriceErrors[selected.key] || selected.price_scope==='visible' || !selected.market_link_slug}
+                  <div class="ux-inventory-price-note" role="status">{inventoryPriceErrors[selected.key] || (!selected.market_link_slug?'Нет соответствия на WFM':'Цена включает офлайн-ордера')}</div>
+                {/if}
+                <WfmQuickQuotes {platinumIcon} market={inventoryMarket} loading={inventoryMarketLoading} error={inventoryMarketError}/>
+                {#if selected.price_reference_only}<p class="ux-warning ux-inventory-sale-warning">Только справочная цена</p>{/if}
+                  <div class="ux-market-links ux-inventory-sale-links"><a target="_blank" rel="noopener noreferrer" href={wikiLink(selected)}>WF WIKI ↗</a><a target="_blank" rel="noopener noreferrer" href={wfmItemUrl(selected)}>{hasExactWfmLink(selected)?'WFM ↗':'Найти на WFM ↗'}</a></div>
 
                 </div>
               </div>
               <div class="ux-inventory-sale-actions tt-sale-footer">
-                <div class="ux-inventory-sale-metrics ux-inventory-unified-metrics" aria-label="Цена, количество и рыночные ориентиры">
+                <div class="ux-inventory-sale-metrics ux-inventory-unified-metrics" aria-label="Цена и количество">
                   <div>
-                    <label for="inventory-sale-platinum">Цена продажи, пл.</label>
+                    <label for="inventory-sale-platinum">Цена за шт., пл.</label>
                     <div class="ux-inventory-editable-value">
                       <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/>
                       <input id="inventory-sale-platinum" aria-label="Цена продажи в платине" type="number" min="1" max="900000" step="1" inputmode="numeric" bind:value={platinum} oninput={()=>{salePriceEdited=true;publishConfirmation=null;}} disabled={!!busy}/>
                     </div>
-                    <small class="ux-inventory-market-hint" title="Проверенные публичные предложения онлайн, за одну штуку; не завершённые сделки">WFM: продают {fmt(inventoryMarket?.best_sell)} · покупают {fmt(inventoryMarket?.best_buy)} пл./шт.</small>
                   </div>
                   <div>
                     <label for="inventory-sale-quantity">Количество</label>
@@ -1246,16 +1221,19 @@
                       <input id="inventory-sale-quantity" aria-label="Количество товара для продажи" type="number" min="1" max={Math.max(1,selected.quantity)} step="1" inputmode="numeric" bind:value={quantity} oninput={()=>{publishConfirmation=null;}} disabled={!!busy}/>
                       <span class="ux-inventory-quantity-unit">шт.</span>
                     </div>
-                    <small class="ux-inventory-stock-hint">По снимку: {selected.quantity} шт.</small>
                   </div>
                 </div>
-                <div class="tt-sale-total"><span>Итого</span><strong>{Number.isSafeInteger(platinum)&&platinum>0&&Number.isSafeInteger(quantity)&&quantity>0?(platinum*quantity).toLocaleString('ru-RU')+' пл.':'—'}</strong></div>
+                {#if Number.isSafeInteger(platinum) && platinum>0 && Number.isSafeInteger(quantity) && quantity>1}
+                  <output class="tt-sale-total" for="inventory-sale-platinum inventory-sale-quantity" aria-label="Сумма продажи">
+                    {quantity} × {platinum} пл. <strong>{(platinum*quantity).toLocaleString('ru-RU')} пл.</strong>
+                  </output>
+                {/if}
                   {#if publicationConfirmed}<small class="order-explain">{publishConfirmation.summary}</small>{/if}
-                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady} title={inventoryPublishReason||'Готово к публикации'}>{publicationConfirmed?`Подтвердить: ${publishConfirmation.quantity} шт. × ${publishConfirmation.platinum} пл.`:'Выставить на продажу'}</button>
-                  {#if inventoryPublishReason}<small class="ux-warning">{inventoryPublishReason}</small>{/if}
+                  <button class="ux-gold-button ux-full" onclick={publish} disabled={!inventoryPublishReady} title={inventoryPublishReason||'Готово к публикации'}>{publicationConfirmed?`Подтвердить: ${publishConfirmation.quantity} шт. × ${publishConfirmation.platinum} пл.`:savedView?'Продажа после синхронизации':'Выставить на продажу'}</button>
+                  {#if inventoryPublishReason && !savedView}<small class="ux-warning">{inventoryPublishReason}</small>{/if}
               </div>
             {:else}
-              <div class="ux-context-empty"><div class="ux-empty-emblem">◇</div><h3>Выбери карточку</h3><p>Один щелчок покажет цену. Двойной — мод или награды реликвии.</p></div>
+              <div class="ux-context-empty"><div class="ux-empty-emblem">◇</div><h3>Выбери карточку</h3><p>Двойной щелчок откроет подробности.</p></div>
             {/if}
           </aside>
         </div>

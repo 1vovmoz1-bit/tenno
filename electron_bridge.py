@@ -388,7 +388,7 @@ class Engine:
         else:
             reason='Русский текст не найден; обновление справочника пока не запущено.'
         mod_ru_log('item.finish', ref, 'missing', f'background_running={running} catalog_ready={ready} cooldown={cooldown} started={started}')
-        return {'ready':False,'reason':reason + ' Открой «Лог описания» для деталей.'}
+        return {'ready':False,'reason':reason}
 
     def relic_contents(self, args):
         item=self._item(string(args.get('key'),600,'Реликвия'))

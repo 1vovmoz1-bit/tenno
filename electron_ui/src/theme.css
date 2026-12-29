@@ -664,11 +664,6 @@
 @media(prefers-reduced-motion:reduce){.ux-order-panel-animate{animation:none}}
 
 /* Compact opt-in diagnostic view for Russian mod text; no visual change until expanded. */
-.tenno-mod-log{margin-top:12px;color:#a9bcc6;font-size:12px;border-top:1px solid #425062;padding-top:8px}
-.tenno-mod-log summary{cursor:pointer;color:#dfb576;padding:5px 0;user-select:none}
-.tenno-mod-log-actions{display:flex;gap:6px;margin:7px 0}
-.tenno-mod-log-actions button{flex:1;padding:6px 8px;font-size:11px;border:1px solid #715c3b;background:#152732;color:#f0d6ad;border-radius:4px}
-.tenno-mod-log pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:145px;overflow:auto;padding:8px;background:#07131c;border:1px solid #304753;border-radius:4px;color:#c0ced4;font:10px/1.55 Consolas,monospace}
 
 /* Adaptive mod text: keep the existing artwork/frame, never let Russian text
    invade the fusion/rarity strip. Actual glyph measurements select the size. */

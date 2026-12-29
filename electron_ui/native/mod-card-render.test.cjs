@@ -170,6 +170,26 @@ async function installFixture(){
         results.at(-1).focusReturned=document.activeElement===tile && !document.querySelector('dialog.tenno-item-dialog-backdrop');
       }
     }
+    // A previous Primed trim inherited the legacy top:50% and painted over the type.
+    items=[{key:'primed',name:'Болевая Точка Прайм',category:'mods',type:'Melee Mod',
+      rarity:'Legendary',slug:'primed_pressure_point',market_id:'fixture-prime',quantity:3,
+      rank:0,fusion_limit:10,stats:[['+15% урона в ближнем бою']],ru_description_ready:true}];
+    invalidate();
+    await waitForPage(()=>tiles()[0]?.textContent.includes('Болевая'),'Primed tile');
+    tiles()[0].click();await later();
+    document.querySelector('.ux-inventory-open-card').click();await later();
+    const prime=document.querySelector('.tenno-mod-card[data-mod-family="primed"]');
+    if(!prime)throw new Error('Primed reference frame missing');
+    const plate=prime.querySelector('.tenno-mod-type');
+    const crest=prime.querySelector('.tenno-mod-crest');
+    const copy=prime.querySelector('.tenno-mod-stats');
+    const p=plate.getBoundingClientRect();
+    if(plate.textContent.trim()!=='БЛИЖНИЙ БОЙ' || getComputedStyle(plate,'::after').content!=='none' ||
+       getComputedStyle(plate,'::before').content!=='none' || getComputedStyle(crest,'::after').content!=='none' ||
+       p.top<copy.getBoundingClientRect().bottom-1 || p.bottom>prime.querySelector('.tenno-mod-fusion').getBoundingClientRect().top ||
+       plate.scrollWidth>plate.clientWidth+1 || parseFloat(getComputedStyle(copy).fontSize)<14)
+      throw new Error('Primed type must remain unobstructed between description and rank');
+    prime.parentElement.querySelector('.ux-full').click();await later();
     // Actual reference duo skins at both sizes. All values come from the
     // selected detail; fixtures intentionally make rank unrelated to charges.
     const duoCases=[

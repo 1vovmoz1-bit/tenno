@@ -21,19 +21,15 @@ test('description normalization keeps Russian punctuation but removes technical 
 test('fit selects largest actually fitting size and keeps a minimum for scrolling',async()=>{
   const {selectDescriptionSize,FONT_STEPS}=await import(script);
   assert.equal(selectDescriptionSize(size=>size<=15),15);
-  assert.equal(selectDescriptionSize(size=>size<=12.5),12.5);
-  assert.equal(selectDescriptionSize(()=>false),8.5);
-  assert.equal(FONT_STEPS[0],16);
-  assert.equal(FONT_STEPS.at(-1),8.5);
-  assert.equal(selectDescriptionSize(size=>size<=10.5),10.5);
-  assert.equal(selectDescriptionSize(size=>size<=9),9);
-  assert.equal(selectDescriptionSize(()=>false),8.5);
+  assert.equal(selectDescriptionSize(()=>false),14);
+  assert.equal(FONT_STEPS[0],17);
+  assert.equal(FONT_STEPS.at(-1),14);
   assert.ok(FONT_STEPS.every((value,i)=>i===0||value<FONT_STEPS[i-1]));
 });
 test('Svelte attaches fit to the real mod card, not a separate preview',()=>{
   assert.match(ui,/import \{descriptionLines, fitModDescription\}/);
   assert.match(ui,/use:fitModDescription=\{modCardVersion\}/);
-  assert.match(ui,/title=\{modCardDisplayLines\.join/);
+  assert.doesNotMatch(ui,/title=\{modCardDisplayLines\.join/);
   assert.match(css,/\.tenno-item-dialog \.tenno-mod-stats\{/);
   assert.match(css,/overflow-y:auto/);
 });
