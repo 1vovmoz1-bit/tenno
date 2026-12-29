@@ -7,17 +7,33 @@
   ]);
   const number = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
   const percent = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1,style:'percent'});
+  let hovered = $state(null);
+  const totalText = $derived(number.format(stats?.value || 0));
+
+  // Fractions start at noon. Two arcs per edge also cover the single-category case.
+  function plate(start, end) {
+    const point = (r,t) => [r*Math.sin(t*2*Math.PI),-r*Math.cos(t*2*Math.PI)];
+    const middle = (start+end)/2;
+    return `M${point(83,start)} A83 83 0 0 1 ${point(83,middle)} 83 83 0 0 1 ${point(83,end)}
+      L${point(70,end)} A70 70 0 0 0 ${point(70,middle)} 70 70 0 0 0 ${point(70,start)} Z`;
+  }
+
   const sectors = $derived.by(() => {
     let start = 0;
     const total = Number(stats?.value) || 0;
-    return (stats?.byCategory || []).filter(g=>total>0&&Number.isFinite(g.value)&&g.value>0).map(g=>{
+    const groups = (stats?.byCategory || []).filter(g=>total>0&&Number.isFinite(g.value)&&g.value>0);
+    return groups.map((g,index)=>{
       const [label,color]=palette.get(g.category)||[g.category||'Прочее','#879098'];
-      const ratio=g.value/total, share=Math.min(ratio*100,100);
-      const entry={label,color,items:g.items,value:g.value,ratio,start,arc:share-Math.min(.56,share*.04)};
-      start+=share;
-      return entry;
+      const ratio=g.value/total;
+      const end=index===groups.length-1 ? 1 : start+ratio;
+      const inset=groups.length===1 ? 0 : Math.min(.002,ratio*.08);
+      const path=plate(start+inset,end-inset);
+      start=end;
+      return {label,color,items:g.items,value:g.value,ratio,path};
     });
   });
+  const active = $derived(sectors[hovered]);
+  const detail = $derived(active ? `${number.format(active.value)} пл. · ${percent.format(active.ratio)}` : '');
 </script>
 <div class="tt-chart-grid">
   <figure class="tt-astro" aria-label="Распределение оценочной стоимости по категориям">
@@ -31,7 +47,24 @@
     </linearGradient>
     <linearGradient id="exa-iron" x2=".26" y2="1"><stop stop-color="#687673"/><stop offset=".25" stop-color="#323d3e"/><stop offset=".66" stop-color="#131f23"/><stop offset="1" stop-color="#364245"/></linearGradient>
     <radialGradient id="exa-jade" cx=".35" cy=".24" r=".92"><stop stop-color="#e8fdde"/><stop offset=".26" stop-color="#acd9be"/><stop offset=".68" stop-color="#518d79"/><stop offset="1" stop-color="#253f36"/></radialGradient>
-    <radialGradient id="exa-enamel"><stop offset=".705" stop-color="#171f24" stop-opacity=".48"/><stop offset=".79" stop-color="#fff3cd" stop-opacity=".08"/><stop offset=".90" stop-color="#fff3cd" stop-opacity="0"/><stop offset=".97" stop-color="#fff3cd" stop-opacity=".15"/><stop offset="1" stop-color="#172123" stop-opacity=".3"/></radialGradient>
+    <radialGradient id="exa-bevel" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="83">
+      <stop offset=".843" stop-color="#08161e" stop-opacity=".85"/>
+      <stop offset=".863" stop-color="#10181e" stop-opacity=".26"/>
+      <stop offset=".876" stop-color="#fff5c9" stop-opacity=".48"/>
+      <stop offset=".891" stop-color="#fff5c9" stop-opacity="0"/>
+      <stop offset=".962" stop-color="#fff5c9" stop-opacity=".04"/>
+      <stop offset=".978" stop-color="#fffbe1" stop-opacity=".64"/>
+      <stop offset="1" stop-color="#171611" stop-opacity=".76"/>
+    </radialGradient>
+    <linearGradient id="exa-polish" gradientUnits="userSpaceOnUse" x1="-65" y1="-53" x2="65" y2="53">
+      <stop stop-color="#29190d" stop-opacity=".33"/>
+      <stop offset=".15" stop-color="#fff5d5" stop-opacity=".4"/>
+      <stop offset=".31" stop-color="#fff5d5" stop-opacity=".04"/>
+      <stop offset=".53" stop-color="#110e12" stop-opacity=".32"/>
+      <stop offset=".76" stop-color="#fffae7" stop-opacity=".36"/>
+      <stop offset=".91" stop-color="#fffae7" stop-opacity=".04"/>
+      <stop offset="1" stop-color="#1a1010" stop-opacity=".32"/>
+    </linearGradient>
     <g id="exa-wing" stroke-linejoin="round">
       <path d="M3-95 C12-95 14-99 18-100 Q27-102 38-97 Q57-88 68-76 L72-74 69-69 Q51-85 30-88 L18-88 Q11-91 3-90Z" fill="#192528" stroke="url(#exa-gilt)" stroke-width="1.1"/>
       <path d="M8-94 Q15-94 21-99 Q28-100 38-96 Q53-90 65-78 Q52-87 39-89 Q29-91 20-91 Q15-94 8-94Z" fill="url(#exa-pearl)" stroke="#d7c89b" stroke-width=".55"/>
@@ -67,20 +100,36 @@
     <circle r="68.9" stroke="url(#exa-gilt)" stroke-width=".85"/>
     <circle r="65.1" stroke="#84795c" stroke-opacity=".63" stroke-width=".7"/>
   </g>
-  <g class="exAstrolabeSectors">{#each sectors as row}
-      <circle cx="110" cy="110" r="79" fill="none" stroke={row.color} stroke-width="17" pathLength="100" stroke-dasharray={`${row.arc} ${100-row.arc}`} transform={`rotate(${row.start*3.6-90} 110 110)`} />
-    {/each}</g>
+  <g transform="translate(110 110)" pointer-events="none">
+    {#each Array(100) as _, i}
+      <path d={i%5===0 ? 'M0 -87.6V-83.8' : 'M0 -87.2V-85.2'} transform={`rotate(${i*3.6})`}
+        stroke={i%5===0 ? '#ffe4a3' : '#ad9f80'} stroke-width={i%5===0 ? 1.15 : .65}/>
+    {/each}
+  </g>
+  <g class="exAstrolabeSectors" transform="translate(110 110)">
+    {#each sectors as row, i}
+      <g role="presentation" class="tt-plate" class:lit={active===row} onpointerenter={()=>hovered=i} onpointerleave={()=>hovered=null}>
+        <path d={row.path} fill={row.color}/>
+        <path d={row.path} fill="url(#exa-polish)" pointer-events="none"/>
+        <path d={row.path} fill="url(#exa-bevel)" stroke="#ffedbc" stroke-opacity=".68" stroke-width=".58" pointer-events="none"/>
+      </g>
+    {/each}
+  </g>
   <g pointer-events="none" transform="translate(110 110)">
-    <path d="M87.5 0A87.5 87.5 0 1 1-87.5 0A87.5 87.5 0 1 1 87.5 0ZM70.5 0A70.5 70.5 0 1 0-70.5 0A70.5 70.5 0 1 0 70.5 0Z" fill="url(#exa-enamel)" fill-rule="evenodd"/>
     <use href="#exa-quadrant"/><use href="#exa-quadrant" transform="rotate(90)"/><use href="#exa-quadrant" transform="rotate(180)"/><use href="#exa-quadrant" transform="rotate(270)"/>
   </g>
 </svg>
 
-    <figcaption class="tt-astro-value"><b>{number.format(stats?.value||0)}</b><span>ПЛАТИНА</span></figcaption>
+    <figcaption class="tt-astro-value">
+      <b style:--digits={totalText.length}>{totalText}</b><span>ПЛАТИНА</span>
+      {#if active}
+        <strong class="tt-astro-detail" style:--digits={detail.length}>{detail}</strong>
+      {/if}
+    </figcaption>
   </figure>
   {#if sectors.length}<ul class="tt-legend">
-    {#each sectors as g}
-      <li><i style:background={g.color} aria-hidden="true"></i><span>{g.label}<small>{g.items} поз.</small></span><b>{number.format(g.value)} пл.</b><small>{percent.format(g.ratio)}</small></li>
+    {#each sectors as g, i}
+      <li class:lit={active===g} onpointerenter={()=>hovered=i} onpointerleave={()=>hovered=null}><i style:background={g.color} aria-hidden="true"></i><span>{g.label}<small>{g.items} поз.</small></span><b>{number.format(g.value)} пл.</b><small>{percent.format(g.ratio)}</small></li>
     {/each}
   </ul>{:else}<p class="ux-empty-compact">Нет проверенных цен. Синхронизируй инвентарь и обнови цены WFM.</p>{/if}
 </div>

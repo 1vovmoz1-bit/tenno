@@ -50,7 +50,11 @@ async function installFixture(){
         const rows=args.summary_only?[]:matches.slice(page*100,(page+1)*100).map(i=>{
           const {stats,description,publish_eligible,...row}=i;return row;
         });
-        return {ok:true,data:{items:rows,page,total:matches.length,priced:matches.length,state:{inventory_count:items.length}}};
+        const valuation={value:8835,top:[],totalItems:254,pricedItems:215,unpricedItems:39,byCategory:[
+          {category:'relics',value:3834,items:47},{category:'prime',value:2544,items:85},
+          {category:'mods',value:2457,items:83},{category:'other',value:0,items:0}
+        ]};
+        return {ok:true,data:{valuation,items:rows,page,total:matches.length,priced:matches.length,state:{inventory_count:items.length}}};
       }
       return {ok:true,data:{}};
     }
@@ -277,6 +281,29 @@ async function installFixture(){
       throw new Error('Filtered catalog has stale details');
     edit(searchCatalog,'Corvas');await later();
     if(!grid.querySelector('.db-prime'))throw new Error('English catalog search lost');
+    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Аналитика')).click();
+    await waitForPage(()=>document.querySelector('.tt-astro-value b'),'valuation dial');
+    const dial=document.querySelector('.tt-astro');
+    const total=dial.querySelector('b');
+    const before=total.getBoundingClientRect();
+    const plates=dial.querySelectorAll('.tt-plate');
+    if(plates.length!==3 || total.textContent.replace(/\s/g,'')!=='8835')
+      throw new Error('Incorrect valuation total or empty plate');
+    for(const [i,expected] of ['3834пл.·43,4%','2544пл.·28,8%','2457пл.·27,8%'].entries()){
+      const point=new DOMPoint(0,-76).matrixTransform(new DOMMatrix().rotate([75,198,312][i]));
+      if(!plates[i].querySelector('path').isPointInFill(point))throw new Error('Incorrect sector placement');
+      plates[i].dispatchEvent(new PointerEvent('pointerenter'));
+      await later();
+      const detail=dial.querySelector('.tt-astro-detail');
+      const after=total.getBoundingClientRect();
+      if(detail?.textContent.replace(/\s/g,'')!==expected || after.y!==before.y || after.x!==before.x ||
+        detail.getBoundingClientRect().top<after.bottom || !plates[i].classList.contains('lit') ||
+        !document.querySelectorAll('.tt-legend li')[i].classList.contains('lit'))
+        throw new Error('Incorrect valuation hover '+i);
+      plates[i].dispatchEvent(new PointerEvent('pointerleave'));
+      await later();
+      if(document.querySelector('.tt-astro-detail,.tt-plate.lit,.tt-legend .lit'))throw new Error('Stale valuation hover');
+    }
   } catch(error){results.push({error:String(error)})}
   await fetch('/result',{method:'POST',body:JSON.stringify(results)});
 }
