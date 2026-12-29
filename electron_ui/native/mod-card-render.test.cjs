@@ -140,12 +140,25 @@ async function installFixture(){
         results.at(-1).focusReturned=document.activeElement===tile && !document.querySelector('dialog.tenno-item-dialog-backdrop');
       }
     }
-    // Unsupported special families retain their existing treatment. Ensure
-    // reference art is not used as a "universal" Riven/Requiem decoration.
-    for(const [family,type,rank,limit] of [['riven','Riven Mod',2,8],['requiem','Requiem Mod',1,3]]){
-      const name='Проверка '+family;
-      items=[{key:'legacy-'+family,display_name:name,category:'mods',type,
-        rarity:'Rare',quantity:1,rank,fusion_limit:limit,description:'Особый эффект'}];
+    // Actual reference duo skins at both sizes. All values come from the
+    // selected detail; fixtures intentionally make rank unrelated to charges.
+    const duoCases=[
+      {family:'riven',kind:'unveiled',category:'mods',type:'Riven Mod',rank:2,fusion_limit:8,veiled:false},
+      {family:'riven',kind:'veiled',category:'mods',type:'Riven Mod',rank:0,fusion_limit:8,veiled:true},
+      {family:'riven',kind:'unknown',category:'mods',type:'Riven Mod'},
+      ...[3,2,1,0,null].map((charges,i)=>({family:'requiem',kind:charges===null?'unknown':'known',
+        category:'requiem',type:'Parazon Mod',rank:99,fusion_limit:3,charges,
+        game_ref:'/Lotus/Upgrades/Mods/Immortal/Immortal'+(i===0?'Six':'One')+'Mod'}))
+    ];
+    let currentCategory='mods';
+    for(const [i,fixture] of duoCases.entries()){
+      const {family,kind,category}=fixture;
+      if(category!==currentCategory){
+        document.querySelector('.ux-category-tab[aria-label="Реквием"]').click();
+        currentCategory=category;await later();
+      }
+      items=[{key:'duo-'+i,display_name:'Проверка '+family,rarity:'Rare',quantity:1,
+        description:'Особый эффект\nСледующая строка',...fixture}];
       invalidate();await later();
       const tile=document.querySelector('.ux-item-tile');
       tile.focus();tile.click();await later();
@@ -153,9 +166,21 @@ async function installFixture(){
       const card=document.querySelector('.tenno-mod-card');
       const dialog=card.closest('dialog');
       const action=card.parentElement.querySelector('.ux-full');
-      results.push({legacy:true,family,layout:card.dataset.modFrame,theme:card.dataset.modTheme,
-        noCrest:!card.querySelector('.tenno-mod-crest'),pips:card.querySelectorAll('.tenno-mod-fusion span').length,
+      await Promise.all(card.closest('.tenno-item-dialog').getAnimations().map(anim=>anim.finished));
+      const rect=card.getBoundingClientRect();
+      const frame=getComputedStyle(card,'::before').backgroundImage;
+      const decoded=new Image();decoded.src=frame.match(/^url\(["']?([^)"']+)/)[1];await decoded.decode();
+      results.push({duo:true,family,kind,layout:card.dataset.modFrame,theme:card.dataset.modTheme,
+        rankStage:card.dataset.modRankStage,chargeState:card.dataset.chargeState,rivenState:card.dataset.rivenState,
+        width:rect.width,height:rect.height,frame,frameWidth:decoded.naturalWidth,frameHeight:decoded.naturalHeight,
+        pips:card.querySelectorAll('.tenno-mod-fusion span').length,
         filled:card.querySelectorAll('.tenno-mod-fusion .filled').length,
+        chargePips:card.querySelectorAll('.tenno-duo-charges span').length,
+        chargeFilled:card.querySelectorAll('.tenno-duo-charges .filled').length,
+        chargeLabel:card.querySelector('.tenno-duo-charges')?.getAttribute('aria-label'),
+        unknownChargeText:card.querySelector('.tenno-duo-charge-unknown')?.textContent,
+        rune:card.querySelector('.tenno-duo-rune img')?.getAttribute('src'),
+        question:!!card.querySelector('.tenno-duo-question'),label:card.querySelector('.tenno-mod-type').textContent,
         effects:card.querySelector('.tenno-mod-stats').textContent,
         modal:dialog?.matches(':modal'),actions:action.getBoundingClientRect().bottom<=innerHeight});
       action.click();await later();
@@ -171,8 +196,10 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
   const ui=path.resolve(__dirname,'..');
   const temp=await fs.mkdtemp(path.join(os.tmpdir(),'tenno-frame-'));
   t.after(()=>fs.rm(temp,{force:true,recursive:true}));
-  const dist=path.join(temp,'dist');
-  await execFile(process.execPath,[path.join(ui,'node_modules/vite/bin/vite.js'),'build','--outDir',dist],{cwd:ui});
+  // A verified, freshly-built production dist can be supplied for focused QA;
+  // standalone CI still builds the exact checkout by default.
+  const dist=process.env.TENNO_TEST_DIST?path.resolve(process.env.TENNO_TEST_DIST):path.join(temp,'dist');
+  if(!process.env.TENNO_TEST_DIST)await execFile(process.execPath,[path.join(ui,'node_modules/vite/bin/vite.js'),'build','--outDir',dist],{cwd:ui});
   const html=(await fs.readFile(path.join(dist,'index.html'),'utf8')).replace('<head>','<head><script src="/fixture.js"></script>');
   let acceptResult;
   const server=http.createServer(async(req,res)=>{
@@ -185,7 +212,7 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
     if(pathname==='/fixture.js'){res.setHeader('content-type','application/javascript');res.end(`(${installFixture})()`);return}
     try {
       const ext=path.extname(pathname);
-      res.setHeader('content-type',({'.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml'})[ext]||'application/octet-stream');
+      res.setHeader('content-type',({'.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.webp':'image/webp'})[ext]||'application/octet-stream');
       res.end(await fs.readFile(path.join(dist,pathname)));
     } catch {res.statusCode=404;res.end()}
   });
@@ -207,7 +234,7 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
         child.once('error',reject);exited.then(()=>reject(new Error('Browser exited before the inventory scenario finished')));
       });
     } finally {clearTimeout(timer);child.kill();await exited}
-    assert.equal(rows.length,12,JSON.stringify(rows.at(-1)));
+    assert.equal(rows.length,18,JSON.stringify(rows.at(-1)));
     for(const row of rows.slice(0,10)){
       const {rarity,rank,limit}=row;
       assert.ok(row.compact && row.explicitAccess && row.modal && row.focusReturned && row.sidebarClean,JSON.stringify(row));
@@ -220,13 +247,33 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
       assert.ok(row.frame.includes(`/mod-frames/reference/rim-${rarity}-${expected}-top5.svg`));
       assert.equal(row.height,expected);assert.equal(row.width,232);
     }
-    for(const row of rows.slice(10)){
-      assert.equal(row.layout,'legacy');
-      assert.equal(row.theme,row.family);
-      assert.ok(row.legacy && row.noCrest && row.modal && row.actions && row.focusReturned,JSON.stringify(row));
-      assert.equal(row.pips,row.family==='riven'?8:3);
-      assert.equal(row.filled,row.family==='riven'?2:1);
+    const expectedHeight=height===680?418:390;
+    const cases=rows.slice(10);
+    for(const [i,row] of cases.entries()){
+      assert.equal(row.layout,'duo');assert.equal(row.theme,row.family);
+      assert.ok(row.duo && row.modal && row.actions && row.focusReturned,JSON.stringify(row));
       assert.ok(row.effects.includes('Особый эффект'));
+      assert.equal(row.width,232);assert.equal(row.height,expectedHeight);
+      assert.equal(row.frameWidth,232);assert.equal(row.frameHeight,expectedHeight);
+      assert.ok(row.frame.includes(`/duo/${row.family==='requiem'?'requiem-base':'riven-frame'}-${expectedHeight}.webp`));
+      if(row.family==='riven'){
+        assert.equal(row.rivenState,row.kind);
+        assert.equal(row.question,row.kind==='veiled');
+        assert.equal(row.label,row.kind==='veiled'?'СКРЫТО':row.kind==='unveiled'?'РАСКРЫТО':'МОД РАЗЛОМА');
+        assert.equal(row.pips,row.kind==='unknown'?0:8);
+        assert.equal(row.filled,row.kind==='unveiled'?2:0);
+        assert.equal(row.chargePips,0);
+      }else{
+        const expectedCharges=[3,2,1,0,null][i-3];
+        assert.equal(row.pips,0);assert.equal(row.rankStage,undefined);
+        assert.equal(row.chargeState,expectedCharges===null?'unknown':'known');
+        assert.equal(row.chargePips,expectedCharges===null?0:3);
+        assert.equal(row.chargeFilled,expectedCharges??0);
+        if(expectedCharges===null)assert.ok(row.unknownChargeText.includes('не определены'));
+        else assert.ok(row.chargeLabel.includes(`${expectedCharges} из 3`));
+        assert.equal(row.label,'ПАРАЗОН');assert.equal(row.question,false);
+        assert.equal(row.rune,i===3?'./wukong/mod-frames/duo/fass-symbol.svg':undefined);
+      }
     }
   }
 });
