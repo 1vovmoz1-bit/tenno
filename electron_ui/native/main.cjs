@@ -4,8 +4,11 @@ const path=require('node:path');
 const {TradeLogWatcher}=require('./log-watcher.cjs');
 const {tradeSoundPath,playTradeAudio}=require('./trade-notification.cjs');
 const {currencyIconUrls}=require('./relic-currency-assets.cjs');
+const {relicLayout,relicSession}=require('./relic-layout.cjs');
+const rewardSession=relicSession();
 const {gameInfoPayload}=require('./game-info-payload.cjs');
-const {DEFAULT,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
+const {GuideWindow,publicCatalog}=require('./guide-window.cjs');
+const {DEFAULT,GUIDE_DEFAULT,rebindHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -22,6 +25,8 @@ let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nat
 let relicHotkeyBusy=false;
 let tradeSoundActive=false;
 let worldOverlayWindow=null,worldOverlayTimer=null,worldOverlayKey=DEFAULT,worldOverlayBusy=false;
+let guideKey=GUIDE_DEFAULT;
+let guideRefresh=null;
 let lastWorldState=null,lastWorldReceived=0;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
@@ -197,15 +202,43 @@ async function triggerWorldOverlay(){
     return {ok:true,hotkey:worldOverlayKey,source:reply.ok?'live':'unavailable'};
   }finally{worldOverlayBusy=false;}
 }
+const guide=new GuideWindow({BrowserWindow,
+  foreground:()=>engine.request('game_bounds',{},3000),
+  toDip:bounds=>screen.screenToDipRect(null,bounds),
+  load:win=>!app.isPackaged && process.env.TENNO_VITE_DEV_SERVER==='http://127.0.0.1:5173'
+    ? win.loadURL('http://127.0.0.1:5173/game-guide.html')
+    : win.loadFile(path.join(__dirname,'..','dist','game-guide.html')),
+  openLink:url=>shell.openExternal(url),
+  onError:error=>emit('notice','Справочник: '+error.message)
+});
+function setOverlayKey(value,isGuide){
+  const reply=rebindHotkey({
+    value,old:isGuide?guideKey:worldOverlayKey,other:isGuide?worldOverlayKey:guideKey,
+    active:isGuide?guideKeyActive:worldKeyActive,
+    register:key=>globalShortcut.register(key,isGuide?()=>void guide.toggle():()=>void triggerWorldOverlay()),
+    save:key=>saveHotkey(app.getPath('userData'),key,isGuide),
+    unregister:key=>globalShortcut.unregister(key)
+  });
+  if(reply.ok){
+    if(isGuide){guideKey=reply.hotkey;guideKeyActive=true;}else{worldOverlayKey=reply.hotkey;worldKeyActive=true;}
+  }
+  return reply;
+}
+let worldKeyActive=false,guideKeyActive=false;
 function registerWorldHotkey(){
   if(process.platform!=='win32')return;
   worldOverlayKey=loadHotkey(app.getPath('userData'));
-  if(!globalShortcut.register(worldOverlayKey,()=>{void triggerWorldOverlay();})){
+  worldKeyActive=globalShortcut.register(worldOverlayKey,()=>{void triggerWorldOverlay();});
+  guideKey=loadHotkey(app.getPath('userData'),true);
+  guideKeyActive=guideKey!==worldOverlayKey && globalShortcut.register(guideKey,()=>{void guide.toggle();});
+  if(!guideKeyActive)emit('notice',guideKey+' занят — выбери другую клавишу справочника в настройках');
+  if(!worldKeyActive){
     emit('notice',worldOverlayKey+' занят — выбери другую клавишу в настройках');
   }
 }
 // A separate click-through overlay: relic results must never replace WFM notifications.
 function hideRelicOverlay(){
+  rewardSession.close();
   if(relicOverlayTimer){clearTimeout(relicOverlayTimer);relicOverlayTimer=null;}
   const win=relicOverlay;
   relicOverlay=null;
@@ -214,12 +247,15 @@ function hideRelicOverlay(){
 }
 function showRelicOverlay(payload){
   try{
-    const state={...payload,matches:Array.isArray(payload?.matches)?payload.matches.map(item=>({...item})):[],
+    const layout=relicLayout(payload.geometry, rect=>screen.screenToDipRect(null,rect));
+    if(!layout || !rewardSession.accept(payload))return;
+    const state={...payload,placement:layout.cards,matches:Array.isArray(payload.matches)?payload.matches.map(item=>({...item})):[],
       currencyIcons:currencyIconUrls(__dirname,app.isPackaged)};
     // The pending event creates the window once. Send OCR results to the SAME
     // window to prevent flashes and delayed "ready-to-show" races.
     if(relicOverlay && !relicOverlay.isDestroyed()){
       relicOverlayState=state;
+      relicOverlay.setBounds(layout.bounds);
       if(!relicOverlay.webContents.isLoading())relicOverlay.webContents.send('relic-rewards',state);
       if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
       const current=relicOverlay;
@@ -227,32 +263,25 @@ function showRelicOverlay(payload){
       return;
     }
     relicOverlayState=state;
-    const display=screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const area=display.bounds;
-    // FHD and QHD: scale width with the vertical game UI and put the four
-    // cards just beneath the in-game rewards instead of at screen bottom.
-    const width=Math.min(area.width-30,Math.round(area.height*1.11));
-    const height=Math.min(226,Math.round(area.height*.205));
     const win=new BrowserWindow({
-      x:area.x+Math.round((area.width-width)/2),
-      y:area.y+Math.round(area.height*.51),
-      width,height,
+      ...layout.bounds,
       frame:false,transparent:true,resizable:false,skipTaskbar:true,
       alwaysOnTop:true,focusable:false,show:false,hasShadow:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
         preload:path.join(__dirname,'overlay-preload.cjs')}
     });
-    hideRelicOverlay();
     relicOverlay=win;
     relicOverlayState=state;
     win.setIgnoreMouseEvents(true,{forward:true});
     win.setAlwaysOnTop(true,'screen-saver');
-    win.once('ready-to-show',()=>{if(!win.isDestroyed())win.showInactive();});
+    win.once('ready-to-show',()=>{if(relicOverlay===win && !win.isDestroyed())win.showInactive();});
     win.webContents.once('did-finish-load',()=>{
       if(!win.isDestroyed() && relicOverlay===win)win.webContents.send('relic-rewards',relicOverlayState||state);
     });
-    win.loadFile(path.join(__dirname,'relic-overlay.html')).catch(err=>
-      emit('health',{state:'Оверлей реликвий: '+err.message}));
+    win.loadFile(path.join(__dirname,'relic-overlay.html')).catch(err=>{
+      if(relicOverlay===win)hideRelicOverlay();
+      emit('notice','Оверлей реликвий: '+err.message);
+    });
     if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
     // Safety timeout only. Automatic scans normally close when the selection
     // screen disappears, before the next relic-choice page is visible.
@@ -491,18 +520,33 @@ app.whenReady().then(()=>{
   ipcMain.handle('health',()=>watcher.status());
   ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
   ipcMain.handle('overlay-hotkey-get',()=>({ok:true,hotkey:worldOverlayKey}));
-  ipcMain.handle('overlay-hotkey-set',(event,value)=>{
-    if(event.sender!==mainWindow?.webContents)return {ok:false,error:'Нет доступа'};
-    if(!validHotkey(value))return {ok:false,error:'Используй Ctrl+Shift и букву или F1–F12 (кроме Ctrl+Shift+R)'};
-    if(value===worldOverlayKey)return {ok:true,hotkey:value};
-    if(!globalShortcut.register(value,()=>{void triggerWorldOverlay();}))
-      return {ok:false,error:'Сочетание занято другой программой'};
-    const old=worldOverlayKey;worldOverlayKey=value;
-    try{saveHotkey(app.getPath('userData'),value);}
-    catch(e){globalShortcut.unregister(value);worldOverlayKey=old;return {ok:false,error:'Не удалось сохранить клавишу'};}
-    globalShortcut.unregister(old);
-    return {ok:true,hotkey:value};
+  ipcMain.handle('overlay-hotkey-set',(event,value)=>event.sender===mainWindow?.webContents?
+    setOverlayKey(value,false):{ok:false,error:'Нет доступа'});
+  // Only accept a paint acknowledgement for the current renderer and a
+  // completed scan. No item labels, player names or screenshots enter the log.
+  ipcMain.on('relic-painted',(event,id)=>{
+    const state=relicOverlayState;
+    if(event.sender!==relicOverlay?.webContents || !rewardSession.matches(id) ||
+        !state || state.pending || state.painted || !Number.isFinite(state.detected_at_ms))return;
+    state.painted=true;
+    const delivery=Date.now()-state.detected_at_ms;
+    if(delivery<0 || delivery>30000)return;
+    diag.append('relic_painted',{code:id,stage:state.phase,result:'visible',
+      elapsed_ms:state.detection_ms+delivery},path.join(diag.folder(),'relic-renderer.log'));
   });
+  ipcMain.handle('guide-hotkey-get',()=>({ok:true,hotkey:guideKey,active:guideKeyActive}));
+  ipcMain.handle('guide-hotkey-set',(event,value)=>event.sender===mainWindow?.webContents?
+    setOverlayKey(value,true):{ok:false,error:'Нет доступа'});
+  ipcMain.handle('guide-catalog',async(event,localOnly)=>{
+    if(!guide.owns(event.sender))return {ok:false,error:'Нет доступа'};
+    const read=()=>engine.request('item_database',{local_only:localOnly===true},180000).then(publicCatalog);
+    try{
+      if(localOnly===true)return {ok:true,data:await read()};
+      if(!guideRefresh)guideRefresh=read().finally(()=>{guideRefresh=null;});
+      return {ok:true,data:await guideRefresh};
+    }catch{return {ok:false,error:'Не удалось прочитать справочник. Проверь подключение к движку.'};}
+  });
+  ipcMain.handle('guide-close',event=>{if(guide.owns(event.sender))guide.close();});
   ipcMain.handle('world-overlay-show',event=>event.sender===mainWindow?.webContents?
     triggerWorldOverlay():{ok:false,error:'Нет доступа'});
   ipcMain.handle('game-info-show',(event,data)=>event.sender===mainWindow?.webContents?
@@ -512,9 +556,9 @@ app.whenReady().then(()=>{
     hideGameInfoOverlay();return true;
   });
   ipcMain.handle('api-call',async(_event,command,args)=>{
+    if(_event.sender!==mainWindow?.webContents)return {ok:false,error:'Нет доступа'};
     const started=Date.now();
     const result=await forwardApiCall(engine,command,args);
-    if(command==='relic_scan' && result.ok)showRelicOverlay(result.data);
     if(command==='world' && result.ok){
       lastWorldState=result.data;lastWorldReceived=Date.now();
     }
@@ -568,10 +612,10 @@ app.whenReady().then(()=>{
     if(event.event==='relic' && Array.isArray(event.value?.matches)){
       showRelicOverlay(event.value);
     }
-    if(event.event==='relic_closed'){
+    if(event.event==='relic_closed' && rewardSession.matches(event.value?.opening_id)){
       hideRelicOverlay();
     }
-    if(event.event==='relic_prices' && relicOverlay && !relicOverlay.isDestroyed()){
+    if(event.event==='relic_prices' && rewardSession.matches(event.value?.opening_id) && relicOverlay && !relicOverlay.isDestroyed()){
       const update=event.value;
       if(typeof update?.slug==='string' && relicOverlayState){
         for(const item of relicOverlayState.matches){
@@ -591,6 +635,7 @@ app.whenReady().then(()=>{
     }
   });
   engine.on('status',info=>{
+    hideRelicOverlay();
     diag.append('backend_status',{result:'unavailable'});
     emit('notice',info);
   });
@@ -611,8 +656,7 @@ app.whenReady().then(()=>{
         relicHotkeyBusy=true;
         void forwardApiCall(engine,'relic_scan',{game_only:true})
           .then(result=>{
-            if(result.ok)showRelicOverlay(result.data);
-            else emit('notice','Сканирование реликвий: '+result.error);
+            if(!result.ok)emit('notice','Сканирование реликвий: '+result.error);
           })
           .finally(()=>{relicHotkeyBusy=false;});
       }))emit('notice','Ctrl+Shift+R занят другой программой');
@@ -623,11 +667,13 @@ app.on('before-quit',()=>{
   nativeGeneration++;nativeController?.abort();
   if(process.platform==='win32'){
     globalShortcut.unregister('Control+Shift+R');
-    globalShortcut.unregister(worldOverlayKey);
+    if(worldKeyActive)globalShortcut.unregister(worldOverlayKey);
+    if(guideKeyActive)globalShortcut.unregister(guideKey);
   }
+  guide.close();
   hideWorldOverlay();
   watcher.stop();engine.stop();
   if(overlayTimer)clearTimeout(overlayTimer);
-  if(relicOverlayTimer)clearTimeout(relicOverlayTimer);
+  hideRelicOverlay();
 });
 app.on('window-all-closed',()=>app.quit());

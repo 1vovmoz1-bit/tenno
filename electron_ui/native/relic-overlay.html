@@ -12,10 +12,14 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 .brand{font-family:'Noto Serif Display',Georgia,'Times New Roman',serif;color:var(--gold);letter-spacing:.075em;font-size:15px;font-weight:700;white-space:nowrap}
 .brand .crest{font-family:serif;font-size:16px;color:#f4d49b;vertical-align:-1px;margin-right:5px}
 #status{font-size:11px;color:#c5d1d4;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
-.grid{min-height:0;flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.grid{position:relative;min-height:0;flex:1;display:flex;margin:0 -7px}
+.grid .reward{position:absolute;height:100%}
+.reward[data-stale="true"] .sell::before{content:"≈";font-size:.75em}
 .reward{position:relative;display:flex;flex-direction:column;min-width:0;overflow:hidden;padding:10px 11px 11px;border:1px solid rgba(193,141,70,.68);border-radius:7px;background:linear-gradient(145deg,rgba(27,45,51,.97),rgba(6,19,29,.97) 64%,rgba(5,17,25,.98));box-shadow:inset 0 1px rgba(244,203,142,.14),0 5px 17px rgba(0,0,0,.40)}
 .reward::before{content:'';position:absolute;right:4px;top:4px;width:18px;height:18px;border-top:1px solid rgba(236,189,100,.68);border-right:1px solid rgba(236,189,100,.68);border-radius:0 3px 0 0;pointer-events:none}
 .reward::after{content:'';position:absolute;left:0;bottom:0;height:2px;width:45%;background:linear-gradient(90deg,#c89a4b,transparent);pointer-events:none}
+.reward.best .sell{color:#ffe49e;text-shadow:0 0 12px #eeba5466}
+.reward.best::after{width:100%;height:3px;background:linear-gradient(90deg,#af7b34,#ffe3a2,#af7b34)}
 .reward.best{border-color:#ecc584;box-shadow:inset 0 1px rgba(255,227,167,.24),0 0 13px rgba(202,144,58,.16),0 5px 18px rgba(0,0,0,.34)}
 .reward.unresolved{border-color:rgba(121,139,144,.44)}
 .identity{display:flex;flex:1 1 auto;align-items:center;gap:11px;min-height:0;padding:5px 0 8px;min-width:0}
@@ -33,20 +37,46 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 .currency-icon{display:block;flex:0 0 auto;width:clamp(24px,2.2vw,30px);height:clamp(24px,2.2vw,30px);object-fit:contain;filter:drop-shadow(0 1px 2px rgba(0,0,0,.42))}
 .currency-line b{font-size:clamp(23px,2vw,29px);line-height:1.08;font-weight:750;font-variant-numeric:tabular-nums;color:#f1c77f}
 .stat.ducat b{color:#a8d3df}
-@media(max-width:750px){
+@media(max-height:180px),(max-width:750px){
   .deck{gap:4px;padding:4px 5px 6px}
   .heading{height:21px;min-height:21px}
   .brand{font-size:11px}
   #status{font-size:9px}
-  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .grid{margin:0 -5px}
   .reward{padding:5px 8px}
   .identity{gap:6px;padding:2px 0}
   .art{width:34px;height:34px}
-  .name{font-size:12px;line-height:14px;max-height:42px}
+  .name{font-size:clamp(12px,1.9vw,16px);line-height:1.16;max-height:57px}
   .stats{flex-basis:26px;padding-top:2px}
   .currency-icon{width:16px;height:16px}
   .currency-line{gap:4px}
   .currency-line b{font-size:15px}
+}
+@media(max-width:460px){
+  .brand{display:none}
+  .heading{justify-content:center}
+  #status{max-width:100%;font-size:11px}
+  .identity{gap:9px}
+  .name{font-size:clamp(12px,5vw,17px);line-height:1.15;max-height:60px}
+  .currency-line b{font-size:19px}
+  .currency-icon{width:20px;height:20px}
+  .stats{flex-basis:33px}
+}
+@media(min-height:181px) and (max-width:750px){
+  .art{width:53px;height:53px}
+  .name{font-size:17px;line-height:1.16;max-height:63px}
+  .stats{flex-basis:46px}
+  .currency-line b{font-size:23px}
+  .currency-icon{width:23px;height:23px}
+}
+.reward{container-type:inline-size}
+@container(max-width:204px){
+ .art{display:none}
+ .name{font-size:14px;max-height:53px;text-align:center}
+ .stat{padding:0 2px}
+ .currency-line{gap:4px}
+ .currency-line b{font-size:18px}
+ .currency-icon{width:18px;height:18px}
 }
 </style>
 </head>
@@ -69,19 +99,20 @@ const value=number=>Number.isFinite(number)&&number>=0?String(number):'—';
 const safeCaption=item=>{
   // Display only catalog-verified item names. OCR fragments can include
   // background decorations or a partially occluded title.
-  return item?.slug && item?.name ? item.name : '';
+  return (item?.slug || item?.nonmarket===true) && item?.name ? item.name : '';
 };
 const marketPrices=new Map();
 function updateRanking(){
   const prices=cards.map(card=>({card,price:marketPrices.get(card.dataset.slug)?.sell}))
     .filter(row=>cardHasReward(row.card)&&Number.isFinite(row.price)&&row.price>=0);
-  const best=prices.length>=2?Math.max(...prices.map(row=>row.price)):null;
+  const best=prices.length?Math.max(...prices.map(row=>row.price)):null;
   const unique=best!==null&&prices.filter(row=>row.price===best).length===1;
   for(const card of cards)card.classList.toggle('best',unique&&
     cardHasReward(card)&&marketPrices.get(card.dataset.slug)?.sell===best);
 }
 function cardHasReward(card){return typeof card.dataset.slug==='string'&&card.dataset.slug.length>0;}
 function setPrices(card,market){
+  card.dataset.stale=String(market?.status==='stale');
   card.querySelector('.sell').textContent=value(market?.sell);
 }
 function setCurrencyIcons(card,icons){
@@ -107,17 +138,27 @@ function setArtwork(card,key){
   // Transient fetch: only four visible reward icons, never the inventory disk cache.
   image.src='tenno-image://asset/item?key='+encodeURIComponent(key)+'&transient=1';
 }
+let openingId=null;
 window.tradeOverlay.onRelic(payload=>{
+  openingId=payload?.opening_id??null;
   const source=Array.isArray(payload?.matches)?payload.matches.slice(0,4):[];
   const indexed=source.length && source.every(item=>Number.isInteger(item?.slot)&&item.slot>=0&&item.slot<4);
   const matches=indexed?Array.from({length:4},(_,i)=>source.find(item=>item.slot===i)):source;
   marketPrices.clear();
-  const recognized=matches.filter(item=>typeof item?.slug==='string'&&item.slug).length;
+  const anchors=Array.isArray(payload?.placement)?payload.placement:[];
+  const total=anchors.length || source.length;
+  const recognized=matches.filter(safeCaption).length;
   status.textContent=payload?.pending?'РАСПОЗНАВАНИЕ НАГРАД…':
-    recognized?recognized+' / 4 НАЙДЕНО В WFM · ЦЕНЫ':
+    recognized?recognized+' / '+total+' · WFM':
       'НЕТ ПОДТВЕРЖДЁННЫХ НАЗВАНИЙ WFM';
   cards.forEach((card,i)=>{
     const item=matches[i];
+    const anchor=anchors.find(a=>a.slot===i);
+    card.hidden=anchors.length?!anchor:!item;
+    if(anchor){
+      card.style.left=anchor.left+'px';
+      card.style.width=anchor.width+'px';
+    }
     const slug=typeof item?.slug==='string'?item.slug:'';
     card.dataset.slug=slug;
     card.classList.toggle('unresolved',!slug);
@@ -132,9 +173,15 @@ window.tradeOverlay.onRelic(payload=>{
     if(slug)marketPrices.set(slug,item?.market||{});
   });
   updateRanking();
+  if(!payload?.pending && recognized && openingId && window.tradeOverlay.relicPainted){
+    const id=openingId;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      if(openingId===id)window.tradeOverlay.relicPainted(id);
+    }));
+  }
 });
 window.tradeOverlay.onRelicPrice(update=>{
-  if(typeof update?.slug!=='string'||!update.slug)return;
+  if((update?.opening_id??null)!==openingId || !update?.slug || !marketPrices.has(update.slug))return;
   marketPrices.set(update.slug,update.market||{});
   for(const card of cards)if(card.dataset.slug===update.slug)setPrices(card,update.market);
   updateRanking();
