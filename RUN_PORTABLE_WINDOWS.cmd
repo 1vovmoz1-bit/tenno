@@ -8,7 +8,7 @@ if errorlevel 1 goto :launch_error
 exit /b 0
 :no_exe
 echo Portable EXE has not been built in this source folder.
-echo Run BUILD_ELECTRON_WINDOWS.cmd first (requires Windows, Python and Node.js).
+echo Run BUILD_ELECTRON_WINDOWS.cmd portable first (requires Windows, Python and Node.js).
 echo To launch source with live UI instead, use RUN_UI_DEV_WINDOWS.cmd.
 pause
 exit /b 2
