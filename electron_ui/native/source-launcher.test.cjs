@@ -7,8 +7,8 @@ const path=require('node:path');
 const {ensureRenderer,productionEnvironment}=require('../scripts/source-launcher.cjs');
 
 function fixture(t){
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'tenno-source-'));
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'tenno-source-')));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
   const write=(file,contents)=>{
     const target=path.join(root,file);
     fs.mkdirSync(path.dirname(target),{recursive:true});
@@ -101,11 +101,34 @@ test('same-length changes with restored timestamps still invalidate cache',t=>{
   fs.utimesSync(file,original.atime,original.mtime);
   assert.equal(f.ensure(),true);
 });
+test('Vite uses a canonical source root instead of an alternate filesystem spelling',t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'tenno-root-alias-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+  const f=fixture(t);
+  const alias=path.join(temp,'alias');
+  fs.symlinkSync(fs.realpathSync.native(f.root),alias,'junction');
+  let buildRoot;
+  assert.equal(ensureRenderer(alias,{build:root=>{buildRoot=root;f.build();},log:()=>{}}),true);
+  assert.equal(buildRoot,fs.realpathSync.native(f.root));
+  assert.equal(f.ensure(),false);
+
+  // The actual Windows CI error is the relative output name computed by
+  // vite:build-html when cwd uses a short username and Rollup resolves the
+  // HTML entrypoint to the long path. Reproduce the path arithmetic offline.
+  const short='C:/Users/RUNNER~1/AppData/Local/Temp/tenno-source-real-2EUzw0';
+  const real='C:/Users/runneradmin/AppData/Local/Temp/tenno-source-real-2EUzw0';
+  const html=real+'/index.html';
+  assert.equal(path.win32.relative(short,html).split(path.win32.sep).join('/'),
+    '../../../../../runneradmin/AppData/Local/Temp/tenno-source-real-2EUzw0/index.html');
+  assert.equal(path.win32.relative(real,html),'index.html');
+});
 test('real production build-only CLI builds both entrypoints and exits; next call reuses it',t=>{
-  const ui=path.resolve(__dirname,'..');
+  const ui=fs.realpathSync.native(path.resolve(__dirname,'..'));
   if(!fs.existsSync(path.join(ui,'node_modules','vite','bin','vite.js')))return t.skip('Run npm ci first');
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'tenno-source-real-'));
-  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  // Keep dependencies and the fixture on the checkout volume, not in a
+  // Windows TEMP directory that may use a short (8.3) path alias.
+  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(ui,'.tenno-source-real-')));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
   for(const name of ['package.json','package-lock.json','index.html','game-guide.html','vite.config.js','scripts','src','public'])
     fs.cpSync(path.join(ui,name),path.join(root,name),{recursive:true});
   fs.symlinkSync(path.join(ui,'node_modules'),path.join(root,'node_modules'),'junction');
