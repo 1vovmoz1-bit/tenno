@@ -1,5 +1,7 @@
 """Installer packaging structural regression checks (real EXE build requires Windows)."""
+import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,6 +48,47 @@ class TestOcrStaging(unittest.TestCase):
             with self.assertRaises(ocr.OcrBundleError):
                 ocr.stage(engine,source=src,allow_network=False)
             self.assertFalse(ocr.valid_payload(engine/'tools'/'tesseract'))
+
+
+class TestFrozenOcrCheck(unittest.TestCase):
+    def test_requires_frozen_current_version_and_both_real_title_reads(self):
+        from scripts.smoke_windows_bundle import verify_frozen_ocr
+        engine = Path('/staged/resources/tenno_engine/tenno_engine.exe')
+        env = {'TESSDATA_PREFIX':str(engine.parent/'tools/tesseract/tessdata')}
+        expected = json.loads((builder.UI/'package.json').read_text(encoding='utf-8'))['version']
+        ok = {'check':'relic_ocr', 'ok':True, 'frozen':True,
+              'languages':['rus','eng'], 'version':expected}
+        for payload, code, succeeds in (
+                (ok, 0, True), ({'event':'ready'}, 0, False),
+                ({**ok, 'version':'obsolete'}, 0, False), ({**ok, 'frozen':False}, 0, False),
+                ({**ok, 'languages':['eng']}, 0, False), ({**ok, 'ok':False}, 1, False)):
+            with self.subTest(payload=payload, exit_code=code):
+                result = subprocess.CompletedProcess([], code, json.dumps(payload).encode(), b'')
+                with patch('subprocess.run', return_value=result) as run:
+                    if succeeds:
+                        verify_frozen_ocr(engine, env, expected)
+                    else:
+                        with self.assertRaises(RuntimeError):
+                            verify_frozen_ocr(engine, env, expected)
+                self.assertEqual(run.call_args.args[0], [str(engine), '--check-ocr'])
+                self.assertIs(run.call_args.kwargs['env'], env)
+
+    def test_source_probe_reports_missing_model_without_starting_engine(self):
+        import electron_bridge
+        with patch('electron_bridge.Engine', side_effect=AssertionError('unexpected Engine initialisation')), \
+             patch('relic_scanner.verify_ocr_runtime', side_effect=RuntimeError('rus.traineddata missing')), \
+             patch('electron_bridge.send') as send:
+            self.assertEqual(electron_bridge.check_ocr(), 1)
+            self.assertEqual(send.call_args.args[0], {
+                'check':'relic_ocr', 'ok':False, 'error':'rus.traineddata missing'})
+
+    def test_self_test_rejects_system_ocr_in_packaged_engine(self):
+        import electron_bridge
+        with patch.object(electron_bridge.sys, 'frozen', True, create=True), \
+             patch('relic_scanner.verify_ocr_runtime', return_value='/system/tesseract.exe'), \
+             patch('electron_bridge.send') as send:
+            self.assertEqual(electron_bridge.check_ocr(), 1)
+            self.assertFalse(send.call_args.args[0]['ok'])
 
 
 class TestWindowsInstallerBuilder(unittest.TestCase):

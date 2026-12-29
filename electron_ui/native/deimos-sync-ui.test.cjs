@@ -20,7 +20,9 @@ test('Overview offers inventory sync at bottom-right, regardless of cycle panel 
 });
 test('Inventory toolbar offers the same existing sync action',()=>{
   assert.match(inventory, /<div class="ux-actionbar">[\s\S]*?onclick=\{helperSync\} disabled=\{!!busy\}/);
-  assert.match(app,/async function helperSync\(\)\{applyInventory\(await request\('sync_helper'/);
+  const sync=app.slice(app.indexOf('async function helperSync()'),app.indexOf('function focusItem('));
+  assert.match(sync,/const result\s*=\s*await request\('sync_helper'/);
+  assert.match(sync,/applyInventory\(result\)/);
   assert.ok(API.has('sync_helper'));
 });
 test('Cycle cards never claim a countdown when current state is unknown',()=>{

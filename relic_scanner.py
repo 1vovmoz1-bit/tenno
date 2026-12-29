@@ -7,12 +7,15 @@ market catalog. Any low-confidence result stays unresolved.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from categories import REQUIEM_PREFIX
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Iterable
 import os
 import re
 import shutil
+import subprocess
+from functools import lru_cache
 import unicodedata
 import threading
 from collections import Counter, defaultdict
@@ -83,8 +86,8 @@ def locate_tesseract() -> str:
     for directory in portable_dirs:
         exe = directory / 'tesseract.exe'
         if exe.is_file():
-            if (directory / 'tessdata' / 'rus.traineddata').is_file() and (directory / 'tessdata' / 'eng.traineddata').is_file():
-                os.environ['TESSDATA_PREFIX'] = str(directory / 'tessdata')
+            # The bundled executable and both language models form one runtime.
+            os.environ['TESSDATA_PREFIX'] = str(directory / 'tessdata')
             return str(exe)
     candidates = [os.environ.get('TESSERACT_CMD'), shutil.which('tesseract')]
     if os.name == 'nt':
@@ -96,6 +99,38 @@ def locate_tesseract() -> str:
         if name and Path(name).is_file():
             return str(name)
     raise RuntimeError('Tesseract OCR не найден. Для Portable используй сборку с каталогом tools/tesseract и языками rus+eng.')
+
+
+@lru_cache(maxsize=4)
+def _check_models(executable, tessdata):
+    # Tesseract can exit successfully with rus+eng even when one model fails
+    # to load. Initialize each separately on a tiny in-memory PGM.
+    options = dict(capture_output=True, timeout=4,
+                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    image = b'P5\n64 32\n255\n' + b'\xff' * (64 * 32)
+    for lang in ('rus', 'eng'):
+        args = [executable, 'stdin', 'stdout', '-l', lang, '--psm', '6']
+        if tessdata:
+            args.extend(['--tessdata-dir', tessdata])
+        try:
+            result = subprocess.run(args, input=image, **options)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError('Не удалось запустить Tesseract OCR') from exc
+        if result.returncode:
+            raise RuntimeError(f'Tesseract не загружает модель {lang}. Проверь {lang}.traineddata.')
+    return executable
+
+
+def verify_ocr_runtime():
+    executable = locate_tesseract()
+    try:
+        # Import the Python wrapper when enabling the monitor, not during the
+        # first timed reward screen. This also catches incomplete packages.
+        import pytesseract
+    except ImportError as exc:
+        raise RuntimeError('В движке отсутствует модуль pytesseract') from exc
+    pytesseract.pytesseract.tesseract_cmd = executable
+    return _check_models(executable, os.environ.get('TESSDATA_PREFIX', ''))
 
 
 def ocr_strings(image, lang: str = 'rus+eng') -> list[str]:
@@ -149,11 +184,15 @@ class CatalogMatchIndex:
         self.exact: dict[str, list[int]] = defaultdict(list)
         self.unordered: dict[str, list[int]] = defaultdict(list)
         self.grams: dict[str, list[int]] = defaultdict(list)
+        self.short_requiem = defaultdict(dict)
         for entry in catalog:
             if not isinstance(entry, dict) or not isinstance(entry.get('slug'), str):
                 continue
             for label in dict.fromkeys(normalize_name(v) for v in item_labels(entry)):
                 if len(label) < 5:
+                    ref = str(entry.get('gameRef') or '').lower()
+                    if len(label) >= 3 and ref.startswith(REQUIEM_PREFIX) and ref.endswith('mod'):
+                        self.short_requiem[label][entry['slug']] = entry
                     continue
                 pos = len(self.labels)
                 self.labels.append((label, entry))
@@ -427,66 +466,56 @@ def reward_caption_fallback_roi(image_size):
 
 
 def reward_divider_bounds(image):
-    """Find the FOUR orange horizontal dividers below the actual reward art.
+    """Measure 1–4 similarly sized, thin divider bars in a centered row.
 
-    Their screen position moves with Warframe UI/window scale, unlike a fixed
-    percentage of screenshot height. The row gives both caption baseline and
-    four physical slot centers without reading the squad-name row.
-    Returns (left, right, baseline_y) or None. No OCR or game-memory access.
+    Return the span and baseline for older callers, plus each physical bar.
+    Narrow gaps between actual players are preserved even when OCR misses.
     """
     w, h = image.size
     if w < 900 or h < 650:
         return None
-    pixels = image.convert('RGB').load()
-    x_min, x_max = round(w * .13), round(w * .87)
+    rgb = image if image.mode == 'RGB' else image.convert('RGB')
+    pixels = rgb.load()
+    left, right = round(w * .065), round(w * .935)
+    step = 2 if w < 1700 else 3
+    minimum = max(60, w * .066)
+    maximum = min(w * .275, h * .49)
+    thin = max(5, round(h * .012))
     best = None
-    score = 0
-    for y in range(round(h * .30), round(h * .50), 3):
-        hits = []
-        for x in range(x_min, x_max, 3):
+    best_score = (0, 0)
+    for y in range(round(h * .285), round(h * .525), 2):
+        bits = bytearray()
+        for x in range(left, right, step):
             r, g, b = pixels[x, y]
-            if r > 68 and g > 34 and r > g * 1.22 and g > b * 1.15:
-                hits.append(x)
-        if len(hits) * 3 < w * .35:
+            bits.append(r > 68 and g > 34 and r > g * 1.22 and g > b * 1.15)
+        spans = []
+        for hit in re.finditer(b'\x01+', bits):
+            x0, x1 = left + hit.start() * step, left + hit.end() * step
+            if minimum <= x1-x0 <= maximum:
+                spans.append((x0, x1))
+        if not 1 <= len(spans) <= 4:
             continue
-        left, right = hits[0], hits[-1]
-        span = right - left
-        if span < w * .48:
+        widths = [v-u for u, v in spans]
+        if max(widths) > min(widths) * 1.23:
             continue
-        quarters = [0, 0, 0, 0]
-        for x in hits:
-            quarters[min(3, int((x-left) * 4 / span))] += 1
-        if min(quarters) * 3 < span * .12:
+        if abs((spans[0][0]+spans[-1][1])/2 - w/2) > w * .082:
             continue
-        if len(hits) > score:
-            best, score = (left, right, y), len(hits)
-    if best is None:
-        return None
-    # Decorative highlights also have the same hue; only extended horizontal
-    # strokes belong to the four reward divider bars.
-    y = best[2]
-    runs = []
-    start = None
-    gap = 0
-    for x in range(x_min, x_max):
-        r, g, b = pixels[x, y]
-        warm = r > 68 and g > 34 and r > g * 1.22 and g > b * 1.15
-        if warm:
-            if start is None:
-                start = x
-            gap = 0
-        elif start is not None:
-            gap += 1
-            if gap > 4:
-                if x-gap+1-start > max(22, w * .022):
-                    runs.append((start, x-gap+1))
-                start = None
-    if start is not None:
-        runs.append((start, x_max))
-    extended = [part for part in runs if part[1]-part[0] > w * .035]
-    if len(extended) < 4:
-        return None
-    return min(p[0] for p in extended), max(p[1] for p in extended), y
+        if any(c-b > min(widths) * .22 for (_, b), (c, _) in zip(spans, spans[1:])):
+            continue
+        # Reject solid panels/art: each measured bar must have clear space
+        # above and below at multiple sample points along its own length.
+        def warm(x, sy):
+            r, g, b = pixels[x, sy]
+            return r > 68 and g > 34 and r > g*1.22 and g > b*1.15
+        if any(sum(warm(round(u+(v-u)*f), sy)
+                   for f in (.2, .5, .8) for sy in (y-thin, y+thin)) > 2
+               for u, v in spans):
+            continue
+        score = (len(spans), sum(widths))
+        if score > best_score:
+            best_score = score
+            best = (spans[0][0], spans[-1][1], y, tuple(spans))
+    return best
 
 
 def reward_countdown_pixels(image):
@@ -494,7 +523,7 @@ def reward_countdown_pixels(image):
     w, h = image.size
     if w < 900 or h < 650:
         return False
-    pixels = image.convert('RGB').load()
+    pixels = (image if image.mode == 'RGB' else image.convert('RGB')).load()
     hits = 0
     for y in range(round(h*.02), round(h*.12), 2):
         for x in range(round(w*.47), round(w*.53), 2):
@@ -511,6 +540,8 @@ def reward_slot_bounds(image_size, top: int, bottom: int, layout=None):
     displays. Positions never depend on OCR word order or usernames.
     """
     w, h = image_size
+    if layout is not None and len(layout) > 3:
+        return [(left + 2, top, right - 2, bottom) for left, right in layout[3]]
     if layout is not None:
         left, right = layout[:2]
     else:
@@ -525,7 +556,7 @@ def reward_slot_bounds(image_size, top: int, bottom: int, layout=None):
             for i in range(4)]
 
 
-def reward_caption_band(image):
+def reward_caption_band(image, *, divider=None):
     """Locate gold text rows ABOVE player names using 4-column consensus.
 
     Only a narrow band containing four horizontally aligned item labels is
@@ -535,7 +566,8 @@ def reward_caption_band(image):
     w, h = image.size
     if w < 900 or h < 650:
         raise ValueError('Для автоматических наград требуется игровой экран не меньше 900x650')
-    divider = reward_divider_bounds(image)
+    if divider is None:
+        divider = reward_divider_bounds(image)
     if divider is not None:
         # Title lines are immediately above the game divider; never below it.
         y = divider[2]
@@ -595,29 +627,51 @@ def read_reward_slot(image):
         0 if r > 95 and g > 75 and r > g * 1.05 and g > b * 1.12 else 255
         for r, g, b in source.getdata()
     ])
+    from PIL import ImageOps
+    ink = ImageOps.invert(prepared).getbbox()
+    if ink is None:
+        return ''
+    prepared = ImageOps.expand(prepared.crop(ink), border=5, fill=255)
     prepared = prepared.resize((prepared.width * 2, prepared.height * 2))
     pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
     try:
-        value = pytesseract.image_to_string(
-            prepared, lang='rus+eng', config='--psm 6', timeout=2.8)
+        # Russian-first can render the English word Prime as Cyrillic Рите
+        # even at 96% confidence. Keep both models, with English first.
+        words = pytesseract.image_to_data(
+            prepared, lang='eng+rus', config='--psm 6', timeout=2.8,
+            output_type=pytesseract.Output.DICT)
     except (pytesseract.TesseractError, RuntimeError) as exc:
         raise RuntimeError('OCR награды недоступен') from exc
-    # Keep separate lines: OCR sometimes sees a decorative character above
-    # the genuine two-line title. The matcher tries adjacent title lines too.
-    return '\n'.join(line.strip() for line in value.splitlines() if line.strip())
+    lines = defaultdict(list)
+    confidence = []
+    for i, token in enumerate(words['text']):
+        if token.strip():
+            key = tuple(words[field][i] for field in ('block_num', 'par_num', 'line_num'))
+            lines[key].append(token.strip())
+            confidence.append(float(words['conf'][i]))
+    value = '\n'.join(' '.join(line) for line in lines.values())
+    if len(normalize_name(value)) < 5 and (not confidence or min(confidence) < 85):
+        return ''
+    return value
 
 
-def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot):
+def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot, divider=None, roi=DEFAULT_ROI):
     """One bounded OCR crop per position. A failed slot cannot shift its neighbor."""
-    divider = reward_divider_bounds(image)
-    band = reward_caption_band(image)
+    if divider is None:
+        divider = reward_divider_bounds(image)
+    band = reward_caption_band(image, divider=divider)
+    if divider is not None and tuple(roi) != DEFAULT_ROI:
+        # Respect vertical calibration but never pass the player row to OCR.
+        y0, y1 = round(roi[1]*image.height), min(divider[2]-2, round(roi[3]*image.height))
+        if y1-y0 >= 10:
+            band = (y0, y1)
     if band is None:
         # Safe fallback INSIDE the title row, never the lower squad-name row.
         # This covers UI palettes with weak gold text without widening to HUD.
         height = image.size[1]
         band = (round(height * .335), round(height * .418))
     crops = [image.crop(bounds) for bounds in reward_slot_bounds(image.size, *band, layout=divider)]
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix='relic-slot') as pool:
+    with ThreadPoolExecutor(max_workers=len(crops), thread_name_prefix='relic-slot') as pool:
         futures = [pool.submit(slot_reader, crop) for crop in crops]
         texts = []
         failed = 0
@@ -627,12 +681,22 @@ def recognize_reward_slots(image, catalog, *, slot_reader=read_reward_slot):
             except Exception:
                 failed += 1
                 texts.append('')
-    if failed == 4:
-        raise RuntimeError('OCR недоступен для всех четырёх наград')
+    if failed == len(crops):
+        raise RuntimeError('OCR недоступен для всех обнаруженных наград')
     results = []
     for raw in texts:
-        match = best_catalog_match([raw], catalog) if raw else RewardMatch(raw='')
-        if not match.slug:
+        label = normalize_name(raw)
+        match = best_catalog_match([raw], catalog) if label else RewardMatch(raw='')
+        if 3 <= len(label) < 5:
+            exact = catalog_index(catalog).short_requiem.get(label, {})
+            if len(exact) == 1:
+                match = _match_from_item(next(iter(exact.values())), label, 1.0)
+        if not match.slug and label in {
+                'forma blueprint', 'чертеж формы', 'форма чертеж', 'чертеж форма'}:
+            # This exact localized reward has no tradable item. Keep a
+            # canonical title, never free-form OCR or a fabricated slug.
+            results.append(RewardMatch(raw='', name='Чертёж Формы', problem='Нет рынка'))
+        elif not match.slug:
             # Unknown player names must never appear as reward titles.
             # A non-market blueprint label may still be useful when clearly
             # marked as such; the market price remains unresolved.

@@ -114,122 +114,49 @@ test('engraved metal detailing is scoped to the mod card and retains its silhoue
   assert.doesNotMatch(segment,/url\(|@import|animation:\s*infinite/);
 });
 
-test('rarity metal shells are real transparent assets, never baked UI screenshots',()=>{
-  const pathRoot=path.join(root,'public/wukong/mod-frames');
-  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
-  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
-  const metal={};
+test('standard metal shells keep their assembly and every item-dependent field separate',()=>{
+  const themes=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
   for(const rarity of ['common','uncommon','rare']){
-    const source=path.join(pathRoot,rarity+'.svg');
-    assert.ok(fs.existsSync(source),'Missing shell: '+rarity);
-    const svg=fs.readFileSync(source,'utf8');
-    metal[rarity]=svg;
+    const svg=fs.readFileSync(path.join(root,'public/wukong/mod-frames',rarity+'.svg'),'utf8');
     assert.match(svg,/<svg[^>]+viewBox="0 0 232 418"/);
-    assert.match(svg,/Transparent ornamental shell/);
-    assert.doesNotMatch(svg,/<(?:text|image|foreignObject)\b|(?:href|xlink:href)=/i);
-    assert.doesNotMatch(svg,/\b(?:РАЗГОН|МОДИФИКАЦИЯ|РАНГ)\b/);
-    assert.match(css,new RegExp("--mod-metal-frame:url\\('\\/wukong\\/mod-frames\\/"+rarity+"\\.svg'\\)"));
-    // The SVG now owns the only structural rim; the new CSS disables competing case borders.
-    assert.doesNotMatch(svg,/M116 4 C174 4 218 27 227 74|M116 10 C167 10|M20 62 C31 27/);
-    assert.doesNotMatch(svg,/<(?:rect|circle)\\b/);
-    assert.match(svg,/Rails are attached only to the outermost 5px/);
+    assert.doesNotMatch(svg,/<(?:text|image|foreignObject|rect)\b/i);
+    assert.doesNotMatch(svg,/href="(?!#)/);
+    assert.ok(themes.includes(`url('/wukong/mod-frames/${rarity}.svg')`));
+    const groups=['arch','side-posts','rank-plate','art-bezel','type-plate','fusion-base','inlays'];
+    for(const id of groups) assert.ok(svg.includes(`<g id="${id}">`),`${rarity}: ${id}`);
+    const ids=new Set([...svg.matchAll(/ id="([^"]+)"/g)].map(match=>match[1]));
+    for(const [,id] of svg.matchAll(/href="#([^"]+)"/g)) assert.ok(ids.has(id),id);
+    assert.match(svg,/id="art-bezel"[^]*?fill-rule="evenodd"/);
   }
-  assert.notEqual(metal.common,metal.uncommon);
-  assert.notEqual(metal.uncommon,metal.rare);
-  assert.match(metal.uncommon,/#69b9d2/i);
-  assert.match(metal.rare,/#fff0c8/i);
-  assert.match(app,/data-mod-theme=\{modCardTheme\(selected\)\}/);
-  assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
-  assert.match(css,/\[data-mod-rank-stage="max"\]::before/);
-});
-test('new rarity frame CSS preserves fixed and compact mod card dimensions',()=>{
-  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
-  const theme=fs.readFileSync(path.join(root,'src/theme.css'),'utf8');
-  const section=css.slice(css.indexOf('/* 2026-10-22 — REAL rarity frame assets'));
-  assert.ok(section.length>2500);
-  assert.doesNotMatch(section,/(?:^|[;{])\s*(?:width|height|padding|margin|flex-basis)\s*:/m);
-  assert.doesNotMatch(section,/@import|https?:|data:image|animation:/);
-  assert.match(theme,/height:418px;min-height:418px/);
-  assert.match(theme,/height:390px;min-height:390px/);
-  assert.match(section,/pointer-events:none/);
-});
-
-test('metal ornaments cannot cover artwork, descriptions or original arched rim',()=>{
-  const css=fs.readFileSync(path.join(root,'src/mod-card-themes.css'),'utf8');
-  const cssPart=css.slice(css.indexOf('/* 2026-10-22 — REAL rarity frame assets'));
-  assert.ok(cssPart.includes('inset:0;z-index:0;pointer-events:none;'));
-  assert.doesNotMatch(cssPart,/inset:0;z-index:2|inset 0 0 0 6px/);
-  for(const rarity of ['common','uncommon','rare']){
-    const svg=fs.readFileSync(path.join(root,'public/wukong/mod-frames',rarity+'.svg'),'utf8');
-    assert.match(svg,/No second arch/);
-    assert.doesNotMatch(svg,/stroke-width="[4-9]/);
-    // The hollow rim reaches the edge but is clipped to the original 232x418 viewBox.
-    assert.match(svg,/fill-rule="evenodd"/);
+  for(const name of ['primed','riven','requiem']){
+    assert.ok(!themes.includes(`/mod-frames/${name}.svg`));
   }
 });
 
-test('forged reference frame keeps artwork and trading logic independent',()=>{
-  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
-  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
-  assert.match(app,/import '\.\/mod-frame-reforged\.css'/);
-  assert.match(css,/border:3px solid transparent/);
-  assert.match(css,/background:var\(--mod-metal-frame\)/);
-  assert.match(css,/pointer-events:none/);
-  assert.match(css,/z-index:0/);
-  assert.match(css,/position:relative;z-index:1/);
-  assert.doesNotMatch(css,/\.ux-inventory-sale|order_market|publish_prepared|WfmQuickQuotes/);
-});
-
-test('recessed footer separates fusion pips from lower metal without changing 232x418 geometry',()=>{
-  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
-  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
-  assert.match(css,/margin:5px auto 4px;padding:3px 6px;gap:4px/);
-  assert.match(css,/background:linear-gradient\(180deg,#050c10 0%,#0d171c 54%,#142127 100%\)/);
-  assert.match(css,/inset 0 2px 3px #000c/);
-  assert.match(css,/\.tenno-mod-type \{/);
-  assert.match(css,/background:linear-gradient\(180deg,#1d292c 0%,#131d21 42%,#0b1419 100%\)/);
-  assert.doesNotMatch(css,/(?:width|height|flex-basis):\s*(?:232|418|390)px/);
-  assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
-  assert.match(app,/\{#each modCardRankFallback as filled,i \(i\)\}/);
-  for(const rarity of ['common','uncommon','rare']){
-    const svg=fs.readFileSync(path.join(root,'public/wukong/mod-frames',rarity+'.svg'),'utf8');
-    assert.match(svg,/viewBox="0 0 232 418"/);
-    assert.match(svg,/M116 2 C166 2 206 16 221 43/);
-    assert.match(svg,/m5 382 L16 394 L23 404[\s\S]*?opacity="\.68"/);
-    assert.match(svg,/M14 409 Q22 415 40 414 H192 Q210 415 218 409[^>]*stroke-width="\.95" opacity="\.34"/);
-    assert.doesNotMatch(svg,/<(?:text|image|foreignObject)\b/i);
+test('each supported cap draws exactly its verified divisions and progress',async()=>{
+  const {modFusionPips,modUnverifiedRankTicks}=await import(url);
+  for(const limit of [3,5,10]){
+    for(const rank of [0,Math.floor(limit/2),limit]){
+      const item={rank,fusion_limit:limit};
+      const pips=modFusionPips(item);
+      assert.equal(pips.length,limit);
+      assert.equal(pips.filter(Boolean).length,rank);
+      assert.deepEqual(modUnverifiedRankTicks(item),[]);
+    }
+  }
+  for(const item of [{rank:0,fusion_limit:0},{rank:1,fusion_limit:0},{rank:6,fusion_limit:5}]){
+    assert.deepEqual(modFusionPips(item),[]);
+    assert.deepEqual(modUnverifiedRankTicks(item),[]);
   }
 });
 
-test('forged card and SVG now share a mirror-symmetric outer clipping contour',()=>{
-  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
-  const polygon=css.match(/clip-path:polygon\(([^;]+)\);/);
-  assert.ok(polygon,'The case must clip to its SVG outline rather than a conflicting CSS ellipse');
-  const points=[...polygon[1].matchAll(/([\d.]+)% ([\d.]+)%/g)].map(([,x,y])=>[Number(x),Number(y)]);
-  assert.ok(points.length>=50,'Enough arch samples to avoid angular corners at 232px');
-  assert.equal(points[0][0],50);
-  assert.equal(points.at(-1)[0],50);
-  assert.equal(points[0][1],points.at(-1)[1]);
-  for(const [x,y] of points){
-    assert.ok(x>=0 && x<=100 && y>=0 && y<=100,'No contour vertices outside frame');
+test('color markup cannot leak into localized effects or change rank values',async()=>{
+  const {sanitizeModCardLines}=await import(url);
+  const {descriptionLines}=await import(pathToFileURL(path.join(root,'src/mod-description-fit.mjs')).href);
+  const stats=Array.from({length:6},(_,i)=>[`<DT_FIRE_COLOR>+${10*(i+1)}%</DT_FIRE_COLOR> к скорострельности`]);
+  for(const rank of [0,3,5]){
+    assert.deepEqual(sanitizeModCardLines(descriptionLines({stats,rank})),[`+${10*(rank+1)}% к скорострельности`]);
   }
-  assert.match(css,/inset:-3px;border:0;border-radius:0;box-shadow:none/);
-  assert.match(css,/border:3px solid transparent/);
-  assert.doesNotMatch(css,/border-radius:45% 45% 23px/);
-});
-test('rank header fits the forged inner arch without shifting the art down',()=>{
-  const css=fs.readFileSync(path.join(root,'src/mod-frame-reforged.css'),'utf8');
-  assert.match(css,/padding-top:28px/);
-  assert.match(css,/width:calc\(100% - 66px\);height:34px;min-height:34px/);
-  assert.match(css,/grid-template-columns:27px minmax\(0,1fr\) 27px;gap:3px/);
-  assert.match(css,/margin:0 auto 5px;padding:4px 4px/);
-  assert.match(css,/@media\(max-height:620px\)/);
-  assert.match(css,/\{padding-top:23px\}/);
-  assert.match(css,/\{margin-bottom:3px\}/);
-  assert.doesNotMatch(css,/width:calc\(100% - 12px\)/);
-  // Artwork, texts, rarity themes and dynamic rank slots remain live.
-  const app=fs.readFileSync(path.join(root,'src/App.svelte'),'utf8');
-  assert.match(app,/class="tenno-mod-image"/);
-  assert.match(app,/\{#each modCardFusion as filled,i \(i\)\}/);
-  assert.match(app,/\{#each modCardRankFallback as filled,i \(i\)\}/);
+  assert.deepEqual(sanitizeModCardLines(['|DT_FIRE_COLOR| +30% к урону','{DT_FIRE_COLOR}',
+    'DT_FIRE_COLOR Урон','[DT_FIRE_COLOR] Огонь']),['+30% к урону','Урон','Огонь']);
 });

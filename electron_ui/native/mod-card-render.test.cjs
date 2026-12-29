@@ -1,0 +1,145 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const http=require('node:http');
+const os=require('node:os');
+const path=require('node:path');
+const {promisify}=require('node:util');
+const {spawn}=require('node:child_process');
+const execFile=promisify(require('node:child_process').execFile);
+
+// TENNO_CHROMIUM may point to a local Chrome, Chromium or Edge. Exercise the
+// production Svelte bundle through its normal inventory and double-click flow.
+async function installFixture(){
+  let emit;
+  window.tenno=new Proxy({
+    onBackend(listener){emit=listener;return ()=>{}},
+    call:async cmd=>({ok:true,data:cmd==='inventory'?{items:[]}:{} })
+  },{get(target,key){return target[key] || (key.startsWith('on')?()=>()=>{}:async()=>({ok:true}))}});
+  const later=()=>new Promise(resolve=>setTimeout(resolve,30));
+  const results=[];
+  const shells=new Map();
+  try {
+    while(!emit || !document.querySelector('nav button')) await later();
+    const hero=document.querySelector('.wukong-hero');
+    const compact=hero.getBoundingClientRect().height===148 && getComputedStyle(document.querySelector('.command-stats')).marginBottom==='10px';
+    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Инвентарь')).click();
+    await later();
+    for(const [rarity,limit] of [['common',3],['uncommon',5],['rare',10],['common',0]]){
+      const ranks=limit?[0,Math.floor(limit/2),limit]:[0];
+      for(const rank of ranks){
+        const name='Усиленная автоматическая перезарядка обоймы';
+        const stats=Array.from({length:limit+1},(_,i)=>[`|DT_FIRE_COLOR| +${10*(1+i)}% к скорострельности`,'Восстанавливает энергию при попадании в голову.']);
+        const item={key:'fixture',display_name:name,category:'mods',quantity:1,rarity,rank,fusion_limit:limit,stats,ru_description_ready:true};
+        emit({event:'public_cache',value:{inventory:{items:[item]}}});
+        await later();
+        const tile=document.querySelector('.ux-item-tile');
+        tile.focus();tile.click();await later();
+        const sidebarEffect=document.querySelector('.ux-inventory-mod-effect');
+        const sidebarClean=sidebarEffect?.textContent.includes(`+${10*(1+rank)}%`) && !sidebarEffect.textContent.includes('DT_') && !sidebarEffect.title.includes('DT_');
+        let explicitAccess=true;
+        if(results.length===0){
+          const button=document.querySelector('.ux-inventory-open-card');
+          if(!button)throw new Error('Missing keyboard-accessible open-card button');
+          button.focus();button.click();await later();
+          const dialog=document.querySelector('dialog.tenno-item-dialog-backdrop');
+          explicitAccess=dialog?.matches(':modal') && dialog.contains(document.activeElement);
+          dialog.querySelector('.tenno-item-dialog').click();
+          explicitAccess=explicitAccess && dialog.open;
+          dialog.dispatchEvent(new Event('cancel',{cancelable:true}));await later();
+          explicitAccess=explicitAccess && !document.querySelector('dialog.tenno-item-dialog-backdrop') && document.activeElement===button;
+          tile.focus();
+        }
+        tile.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+        await later();
+        const dialog=document.querySelector('dialog.tenno-item-dialog-backdrop');
+        const modal=dialog?.matches(':modal') && dialog.contains(document.activeElement);
+        const card=document.querySelector('.tenno-mod-card');
+        await Promise.all(card.closest('.tenno-item-dialog').getAnimations().map(anim=>anim.finished));
+        const rect=card.getBoundingClientRect();
+        const desc=card.querySelector('.tenno-mod-stats');
+        const action=card.parentElement.querySelector('.ux-full');
+        const frame=getComputedStyle(card,'::before').backgroundImage;
+        if(!shells.has(frame)){
+          const image=new Image();image.src=frame.match(/^url\(["']?([^)"']+)/)[1];await image.decode();
+          const canvas=document.createElement('canvas');canvas.width=232;canvas.height=418;
+          const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
+          const alpha=(x,y)=>ctx.getImageData(x,y,1,1).data[3];
+          shells.set(frame,alpha(0,0)===0 && alpha(116,155)===0 && alpha(116,288)===0 && alpha(116,5)>200);
+        }
+        results.push({
+          rarity,limit,rank,compact,explicitAccess,modal,sidebarClean,theme:card.dataset.modTheme,stage:card.dataset.modRankStage,
+          pips:card.querySelectorAll('.tenno-mod-fusion span').length,
+          filled:card.querySelectorAll('.tenno-mod-fusion .filled').length,
+          width:rect.width,height:rect.height,effect:desc.textContent,
+          fits:card.scrollHeight<=card.clientHeight+1 && desc.scrollHeight<=desc.clientHeight+1,
+          actions:action.getBoundingClientRect().bottom<=innerHeight,
+          frame,transparentShell:shells.get(frame),
+          arch:getComputedStyle(card.querySelector('.tenno-mod-image')).clipPath.startsWith('shape(')
+        });
+        if(results.length===2)dialog.click();else action.click();
+        await later();
+        results.at(-1).focusReturned=document.activeElement===tile && !document.querySelector('dialog.tenno-item-dialog-backdrop');
+      }
+    }
+  } catch(error){results.push({error:String(error)})}
+  await fetch('/result',{method:'POST',body:JSON.stringify(results)});
+}
+
+test('inventory dialog renders real ranks, fits the screen and keeps all actions accessible',{
+  skip:!process.env.TENNO_CHROMIUM && 'Set TENNO_CHROMIUM to a Chromium browser executable'
+},async t=>{
+  const ui=path.resolve(__dirname,'..');
+  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'tenno-frame-'));
+  t.after(()=>fs.rm(temp,{force:true,recursive:true}));
+  const dist=path.join(temp,'dist');
+  await execFile(process.execPath,[path.join(ui,'node_modules/vite/bin/vite.js'),'build','--outDir',dist],{cwd:ui});
+  const html=(await fs.readFile(path.join(dist,'index.html'),'utf8')).replace('<head>','<head><script src="/fixture.js"></script>');
+  let acceptResult;
+  const server=http.createServer(async(req,res)=>{
+    const pathname=new URL(req.url,'http://localhost').pathname;
+    if(pathname==='/result' && req.method==='POST'){
+      const chunks=[];for await(const chunk of req) chunks.push(chunk);
+      res.end();acceptResult(JSON.parse(Buffer.concat(chunks).toString()));return
+    }
+    if(pathname==='/'){res.setHeader('content-type','text/html');res.end(html);return}
+    if(pathname==='/fixture.js'){res.setHeader('content-type','application/javascript');res.end(`(${installFixture})()`);return}
+    try {
+      const ext=path.extname(pathname);
+      res.setHeader('content-type',({'.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml'})[ext]||'application/octet-stream');
+      res.end(await fs.readFile(path.join(dist,pathname)));
+    } catch {res.statusCode=404;res.end()}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  for(const height of [680,600]){
+    const child=spawn(process.env.TENNO_CHROMIUM,[
+      '--headless','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-background-networking',
+      '--no-first-run',`--user-data-dir=${path.join(temp,'profile-'+height)}`,
+      `--window-size=1080,${height}`,`http://127.0.0.1:${server.address().port}/`
+    ],{stdio:'ignore'});
+    let timer;
+    const exited=new Promise(resolve=>child.once('close',resolve));
+    let rows;
+    try {
+      rows=await new Promise((resolve,reject)=>{
+        acceptResult=resolve;
+        timer=setTimeout(()=>reject(new Error('Inventory scenario timed out in renderer')),20000);
+        child.once('error',reject);exited.then(()=>reject(new Error('Browser exited before the inventory scenario finished')));
+      });
+    } finally {clearTimeout(timer);child.kill();await exited}
+    assert.equal(rows.length,10,JSON.stringify(rows.at(-1)));
+    for(const row of rows){
+      const {rarity,rank,limit}=row;
+      assert.ok(row.compact && row.explicitAccess && row.modal && row.focusReturned && row.sidebarClean,JSON.stringify(row));
+      assert.equal(row.theme,rarity);assert.equal(row.pips,limit);assert.equal(row.filled,rank);
+      assert.equal(row.stage,rank===0?'base':rank===limit?'max':'ranked');
+      assert.ok(row.fits && row.actions && row.arch && row.transparentShell,JSON.stringify(row));
+      assert.ok(row.frame.includes(`/mod-frames/${rarity}.svg`));
+      assert.ok(row.effect.includes(`+${10*(1+rank)}%`) && !row.effect.includes('DT_'));
+      const expected=height===680?418:390;
+      assert.equal(row.height,expected);assert.ok(Math.abs(row.width-expected*232/418)<.1);
+    }
+  }
+});

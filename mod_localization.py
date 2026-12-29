@@ -11,6 +11,7 @@ import os
 import re
 import time
 import threading
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -131,7 +132,7 @@ def _read_response(request, opener, *, timeout, max_bytes=MAX_RESPONSE):
     return json.loads(raw.decode('utf-8-sig'))
 
 
-def load_mod_russian(mod_refs, *, file=CACHE_FILE, opener=None, now=None):
+def load_mod_russian(mod_refs, *, file=CACHE_FILE, opener=None, now=None, cache_only=False):
     """Load the dedicated WFCD locale pack once and keep a reusable subset.
 
     Cache format 2 stores *all* translated records (not just one selected item),
@@ -142,7 +143,10 @@ def load_mod_russian(mod_refs, *, file=CACHE_FILE, opener=None, now=None):
     now=time.time() if now is None else now
     wanted={_ref(x) for x in mod_refs}
     file=Path(file)
-    with _DOWNLOAD_LOCK:
+    # A foreground guide lookup may read the atomically replaced file while a
+    # background download is in progress.
+    lock = nullcontext() if cache_only else _DOWNLOAD_LOCK
+    with lock:
         existing={}
         cache_fresh=False
         try:
@@ -153,6 +157,8 @@ def load_mod_russian(mod_refs, *, file=CACHE_FILE, opener=None, now=None):
         except (OSError,ValueError,UnicodeError):
             pass
         matched={key:value for key,value in existing.items() if key in wanted}
+        if cache_only:
+            return matched
         if cache_fresh:
             mod_ru_log('catalog.cache',result='fresh',detail=f'wanted={len(wanted)} matched={len(matched)}')
             return matched

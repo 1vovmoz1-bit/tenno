@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import queue
+import platform
 import threading
 import time
 from dataclasses import replace
@@ -34,8 +35,9 @@ from world_events import fetch_worldstate
 from worldstate_diagnostics import log_world, log_world_start
 from wfm_trade import WFMTradeClient, MarketUncertainError, requiem_candidates, publish_batch
 from wfm_presence import WFMStatusClient, STATUS_LABELS
-from relic_scanner import DEFAULT_ROI, validate_roi, recognize_rewards_adaptive, catalog_index, best_catalog_match
-from relic_auto import RelicAutoMonitor, is_warframe_foreground
+from relic_scanner import DEFAULT_ROI, validate_roi, verify_ocr_runtime, catalog_index, best_catalog_match
+from relic_auto import RelicAutoMonitor, is_warframe_foreground, warframe_client_bounds
+from diagnostics import log_folder, log_event
 from relic_prices import RelicPriceCache
 from inventory_prices import InventoryPriceCache
 from relic_contents import get_relic_contents
@@ -79,6 +81,15 @@ def string(value, limit=160, label='Параметр'):
     return value.strip()
 
 
+class _RelicEvents:
+    """Tag messages so stopped monitors cannot publish into a later session."""
+    def __init__(self, events):
+        self.events = events
+
+    def put(self, event):
+        self.events.put((self, *event))
+
+
 class Engine:
     def __init__(self):
         self.lock = threading.RLock()
@@ -114,7 +125,7 @@ class Engine:
         self.tail = ChatLogTail()
         self.relic_events = queue.Queue()
         self.relic_roi = DEFAULT_ROI
-        self.relic_monitor = None
+        self._init_relic_settings()
         self.relic_prices = RelicPriceCache(on_update=self._on_relic_price)
         self.presence = WFMStatusClient(lambda name, detail: send({'event': 'presence', 'value': {'name': name, 'detail': detail}}))
         threading.Thread(target=self._watch_relic_events, name='tenno-relic-events', daemon=True).start()
@@ -154,6 +165,7 @@ class Engine:
                             self.market_by_slug = {entry['slug']:entry for entry in cached if entry.get('slug')}
                             self._bind_catalog()
                         catalog_index(cached)
+                        self._reconcile_relic_auto()
                         send({'event':'relic_catalog_ready','value':{'count':len(cached),'source':'disk'}})
                 except (OSError, ValueError, UnicodeError):
                     pass
@@ -173,6 +185,7 @@ class Engine:
                     self.market_by_slug = {entry['slug']:entry for entry in data if entry.get('slug')}
                     catalog_index(self.catalog)
                     self._bind_catalog()
+                self._reconcile_relic_auto()
                 self.relic_prices.schedule(self.relic_prices.recent(12))
             else:
                 data, errors = resolve_metadata()
@@ -193,6 +206,10 @@ class Engine:
                 'source': source, 'inventory': self.inventory(),
                 'orders': self._order_rows() if source == 'wfm' and self.orders else None}})
         except Exception:
+            if source == 'wfm' and not self.catalog:
+                with self._relic_lock:
+                    self._catalog_failed = True
+                    self._reconcile_relic_auto()
             # Automatic cache refresh must never prevent other operations.
             send({'event': 'public_cache_error', 'value': {
                 'source': source, 'message': 'Не удалось обновить публичный справочник; повторим при следующем запуске'}})
@@ -354,7 +371,7 @@ class Engine:
                                              not self.snapshot.verified_for_trading),
                     'catalog_count': len(self.catalog), 'auto': self.auto,
                     'synced': self.snapshot.synced_utc if self.snapshot else '',
-                    'orders_count': len(self.orders)}
+                    'orders_count': len(self.orders), 'relic_auto': self._relic_status()}
 
     def _item(self, key):
         with self.lock:
@@ -416,7 +433,19 @@ class Engine:
     def item_database(self, args):
         from item_database import load_database, market_links, with_progress
         # Public WFCD read-only catalog; never modify trading inventory.
-        rows, failed = load_database(refresh=args.get('refresh') is True)
+        local_only = args.get('local_only') is True
+        stale = []
+        rows, failed = load_database(refresh=args.get('refresh') is True, local_only=local_only, stale=stale)
+        # Reuse the existing WFCD Russian locale pack, keyed by canonical asset ID.
+        from mod_localization import load_mod_russian
+        from item_metadata import _normalized_ref
+        refs = [_normalized_ref(row['ref']) for row in rows if row['ref'].startswith('/Lotus/')]
+        if refs:
+            translations = load_mod_russian(refs, cache_only=local_only or bool(failed) or bool(stale))
+            for row in rows:
+                localized = translations.get(_normalized_ref(row['ref']), {})
+                if localized.get('name_ru'):
+                    row['name_ru'] = localized['name_ru']
         with self.lock:
             market = list(self.catalog)
             snapshot = self.snapshot
@@ -429,7 +458,7 @@ class Engine:
                 pass
         rows = market_links(rows, market)
         rows, known = with_progress(rows, snapshot)
-        return {'items': rows, 'failed': failed, 'progress_known': known,
+        return {'items': rows, 'failed': failed, 'stale': sorted(stale), 'progress_known': known,
                 'synced': snapshot.synced_utc if snapshot else ''}
 
     def sync_catalog(self, _):
@@ -440,6 +469,7 @@ class Engine:
             self.market_by_slug = {entry['slug']:entry for entry in rows if entry.get('slug')}
             catalog_index(self.catalog)
             self._bind_catalog()
+        self._reconcile_relic_auto()
         return self.inventory()
 
     def metadata_refresh(self, _):
@@ -713,13 +743,22 @@ class Engine:
         with self.lock: self.orders = orders
         return {'orders': self._order_rows(), 'state':self.state()}
 
+    def _after_order_mutation(self, confirmation):
+        # The WFM client already verified the write; reloading the display
+        # list is independent and must not invite a second mutation.
+        try:
+            return {**self.orders_list({}), 'mutation_confirmed': True}
+        except Exception:
+            return {'mutation_confirmed': True, 'refresh_warning':
+                    f'{confirmation}, но список не удалось загрузить. Обнови ордера, не повторяй действие.'}
+
     def update_order(self, args):
         oid = string(args.get('id'), 128, 'ID ордера')
         price = args.get('platinum'); qty = args.get('quantity')
         if price is not None: number(price, 1, 900000, 'Цена')
         if qty is not None: number(qty, 1, 9999, 'Количество')
         self.trade.update_order(oid, platinum=price, quantity=qty)
-        return self.orders_list({})
+        return self._after_order_mutation('Ордер обновлён')
 
     def close_order(self, args):
         oid = string(args.get('id'), 128, 'ID ордера')
@@ -729,13 +768,13 @@ class Engine:
         self.trade.close_order(oid, qty)
         self.journal.add('wfm_changed', order_id=oid,operation='close',before=before,
                          quantity=qty,status='confirmed')
-        return self.orders_list({})
+        return self._after_order_mutation('Обмен подтверждён')
 
     def delete_order(self, args):
         oid = string(args.get('id'),128,'ID ордера')
         self.trade.delete_order(oid)
         self.journal.add('wfm_changed',order_id=oid,operation='delete',status='confirmed')
-        return self.orders_list({})
+        return self._after_order_mutation('Ордер удалён')
 
     def publish(self, args):
         key = string(args.get('key'),600,'Предмет')
@@ -863,29 +902,95 @@ class Engine:
             raise ValueError('WebSocket WFM ещё не готов; подожди подключения')
         return {'requested': status, 'server_confirmation': False}
 
+    def _init_relic_settings(self):
+        self._relic_lock = threading.RLock()
+        self._relic_prefs = log_folder().parent / 'relic-auto.json'
+        self.relic_monitor = self._manual_monitor = self._relic_source = None
+        self._catalog_failed = False
+        self._relic_error = ''
+        self._relic_opening = None
+        self._relic_slugs = set()
+        try:
+            prefs = json.loads(self._relic_prefs.read_text(encoding='utf-8'))
+            self._relic_wanted = isinstance(prefs, dict) and prefs.get('enabled') is True
+        except (OSError, ValueError):
+            self._relic_wanted = False
+        self._relic_stage = 'waiting_catalog' if self._relic_wanted else 'off'
+
+    def _relic_status(self):
+        return {'enabled': self._relic_wanted, 'running': self.relic_monitor is not None,
+                'state': self._relic_stage, 'error': self._relic_error}
+
+    def _new_relic_monitor(self):
+        self._relic_source = _RelicEvents(self.relic_events)
+        return RelicAutoMonitor(self._relic_source, catalog_getter=lambda: self.catalog,
+                                roi_getter=lambda: self.relic_roi,
+                                screen_fallback_getter=lambda: True, structured_events=True)
+
+    def _stop_relic_monitor(self):
+        self._relic_source = None
+        for monitor in (self.relic_monitor, self._manual_monitor):
+            if monitor is not None:
+                monitor.stop()
+        self.relic_monitor = self._manual_monitor = None
+        if self._relic_opening is not None:
+            log_event('relic', 'closed', details={'code':self._relic_opening, 'target':'stopped'})
+            send({'event': 'relic_closed', 'value': {'opening_id': self._relic_opening, 'reason': 'stopped'}})
+        self._relic_opening = None
+        self._relic_slugs.clear()
+
+    def _reconcile_relic_auto(self):
+        """One persistent user preference, at most one running monitor."""
+        with self._relic_lock:
+            if self.stopping.is_set() or not self._relic_wanted or self.relic_monitor is not None:
+                return
+            self._relic_error = ''
+            if not self.catalog:
+                self._relic_stage = 'catalog_error' if self._catalog_failed else 'waiting_catalog'
+                if self._catalog_failed:
+                    self._relic_error = 'Нет каталога WFM. Обнови каталог после подключения к сети.'
+            else:
+                try:
+                    if platform.system() != 'Windows':
+                        raise RuntimeError('Автосканер доступен только на Windows')
+                    verify_ocr_runtime()
+                    if self._manual_monitor is not None:
+                        self._stop_relic_monitor()
+                    monitor = self._new_relic_monitor()
+                    self._relic_stage = 'starting'
+                    monitor.start()
+                    self.relic_monitor = monitor
+                except Exception as exc:
+                    self._stop_relic_monitor()
+                    self._relic_stage = 'error'
+                    self._relic_error = str(exc)[:200] if isinstance(exc, RuntimeError) else 'Не удалось запустить OCR.'
+                    log_event('relic', 'start_failed', details={'code': type(exc).__name__})
+            send({'event': 'relic_auto_status', 'value': self._relic_status()})
+
     def relic_scan(self, args):
         if not self.catalog:
             raise ValueError('Сначала загрузи каталог WFM')
-        if os.name != 'nt':
+        if platform.system() != 'Windows':
             raise ValueError('Сканирование экрана работает только на Windows')
-        if args.get('game_only') and not is_warframe_foreground():
-            raise ValueError('Для сканирования горячей клавишей открой Warframe')
-        from PIL import ImageGrab
-        start=time.monotonic()
-        frame = ImageGrab.grab(all_screens=False)
-        try:
-            matches=recognize_rewards_adaptive(frame,self.catalog,self.relic_roi)
-        finally:
-            del frame  # Never persist a screenshot or send it to Electron.
-        result=self._relic_match_rows(matches)
-        self.relic_prices.schedule([m.slug for m in matches if m.slug], urgent=True)
-        return {'matches':result, 'scan_ms':round((time.monotonic()-start)*1000)}
+        if not is_warframe_foreground():
+            raise ValueError('Для сканирования открой Warframe и нажми Ctrl+Shift+R')
+        verify_ocr_runtime()
+        with self._relic_lock:
+            if self.relic_monitor is None and self._manual_monitor is None:
+                self._manual_monitor = self._new_relic_monitor()
+            monitor = self.relic_monitor or self._manual_monitor
+        # Both routes publish through the same event queue. A late IPC response
+        # must never reopen an overlay that was already closed during OCR.
+        result = monitor.scan_manual()
+        return {'opening_id': result.get('opening_id'), 'scan_ms': result.get('scan_ms')}
 
     def _relic_match_rows(self, matches):
         rows=[]
         for slot, match in enumerate(matches):
             row=asdict(match)
+            row.pop('raw', None)  # OCR fragments may contain player names
             row['slot']=slot
+            row['nonmarket']=bool(not match.slug and match.name and match.problem == 'Нет рынка')
             row['market']=self.relic_prices.snapshot(match.slug)
             # Use the already loaded public WFM catalog; never fetch artwork
             # inside OCR or persist inventory images. The overlay loads up to
@@ -899,7 +1004,12 @@ class Engine:
         return rows
 
     def _on_relic_price(self, slug, price):
-        send({'event':'relic_prices', 'value':{'slug':slug,'market':price}})
+        with self._relic_lock:
+            opening = self._relic_opening if slug in self._relic_slugs else None
+            if opening:
+                log_event('relic', 'price', details={'code': opening, 'target': slug,
+                          'result': price.get('status')})
+            send({'event':'relic_prices', 'value':{'slug':slug,'market':price,'opening_id':opening}})
 
     def relic_roi_set(self, args):
         region = validate_roi(args.get('roi'))
@@ -907,60 +1017,88 @@ class Engine:
         return {'roi': list(region)}
 
     def relic_auto(self, args):
-        enabled=args.get('enabled')
+        enabled = args.get('enabled')
         if type(enabled) is not bool:
             raise ValueError('Некорректный переключатель')
-        if enabled:
-            if not self.catalog:
-                raise ValueError('Для OCR нужен каталог WFM')
-            if os.name != 'nt':
-                raise ValueError('Автосканер доступен только на Windows')
-            if self.relic_monitor is None:
-                self.relic_monitor=RelicAutoMonitor(self.relic_events,
-                    catalog_getter=lambda: self.catalog,
-                    roi_getter=lambda:self.relic_roi,
-                    # EE.log reward signals vary; use guarded visual detection
-                    # only while Warframe is focused (no game memory or input).
-                    screen_fallback_getter=lambda:True)
-                self.relic_monitor.start()
-        else:
-            if self.relic_monitor is not None:
-                self.relic_monitor.stop()
-                self.relic_monitor=None
-        return {'enabled':enabled}
+        with self._relic_lock:
+            try:
+                self._relic_prefs.parent.mkdir(parents=True, exist_ok=True)
+                temp = self._relic_prefs.with_suffix('.tmp')
+                temp.write_text(json.dumps({'enabled': enabled}), encoding='utf-8')
+                temp.replace(self._relic_prefs)
+            except OSError as exc:
+                raise ValueError('Не удалось сохранить настройку автосканера') from exc
+            self._relic_wanted = enabled
+            if enabled:
+                self._reconcile_relic_auto()
+            else:
+                self._stop_relic_monitor()
+                self._relic_stage, self._relic_error = 'off', ''
+                send({'event': 'relic_auto_status', 'value': self._relic_status()})
+            return self._relic_status()
+
+    def _relay_relic_event(self, source, name, data):
+        with self._relic_lock:
+            if source is not self._relic_source or self.stopping.is_set():
+                return
+            if name == 'relic_auto_status':
+                if self.relic_monitor is not None:
+                    self._relic_stage = str(data)[:40]
+                    send({'event': 'relic_auto_status', 'value': self._relic_status()})
+                return
+            if name == 'relic_auto_error':
+                send({'event': 'notice', 'value': str(data)[:200]})
+                return
+            opening = data['opening_id']
+            timing = {key: data[key] for key in ('capture_ms', 'guard_ms', 'ocr_ms', 'scan_ms',
+                      'detection_ms', 'visible_ms', 'signal_ms') if type(data.get(key)) is int}
+            phase = data.get('phase', 'unknown')
+            outcome = []
+            for slot, match in enumerate(data.get('matches', [])):
+                if match.slug:
+                    result = self.relic_prices.snapshot(match.slug)
+                    kind = 'quote' if result.get('sell') is not None else 'no_quote'
+                else:
+                    kind = 'nonmarket' if match.name else 'unknown'
+                outcome.append(f'{slot}={kind}')
+            log_event('relic', phase, details={
+                'code': opening, 'component': data.get('origin'), 'target': data.get('reason', ''),
+                'attempt': data.get('signal', ''),
+                'result': ','.join(outcome), 'runtime': timing, 'frozen': bool(getattr(sys,'frozen',False))})
+            if name == 'relic_auto_rejected':
+                return
+            if name == 'relic_auto_closed':
+                if self._relic_opening == opening:
+                    self._relic_opening = None
+                    self._relic_slugs.clear()
+                    send({'event': 'relic_closed', 'value': {'opening_id':opening, 'reason':data.get('reason')}})
+                return
+            pending = name == 'relic_auto_started'
+            if not pending and name not in ('relic_auto_detected', 'relic_auto_unreadable'):
+                return
+            if not pending and self._relic_opening != opening:
+                return
+            matches = data.get('matches') or []
+            rows = self._relic_match_rows(matches)
+            self._relic_opening = opening
+            self._relic_slugs = {m.slug for m in matches if m.slug}
+            value = {k:data[k] for k in ('opening_id','origin','geometry','scan_ms','detection_ms','detected_at_ms','phase') if k in data}
+            value.update(pending=pending, matches=rows, ocr_error=phase == 'unreadable')
+            send({'event':'relic', 'value':value})
+            if self._relic_slugs:
+                self.relic_prices.schedule(sorted(self._relic_slugs), urgent=True)
 
     def _watch_relic_events(self):
-        """Separate 150ms relic response from the 1.2s game-trade polling."""
         while not self.stopping.is_set():
             try:
-                name, data = self.relic_events.get(timeout=.15)
+                entry = self.relic_events.get(timeout=.15)
             except queue.Empty:
                 continue
             try:
-                if name == 'relic_auto_started':
-                    send({'event':'relic','value':{'matches':[], 'origin':str(data)[:20],
-                                                 'pending':True}})
-                elif name == 'relic_auto_detected':
-                    _catalog, matches, origin, *timing = data
-                    # Local price lookup must never block recognition or UI.
-                    send({'event':'relic','value':{'matches':self._relic_match_rows(matches),
-                          'origin':origin, 'scan_ms':timing[0] if timing else None,
-                          'detection_ms':timing[1] if len(timing)>1 else None}})
-                    self.relic_prices.schedule([m.slug for m in matches if m.slug], urgent=True)
-                elif name == 'relic_auto_unreadable':
-                    # The log confirmed a reward screen but OCR failed.
-                    # Do not keep the overlay hidden or invent reward names.
-                    send({'event':'relic','value':{'matches':[], 'origin':data or 'log',
-                                                 'ocr_error':True}})
-                elif name == 'relic_auto_closed':
-                    # Relic lifecycle must not interfere with market publishing.
-                    send({'event':'relic_closed','value':{'reason':str(data)[:40]}})
-                elif name == 'relic_auto_status':
-                    send({'event':'relic_auto_status','value':{'state':str(data)[:40]}})
-                elif name == 'relic_auto_error':
-                    send({'event':'notice','value':str(data)[:200]})
+                self._relay_relic_event(*entry)
             except Exception as exc:
-                send({'event':'notice','value':'Ошибка обработки реликвий: '+str(exc)[:170]})
+                log_event('relic','bridge_failed',details={'code':type(exc).__name__})
+                send({'event':'notice','value':'Ошибка обработки наград. Проверь журнал реликвий.'})
 
     def _watch_game(self):
         while not self.stopping.wait(1.2):
@@ -1006,7 +1144,8 @@ class Engine:
         self.pool.submit(attempt)
 
     def dispatch(self, command, args):
-        funcs={'status':lambda a:self.state(), 'inventory':lambda a:self.inventory(),
+        funcs={'game_bounds':lambda a:warframe_client_bounds(),
+               'status':lambda a:self.state(), 'inventory':lambda a:self.inventory(),
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
@@ -1024,15 +1163,49 @@ class Engine:
 
     def shutdown(self):
         self.stopping.set()
-        if self.relic_monitor:self.relic_monitor.stop()
+        with self._relic_lock:
+            self._stop_relic_monitor()
         self.relic_prices.stop()
         self.presence.disconnect()
         self.pool.shutdown(wait=False,cancel_futures=True)
         self.trade.disconnect()
 
 
+ENGINE_VERSION = '0.6.5-beta.4'
+
+
+def check_ocr():
+    """Installer / source self-test. No Engine, IPC, network or screen capture."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        from relic_scanner import verify_ocr_runtime, read_reward_slot, normalize_name
+
+        executable = Path(verify_ocr_runtime()).resolve()
+        frozen = bool(getattr(sys, 'frozen', False))
+        if frozen:
+            bundled = Path(sys.executable).resolve().parent / 'tools' / 'tesseract'
+            if (executable != bundled / 'tesseract.exe' or
+                    Path(os.environ.get('TESSDATA_PREFIX', '')).resolve() != bundled / 'tessdata'):
+                raise RuntimeError('Движок не использует встроенный Tesseract и модели')
+
+        # Use the normal per-slot reader on two programmatically drawn titles.
+        # Windows 10/11 includes Arial. DejaVu Sans covers source runs on Linux.
+        font = ImageFont.truetype('arial.ttf' if os.name == 'nt' else 'DejaVuSans.ttf', 34)
+        for language, label in (('rus', 'Глефа Прайм'), ('eng', 'Glaive Prime')):
+            image = Image.new('RGB', (380, 76), (13, 20, 28))
+            ImageDraw.Draw(image).text((14, 5), label, font=font, fill=(215, 172, 111))
+            if normalize_name(read_reward_slot(image)) != normalize_name(label):
+                raise RuntimeError(f'Тестовая подпись на языке {language} не распознана')
+        send({'check':'relic_ocr', 'ok':True, 'frozen':frozen,
+              'version':ENGINE_VERSION, 'languages':['rus','eng']})
+        return 0
+    except (RuntimeError, ImportError, OSError) as exc:
+        send({'check':'relic_ocr', 'ok':False, 'error':str(exc)})
+        return 1
+
+
 def main():
-    log_world_start('0.6.5-beta.4')
+    log_world_start(ENGINE_VERSION)
     engine = Engine()
     send({'event':'ready','value':engine.state()})
     engine.start_public_cache()
@@ -1061,9 +1234,16 @@ def main():
                     log_world('bridge_task_error', stage='world', error_type=type(exc).__name__)
                 send({'id':request_id,'ok':False,'error':str(exc)[:500]})
 
-        engine.pool.submit(task)
+        # Guide activation must re-check the foreground window without
+        # waiting behind slow catalog, inventory or network operations.
+        if cmd == 'game_bounds':
+            task()
+        else:
+            engine.pool.submit(task)
     engine.shutdown()
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--check-ocr']:
+        sys.exit(check_ocr())
     main()

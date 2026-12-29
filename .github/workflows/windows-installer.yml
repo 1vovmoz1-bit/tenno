@@ -35,12 +35,10 @@ jobs:
       - name: Electron unit tests
         shell: pwsh
         run: npm test --prefix electron_ui
-      - name: Build NSIS installer (PyInstaller + Electron + OCR)
+      # The builder validates win-unpacked before publishing and removing release_stage.
+      - name: Build NSIS installer and smoke-test Electron, frozen Python and bilingual OCR
         shell: pwsh
         run: python tenno_windows_builder.py installer
-      - name: Smoke-test unpacked Electron/Python/OCR runtime
-        shell: pwsh
-        run: python scripts/smoke_windows_bundle.py electron_ui/release_stage/win-unpacked
       - name: Upload standalone Windows installer
         uses: actions/upload-artifact@v4
         with:

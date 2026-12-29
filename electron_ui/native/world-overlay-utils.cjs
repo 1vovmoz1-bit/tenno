@@ -3,23 +3,41 @@ const fs=require('node:fs');
 const path=require('node:path');
 const DEFAULT='Control+Shift+O';
 // Only keys with explicit modifiers are allowed so gameplay movement remains untouched.
-function validHotkey(value){
-  if(typeof value!=='string'||value.length>40)return false;
-  const normalized=value.trim();
-  return /^(?:(?:Control|Alt|Shift)\+){2,}(?:[A-Z]|F(?:[1-9]|1[0-2]))$/.test(normalized) &&
-    normalized.includes('Control+') && normalized.includes('Shift+') &&
-    normalized!=='Control+Shift+R';
+function normalizeHotkey(value){
+  if(typeof value!=='string'||value.length>40)return '';
+  const parts=value.trim().toUpperCase().split('+');
+  const key=parts.pop();
+  if(!/^(?:[A-Z]|F(?:[1-9]|1[0-2]))$/.test(key))return '';
+  const mods=parts.map(part=>part==='CTRL'?'CONTROL':part);
+  if(new Set(mods).size!==mods.length || !mods.includes('CONTROL') || !mods.includes('SHIFT') ||
+     mods.some(mod=>!['CONTROL','SHIFT','ALT'].includes(mod)))return '';
+  const normalized=(mods.includes('ALT')?'Control+Alt+Shift+':'Control+Shift+')+key;
+  return normalized==='Control+Shift+R'?'':normalized;
 }
-function loadHotkey(dir){
+function rebindHotkey({value,old,other,active,register,save,unregister}){
+  const key=normalizeHotkey(value);
+  if(!key)return {ok:false,error:'Нужно Ctrl+Shift и буква или F1–F12. Ctrl+Shift+R открывает награды.'};
+  if(key===other)return {ok:false,error:'Сочетание назначено другому оверлею'};
+  if(key===old && active)return {ok:true,hotkey:key};
+  if(!register(key))return {ok:false,error:'Сочетание занято другой программой'};
+  try{save(key);}
+  catch{unregister(key);return {ok:false,error:'Не удалось сохранить клавишу'};}
+  if(active && old!==key)unregister(old);
+  return {ok:true,hotkey:key};
+}
+const validHotkey=value=>!!normalizeHotkey(value);
+const GUIDE_DEFAULT='Control+Shift+G';
+function loadHotkey(dir,guide=false){
   try{
-    const value=JSON.parse(fs.readFileSync(path.join(dir,'world-overlay-hotkey.json'),'utf8')).hotkey;
-    return validHotkey(value)?value:DEFAULT;
-  }catch{return DEFAULT;}
+    const filename=guide?'guide-hotkey.json':'world-overlay-hotkey.json';
+    const value=JSON.parse(fs.readFileSync(path.join(dir,filename),'utf8')).hotkey;
+    return normalizeHotkey(value)||(guide?GUIDE_DEFAULT:DEFAULT);
+  }catch{return guide?GUIDE_DEFAULT:DEFAULT;}
 }
-function saveHotkey(dir,value){
+function saveHotkey(dir,value,guide=false){
   if(!validHotkey(value))throw new Error('invalid_overlay_hotkey');
   fs.mkdirSync(dir,{recursive:true});
-  const dest=path.join(dir,'world-overlay-hotkey.json');
+  const dest=path.join(dir,guide?'guide-hotkey.json':'world-overlay-hotkey.json');
   const temp=dest+'.tmp';
   fs.writeFileSync(temp,JSON.stringify({hotkey:value}),'utf8');
   fs.renameSync(temp,dest);
@@ -42,4 +60,4 @@ function safeWorldOverlay(payload,now=Math.floor(Date.now()/1000)){
     }));
   return {cycles,fissures,now};
 }
-module.exports={DEFAULT,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay};
+module.exports={DEFAULT,GUIDE_DEFAULT,normalizeHotkey,rebindHotkey,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay};

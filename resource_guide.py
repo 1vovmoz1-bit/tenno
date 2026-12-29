@@ -23,7 +23,7 @@ MINERALS: dict[str, dict] = {}
 FISH_GROUPS = '''
 E;Озеро;День;;Mawfish
 E;Озеро;День и ночь;;Charc Eel
-E;Озеро;Ночь;Norg Bait;Norg
+E;Озеро · место с рябью на воде;Ночь;Norg Bait;Norg
 E;Пруды;День;;Yogwun,Khut-Khut
 E;Пруды;День и ночь (чаще ночью);;Mortus Lungfish
 E;Пруды;Ночь;Cuthol Bait;Cuthol
@@ -62,9 +62,9 @@ for line in FISH_GROUPS.strip().splitlines():
         key = name.casefold()
         if key in FISH:
             raise ValueError('Duplicate fish guide entry: ' + name)
-        FISH[key] = {'guide_category': 'Fish', 'zone': ZONES[zone], 'habitat': habitat,
+        FISH[key] = {'name': name, 'guide_category': 'Fish', 'zone': ZONES[zone], 'habitat': habitat,
                      'phase': phase, 'bait': bait or 'Не требуется',
-                     'equipment': SPEARS[zone], 'guide_source': FISH_SOURCE,
+                     'equipment': 'Копьё Peram (Хай-Лук)' if key == 'norg' else SPEARS[zone], 'guide_source': FISH_SOURCE,
                      'search_alias': FISH_ALIASES.get(key, '')}
 
 # zone;category;rarity;names. Cambion Drift ore veins are yellow, not red.
@@ -98,11 +98,14 @@ for line in MINERAL_GROUPS.strip().splitlines():
         key = name.casefold()
         if key in MINERALS:
             raise ValueError('Duplicate mineral guide entry: ' + name)
-        MINERALS[key] = {'guide_category': category, 'zone': ZONES[zone],
+        MINERALS[key] = {'name': name, 'guide_category': category, 'zone': ZONES[zone],
                          'habitat': vein, 'phase': 'В любое время',
                          'equipment': 'Sunpoint Plasma Drill (Смоукфингер, Фортуна)',
                          'rarity': rarity, 'guide_source': MINING_SOURCE,
-                         'search_alias': ''}
+                         'search_alias': {'pyrol':'Пирол', 'azurite':'Азурит'}.get(key, '')}
+        refined = {'pyrol': 'Pyrotic Alloy', 'azurite': 'Tear Azurite'}.get(key)
+        if refined:
+            MINERALS[key]['refinement'] = refined
 
 
 def guide_for(category: str, name: str) -> dict | None:

@@ -19,7 +19,7 @@ test('Overview has a single editable pair of price and quantity cards',()=>{
   assert.match(card,/id="overview-order-quantity-input"[^>]+bind:value=\{quantity\}/);
   assert.match(card,/tenno-currency-icon-platinum/);
   assert.match(card,/onclick=\{\(\)=>orderAction\('update'\)\}/);
-  assert.match(card,/disabled=\{!!busy\|\|!overviewOrderSaveReady\}/);
+  assert.match(card,/disabled=\{!!staleOrdersWarning\|\|!!busy\|\|!overviewOrderSaveReady\}/);
   assert.match(card,/Подтвердить сохранение/);
   assert.doesNotMatch(app,/overviewOrderMode/);
 });

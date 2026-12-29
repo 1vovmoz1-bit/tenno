@@ -1,11 +1,9 @@
-/**
- * Temporary opt-in wheel diagnostics. Ctrl+Shift+D toggles the trace panel.
- * Existing scrolling logic is untouched. Remove after identifying the cause.
- */
-export function installWorkspaceWheel(workspace) {
+/** Let Chromium handle normal scrolling. Hand off only at nested scroll boundaries. */
+export function installWorkspaceWheel(workspace, styleOf) {
   if (!workspace) return {destroy() {}};
   const doc = workspace.ownerDocument;
-  const view = doc.defaultView;
+  const view = doc?.defaultView;
+  const style = styleOf || (el => view.getComputedStyle(el));
   const receiver = view || workspace;
   let panel = null;
   let count = 0;
@@ -44,17 +42,27 @@ export function installWorkspaceWheel(workspace) {
         '\nскролл-контейнер: ' + (nativeScroller?.className || 'не обнаружен');
       render();
     }
-    if (!event.deltaY || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const target = event.target;
-    if (target?.closest?.('.sidebar, [role="dialog"], .tenno-item-dialog-backdrop')) return;
-    const bounds = workspace.getBoundingClientRect();
-    if (event.clientX < bounds.left || event.clientX > bounds.right ||
-        event.clientY < bounds.top || event.clientY > bounds.bottom) return;
+    if (!event.cancelable || !event.deltaY || event.ctrlKey || event.metaKey ||
+        event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    const target = getTarget(event);
+    if (!target || !workspace.contains(target) ||
+        target.closest?.('select, textarea, input[type="number"], [role="dialog"], .tenno-item-dialog-backdrop')) return;
+
+    // An inner panel with space left must remain independently scrollable.
+    let boundary = false;
+    for (let node = target; node && node !== workspace; node = node.parentElement) {
+      const room = node.scrollHeight - node.clientHeight;
+      if (room <= 0 || !/^(auto|scroll|overlay)$/.test(style(node).overflowY)) continue;
+      if (event.deltaY > 0 ? node.scrollTop < room - 0.5 : node.scrollTop > 0.5) return;
+      boundary = true;
+    }
+    if (!boundary) return;
     const max = workspace.scrollHeight - workspace.clientHeight;
     if (max <= 0) return;
-    const pixels = event.deltaY * (event.deltaMode === 1 ? 48 : event.deltaMode === 2 ? workspace.clientHeight : 2.5);
+    const pixels = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? workspace.clientHeight : 1);
     const next = Math.max(0, Math.min(max, workspace.scrollTop + pixels));
-    if (event.cancelable) event.preventDefault();
+    if (next === workspace.scrollTop) return;
+    event.preventDefault();
     workspace.scrollTop = next;
     render();
   }
@@ -71,10 +79,10 @@ export function installWorkspaceWheel(workspace) {
     render();
   }
   receiver.addEventListener('wheel', onWheel, {capture:true, passive:false});
-  doc.addEventListener('keydown', onKey, true);
+  doc?.addEventListener('keydown', onKey, true);
   return {destroy() {
     receiver.removeEventListener('wheel', onWheel, true);
-    doc.removeEventListener('keydown', onKey, true);
+    doc?.removeEventListener('keydown', onKey, true);
     panel?.remove();
     unsubscribeNative?.();
   }};

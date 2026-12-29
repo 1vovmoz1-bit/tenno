@@ -18,6 +18,7 @@ export function sanitizeModCardText(value) {
   return String(value ?? '')
     .replace(/<br\s*\/?>/gi,'\n')
     .replace(/<\/?[a-z][a-z0-9_:-]*(?:\s[^>]*)?>/gi,'')
+    .replace(/\{DT_[A-Z0-9_]+_COLOR\}|\[DT_[A-Z0-9_]+_COLOR\]|\|DT_[A-Z0-9_]+_COLOR\||\bDT_[A-Z0-9_]+_COLOR\b/g,'')
     .replace(/\s+([,.;:!?])/g,'$1')
     .replace(/[ \t]{2,}/g,' ')
     .trim();
@@ -39,7 +40,7 @@ export function modFusionPips(item) {
  * achieved ranks. Never invent an upper limit or call the card maxed.
  */
 export function modUnverifiedRankTicks(item) {
-  if (modFusionPips(item).length) return [];
+  if (Number.isInteger(item?.fusion_limit)) return [];
   const rank=item?.rank;
   if (!Number.isInteger(rank) || rank<1 || rank>15) return [];
   return Array.from({length:rank},()=>true);

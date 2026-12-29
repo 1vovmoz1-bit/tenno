@@ -11,5 +11,5 @@ const viteStyleHmr = {
 export default defineConfig({
   plugins: [svelte(), viteStyleHmr],
   base: './',
-  build: {outDir: 'dist', emptyOutDir: true},
+  build: {outDir: 'dist', emptyOutDir: true, rollupOptions: {input: ['index.html', 'game-guide.html']}},
 });

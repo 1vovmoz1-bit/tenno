@@ -22,7 +22,7 @@ function createHarness(){
     ]);
     const css=new Set(['unresolved']);
     return {
-      dataset:{},
+      dataset:{},style:{},
       classList:{
         toggle(name,active){if(active)css.add(name);else css.delete(name);},
         contains(name){return css.has(name);},
@@ -132,7 +132,7 @@ test('game reward overlay exposes close-on-scene-exit lifecycle',()=>{
   assert.match(main,/function hideRelicOverlay\(\)/);
   assert.match(main,/event\.event==='relic_closed'/);
   assert.match(main,/hideRelicOverlay\(\)/);
-  assert.match(main,/area\.height\*\.51/);
+  assert.match(main,/relicLayout\(payload\.geometry/);
 });
 
 
@@ -183,4 +183,114 @@ test('pending and recognized events reuse one Electron window',()=>{
   const main=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
   assert.match(main,/if\(relicOverlay && !relicOverlay\.isDestroyed\(\)\)/);
   assert.match(main,/relicOverlay\.webContents\.send\('relic-rewards',state\)/);
+});
+
+const {relicLayout,relicSession}=require('./relic-layout.cjs');
+
+test('client pixel centres survive offset, secondary monitor and DPI conversion',()=>{
+  for(const [width,height] of [[1920,1080],[2560,1440]]){
+    for(const scale of [1,1.25])for(const count of [1,2,3,4]){
+      const client={x:-width+50,y:80,width,height};
+      const slots=Array.from({length:count},(_,slot)=>({
+        slot,x:width/2+(slot-(count-1)/2)*height*.253,y:height*.488,
+      }));
+      const area={x:-2200,y:64,width:width/scale,height:height/scale};
+      const result=relicLayout({client,slots},box=>{assert.deepEqual(box,client);return area;});
+      assert.equal(result.cards.length,count);
+      assert.equal(result.bounds.y,area.y+Math.round(slots[0].y/scale));
+      result.cards.forEach((card,i)=>{
+        const center=result.bounds.x+card.left+card.width/2;
+        assert.ok(Math.abs(center-area.x-slots[i].x/scale)<=1);
+        assert.ok(i===0 || result.cards[i-1].left+result.cards[i-1].width<card.left);
+      });
+    }
+  }
+  assert.equal(relicLayout({client:null},()=>{}),null);
+});
+
+test('one opening owns pending, partial result, updates and closure',()=>{
+  const {cards,receive,update,status}=createHarness();
+  const session=relicSession();
+  const placement=[0,1,2].map(slot=>({slot,left:300*slot+4,width:292}));
+  const start={opening_id:'one',pending:true,placement,matches:[]};
+  const done={...start,pending:false,matches:[
+    {slot:0,slug:'part',name:'Первая',market:{sell:13}},
+    {slot:1,problem:'Не распознано'},
+    {slot:2,slug:'part',name:'Третья',market:{sell:13}}]};
+  assert.equal(session.accept(done),false);
+  assert.ok(session.accept(start));receive(start);
+  assert.match(status.textContent,/РАСПОЗНАВАНИЕ/);
+  assert.equal(cards[3].hidden,true);
+  assert.ok(session.accept(done));receive(done);
+  assert.equal(cards[2].style.left,'604px');
+  assert.match(status.textContent,/2 \/ 3/);
+  assert.equal(cards[1].querySelector('.sell').textContent,'—');
+  session.close();
+  assert.equal(session.accept(done),false);
+  const next={...start,opening_id:'two',placement:placement.slice(0,2)};
+  assert.ok(session.accept(next));receive(next);
+  assert.equal(session.matches('one'),false);
+  assert.equal(session.accept(done),false);
+  receive({...next,pending:false,matches:[done.matches[0],{slot:1,nonmarket:true,name:'Чертёж Формы'}]});
+  update({opening_id:'one',slug:'part',market:{sell:111}});
+  assert.equal(cards[0].querySelector('.sell').textContent,'13');
+  assert.equal(cards[1].querySelector('.name').textContent,'Чертёж Формы');
+  assert.equal(cards[1].querySelector('.sell').textContent,'—');
+  assert.equal(cards[2].hidden,true);
+  update({opening_id:'two',slug:'part',market:{sell:18}});
+  assert.equal(cards[0].querySelector('.sell').textContent,'18');
+});
+
+test('pending, first useful paint, one click-through window and late OCR after close',()=>{
+  const {EventEmitter}=require('node:events');
+  const src=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
+  const windows=[],errors=[];
+  const ui=createHarness();
+  class Overlay extends EventEmitter{
+    constructor(options){
+      super();
+      this.options=options;
+      this.webContents=new EventEmitter();
+      this.webContents.isLoading=()=>this.loading;
+      this.webContents.send=(channel,payload)=>{
+        assert.equal(channel,'relic-rewards');
+        ui.receive(payload);
+      };
+      this.loading=true;
+      windows.push(this);
+    }
+    loadFile(){return Promise.resolve();}
+    setBounds(box){this.bounds=box;}
+    setAlwaysOnTop(){}
+    setIgnoreMouseEvents(value){this.clickThrough=value;}
+    showInactive(){this.visible=true;}
+    isDestroyed(){return this.closed;}
+    close(){this.closed=true;}
+  }
+  const ctx={relicOverlay:null,relicOverlayState:null,relicOverlayTimer:null,
+    rewardSession:relicSession(),relicLayout,screen:{screenToDipRect:(_,box)=>box},
+    path,__dirname,app:{isPackaged:true},currencyIconUrls:()=>({}),BrowserWindow:Overlay,
+    emit:(...values)=>errors.push(values),setTimeout:()=>1,clearTimeout(){}};
+  vm.runInNewContext(src.slice(src.indexOf('function hideRelicOverlay()'),src.indexOf('function alertTrade(')),ctx);
+  const event={opening_id:'test',geometry:{client:{x:-1920,y:80,width:1920,height:1080},
+    slots:[{slot:0,x:960,y:540}]},matches:[],pending:true};
+  ctx.showRelicOverlay(event);
+  const win=windows[0];
+  assert.equal(win.options.focusable,false);
+  assert.equal(win.clickThrough,true);
+  assert.ok(win.options.x<0);
+  const done={...event,pending:false,matches:[{slot:0,name:'Награда',slug:'part',market:{sell:13}}]};
+  ctx.showRelicOverlay(done);
+  win.loading=false;
+  win.webContents.emit('did-finish-load');
+  win.emit('ready-to-show');
+  assert.equal(win.visible,true);
+  assert.equal(ui.cards[0].querySelector('.sell').textContent,'13');
+  assert.equal(ui.cards[0].classList.contains('best'),true);
+  assert.equal(ui.cards[1].hidden,true);
+  ctx.hideRelicOverlay();
+  ctx.showRelicOverlay(done);
+  assert.equal(win.closed,true);
+  assert.equal(windows.length,1);
+  assert.deepEqual(errors,[]);
 });

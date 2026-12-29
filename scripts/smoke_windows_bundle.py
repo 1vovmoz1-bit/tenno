@@ -15,9 +15,29 @@ import threading
 import tempfile
 
 
-def verify_unpacked(folder: Path):
+def verify_frozen_ocr(engine, env, expected_version):
+    # Older engines ignored CLI options and could send a perfectly valid IPC
+    # ready event. A successful exit alone is insufficient to identify them.
+    proc = subprocess.run([str(engine), '--check-ocr'], input=b'', capture_output=True,
+                          timeout=45, cwd=str(engine.parent), env=env)
+    try:
+        data = json.loads(proc.stdout)
+    except (UnicodeError, ValueError):
+        data = {}
+    if (proc.returncode or not isinstance(data, dict) or data.get('check') != 'relic_ocr'
+            or data.get('ok') is not True or data.get('frozen') is not True
+            or data.get('languages') != ['rus', 'eng'] or data.get('version') != expected_version):
+        error = data.get('error', '') if isinstance(data, dict) else ''
+        raise RuntimeError(f'Frozen engine failed bilingual OCR check for {expected_version}. {error}')
+    print(f'PASS: frozen engine {expected_version} recognized Russian and English reward titles')
+
+
+def verify_unpacked(folder: Path, expected_version: str | None = None):
     from tesseract_bundle import valid_payload
-    folder = Path(folder)
+    folder = Path(folder).resolve()
+    if expected_version is None:
+        manifest = Path(__file__).resolve().parents[1] / 'electron_ui' / 'package.json'
+        expected_version = json.loads(manifest.read_text(encoding='utf-8'))['version']
     app = folder / 'TENNO TRADE Desktop.exe'
     asar = folder / 'resources' / 'app.asar'
     engine = folder / 'resources' / 'tenno_engine' / 'tenno_engine.exe'
@@ -29,16 +49,11 @@ def verify_unpacked(folder: Path):
         raise RuntimeError('Bundled OCR models or executable missing: '+str(ocr))
     env = os.environ.copy()
     env['TESSDATA_PREFIX'] = str(ocr/'tessdata')
-    result = subprocess.run([str(ocr/'tesseract.exe'), '--list-langs'],
-                            capture_output=True, text=True, errors='replace', timeout=20, env=env)
-    languages = set((result.stdout + '\n' + result.stderr).split())
-    if result.returncode or not {'eng', 'rus'} <= languages:
-        raise RuntimeError('Bundled OCR failed to run with eng+rus: '+result.stdout+' '+result.stderr)
-    print('PASS: Tesseract executable / eng+rus models')
     diagnostic_root=tempfile.TemporaryDirectory(prefix='tenno_smoke_diag_')
     # The frozen engine must write its new diagnostics into the expected
     # LOCALAPPDATA location without touching the user's real installation.
     env['LOCALAPPDATA']=diagnostic_root.name
+    verify_frozen_ocr(engine, env, expected_version)
     pipe = subprocess.Popen([str(engine)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, cwd=str(engine.parent), env=env,
                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -101,10 +116,11 @@ def verify_unpacked(folder: Path):
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('unpacked_dir',type=Path)
+    parser.add_argument('--expected-version')
     args=parser.parse_args()
     # This imported module lives in source root, one level above scripts/.
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-    verify_unpacked(args.unpacked_dir)
+    verify_unpacked(args.unpacked_dir, args.expected_version)
 
 if __name__ == '__main__':
     main()
