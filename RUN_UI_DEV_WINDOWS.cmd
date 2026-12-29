@@ -1,7 +1,8 @@
 @echo off
 setlocal EnableExtensions
 cd /d "%~dp0"
-title TENNO TRADE - live Svelte UI
+title TENNO TRADE - Source UI
+rem Default: cached production renderer. Pass --dev for Vite hot reload.
 set "PY_EXE=python"
 set "PY_ARG="
 python -c "import sys; sys.exit(not (sys.version_info >= (3,11) and sys.maxsize > 2**32))" >nul 2>&1
@@ -39,12 +40,22 @@ call npm install --no-audit --no-fund --prefer-offline
 if errorlevel 1 goto :error
 :ready
 if not exist "node_modules\electron\dist\electron.exe" (echo Electron runtime missing. Run npm ci in electron_ui and retry. & goto :error)
-echo Starting source app with Vite hot reload.
 rem Optional legacy WebView2 login host: python build_native_webview2.py (run separately).
+if /i "%~1"=="--dev" goto :dev
+if not "%~1"=="" (echo Usage: RUN_UI_DEV_WINDOWS.cmd [--dev] & goto :error)
+set "TENNO_VITE_DEV_SERVER="
+node scripts\source-launcher.cjs --build-only
+if errorlevel 1 goto :error
+echo Starting production source app.
+"node_modules\electron\dist\electron.exe" .
+if errorlevel 1 goto :error
+exit /b 0
+:dev
+echo Starting source app with Vite hot reload.
 node scripts\dev-launcher.cjs
 if errorlevel 1 goto :error
 exit /b 0
 :error
-echo Could not start live UI.
+echo Could not start source UI.
 pause
 exit /b 1
