@@ -1,32 +1,81 @@
-<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="232" height="418" viewBox="0 0 232 418" fill="none">
-<!-- Transparent ornamental shell. The structural rim replaces the old CSS bevels;
-     the central void belongs to live artwork, Russian text, rank and fusion slots. -->
-<defs>
-<linearGradient id="edge" x1="0" y1="0" x2="232" y2="390" gradientUnits="userSpaceOnUse">
-<stop stop-color="#20303a"/><stop offset=".11" stop-color="#c4e2eb"/>
-<stop offset=".20" stop-color="#739bad"/><stop offset=".35" stop-color="#f0fcff"/>
-<stop offset=".46" stop-color="#739bad"/><stop offset=".65" stop-color="#20303a"/>
-<stop offset=".87" stop-color="#c4e2eb"/><stop offset="1" stop-color="#20303a"/>
-</linearGradient>
-<linearGradient id="bevel" x1="0" y1="0" x2="1" y2="1">
-<stop stop-color="#f0fcff"/><stop offset=".25" stop-color="#739bad"/>
-<stop offset=".57" stop-color="#20303a"/><stop offset=".83" stop-color="#c4e2eb"/>
-<stop offset="1" stop-color="#111f28"/>
-</linearGradient>
-</defs>
-<!-- No second arch: CSS housing bevel is replaced by this single hollow forged arch. -->
-<path fill-rule="evenodd" d="M116 2 C166 2 206 16 221 43 C226 51 230 62 230 78 L230 392 Q230 416 207 417 H25 Q2 416 2 392 V78 C2 62 6 51 11 43 C26 16 66 2 116 2 Z M116 12 C158 12 195 23 207 47 C214 56 218 65 218 79 L218 389 Q218 404 205 405 H27 Q14 404 14 389 V79 C14 65 18 56 25 47 C37 23 74 12 116 12 Z" fill="url(#edge)" stroke="#111f28" stroke-width=".9"/>
-<path d="M19 59 C28 31 63 8 116 8 C169 8 204 31 213 59" stroke="#f0fcff" stroke-width="1.25" opacity=".78"/>
-<path d="M23 56 C42 29 74 17 116 17 C158 17 190 29 209 56" stroke="#20303a" stroke-width="2" opacity=".72"/>
-<!-- Rails are attached only to the outermost 5px; the structural rim itself is wider. -->
-<path d="M10 64 L17 49 L26 41 L23 61 L14 75 Z M222 64 L215 49 L206 41 L209 61 L218 75 Z" fill="url(#bevel)" stroke="#20303a" stroke-width=".8"/>
-<path d="m8 94 V369 M224 94 V369" stroke="#f0fcff" stroke-width="1.1" opacity=".63"/>
-<path d="M11 85 V396 M221 85 V396" stroke="#20303a" stroke-width="1.25" opacity=".7"/>
-<path d="M25 50 L32 37 L48 28 L63 22 M207 50 L200 37 L184 28 L169 22" stroke="url(#edge)" stroke-width="2"/><path d="M28 40 L41 30 L51 27 M204 40 L191 30 L181 27" stroke="#69b9d2" stroke-width="1.3" opacity=".8"/><path d="m5 169 L11 175 V192 L5 196 M227 169 L221 175 V192 L227 196" fill="url(#bevel)" stroke="#69b9d2" stroke-width=".7"/><path d="m6 239 L10 247 L6 254 M226 239 L222 247 L226 254" stroke="#69b9d2" stroke-width="1.1"/>
-<path d="m4 255 L10 250 L10 265 L4 271 Z M228 255 L222 250 L222 265 L228 271 Z" fill="url(#bevel)" opacity=".9"/>
-<path d="m5 382 L16 394 L23 404 L17 413 L6 403 Z M227 382 L216 394 L209 404 L215 413 L226 403 Z" fill="url(#bevel)" opacity=".68" stroke="#20303a" stroke-width=".7"/>
-<path d="M14 409 Q22 415 40 414 H192 Q210 415 218 409" stroke="#f0fcff" stroke-width=".95" opacity=".34"/>
-<path d="M110 14 L116 8 L122 14 L116 19 Z" fill="url(#bevel)" stroke="#20303a" stroke-width=".7"/>
-<path d="M113 14 H119" stroke="#f0fcff" stroke-width=".8"/>
+  <!-- Transparent ornamental shell. The openings expose live artwork and captions. -->
+  <defs>
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1" gradientTransform="rotate(18 .5 .5)">
+      <stop stop-color="#eef5f3"/><stop offset=".14" stop-color="#bfccd0"/>
+      <stop offset=".32" stop-color="#879ba3"/><stop offset=".48" stop-color="#35444a"/>
+      <stop offset=".67" stop-color="#576a72"/><stop offset=".85" stop-color="#bfccd0"/><stop offset="1" stop-color="#576a72"/>
+    </linearGradient>
+    <linearGradient id="rail">
+      <stop stop-color="#172326"/><stop offset=".17" stop-color="#879ba3"/><stop offset=".29" stop-color="#eef5f3"/>
+      <stop offset=".39" stop-color="#879ba3"/><stop offset=".64" stop-color="#576a72"/>
+      <stop offset=".80" stop-color="#35444a"/><stop offset=".91" stop-color="#bfccd0"/><stop offset="1" stop-color="#172326"/>
+    </linearGradient>
+    <linearGradient id="lip" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#eef5f3"/><stop offset=".16" stop-color="#bfccd0"/><stop offset=".36" stop-color="#576a72"/>
+      <stop offset=".58" stop-color="#172326"/><stop offset=".80" stop-color="#879ba3"/><stop offset="1" stop-color="#35444a"/>
+    </linearGradient>
+    <radialGradient id="medallion" cx=".46" cy=".2" r=".92">
+      <stop stop-color="#eef5f3"/><stop offset=".36" stop-color="#69b9d2"/><stop offset=".76" stop-color="#879ba3"/><stop offset="1" stop-color="#35444a"/>
+    </radialGradient>
+    <g id="arch-half" stroke-linejoin="round">
+      <!-- Crown, voussoir and springer are cast separately; narrow gaps are their joints. -->
+      <path d="M66 10 Q81 3 103 2.3 L101.3 7.1 Q81 7.5 68 13.6 L65 13.5 Z" fill="url(#face)" stroke="#172326" stroke-width=".7"/>
+      <path d="M68.3 10 Q83 4.7 99.3 3.8" stroke="#eef5f3" stroke-width=".82"/>
+      <path d="M62.9 11.6 L63.7 15.1 Q45.8 22.2 29.7 34.8 L25.4 35.6 L28.3 30 Q44.4 17.5 59.7 11.3 Z" fill="url(#face)" stroke="#172326" stroke-width=".8"/>
+      <path d="M31.8 29.9 Q45 19.7 58.2 14.8" stroke="#bfccd0" stroke-width="1"/>
+      <path d="M27.2 31.7 L24.3 37.5 L15.3 41.8 L10.7 53.9 L6.5 58.7 L7.8 49.6 Q12 39.9 22.6 32.7 Z" fill="url(#face)" stroke="#172326" stroke-width=".8"/>
+      <path d="M10.2 48.7 L14.1 41.9 L20.3 37.1" stroke="#eef5f3" stroke-width=".8"/>
+      <path d="M7.1 65.7 Q13.4 46.3 28.5 36.3 Q65 11.5 102.3 10.1" stroke="#576a72" stroke-width="1.25"/>
+    </g>
+    <g id="post">
+      <path d="M6.6 55.8 L10.7 49.8 L10 143.5 L8.1 152.2 L8.1 353.3 L10.8 358.5 L9.3 364.2 L5 361 L3.6 352.5 V153 L5.8 145 Z" fill="url(#rail)" stroke="#172326" stroke-width=".7"/>
+      <path d="M6.3 149 L8.6 144 L8.6 140.5 L5.2 145.7 L3.6 151.3 L3.6 176 L4.9 172.7 Z" fill="url(#face)" stroke="#172326" stroke-width=".55"/>
+      <path d="M12.8 217.1 L14 220.1 V352.6 L16.5 358.7 L13.2 355.2 L11.9 351.6 V223.1 Z" fill="url(#rail)"/>
+      <path d="M8.8 353.7 L10 356.5 L10 210.9 L9.5 208.5" stroke="#879ba3" stroke-width=".75"/>
+    </g>
+    <g id="foot">
+      <path d="M3.9 359.2 L8.3 364.3 L9.1 382.5 Q10.6 397.8 30.3 405.9 L38.2 407.2 L43.9 412.8 L39.8 416 L28 413.5 Q7.7 407.4 4.7 394.1 L3.2 382.1 Z" fill="url(#face)" stroke="#172326" stroke-width="1"/>
+      <path d="M6.7 374.6 L7.2 383.3 Q8.7 398.7 29.6 407.9 L37.6 409.1" stroke="#bfccd0" stroke-width="1.05"/>
+      <path d="M5.5 392 Q9.2 406.5 29 412 L33.5 412.2" stroke="#35444a" stroke-width="1.35"/>
+      <path d="M11 379.7 L15.1 385 L16.3 389 Q22.3 397.9 35.8 401.4 H56.4 L60.3 406.1 H36.2 Q17.7 400.9 11.7 388.7 Z" fill="url(#face)" stroke="#172326" stroke-width=".75"/>
+    </g>
+  </defs>
+
+  <g id="arch">
+    <use href="#arch-half"/><use href="#arch-half" transform="translate(232) scale(-1 1)"/>
+    <path d="M101.4 2.7 Q116 -.7 130.6 2.7 L128.4 7.2 L123.6 7.4 L120.2 9.5 H111.8 L108.4 7.4 L103.6 7.2 Z" fill="url(#medallion)" stroke="#35444a" stroke-width=".8"/>
+    <path d="M105 3.2 Q116 1.5 127 3.2" stroke="#eef5f3" stroke-width="1"/>
+  </g>
+
+  <g id="side-posts">
+    <use href="#post"/><use href="#post" transform="translate(232) scale(-1 1)"/>
+  </g>
+
+  <g id="rank-plate">
+    <path d="M11.5 55.4 L18.2 40.1 L24.9 37.8 H36.1 L33.3 40.6 H23.1 L17.3 50.2 Z M220.5 55.4 L213.8 40.1 L207.1 37.8 H195.9 L198.7 40.6 H208.9 L214.7 50.2 Z" fill="url(#face)" stroke="#172326" stroke-width=".7"/>
+    <path d="M33.2 38.8 H198.8" stroke="#789098" stroke-width=".8"/>
+  </g>
+
+  <g id="art-bezel">
+    <path fill-rule="evenodd" d="M116 42 C175 42 218.5 53.3 218.5 76.2 V210.7 Q218.5 220.2 208.8 220.2 H23.2 Q13.5 220.2 13.5 210.7 V76.2 C13.5 53.3 57 42 116 42 Z M116 44.6 C57.8 44.6 16.1 55.7 16.1 76.4 V210.4 Q16.1 217.8 23.4 217.8 H208.6 Q215.9 217.8 215.9 210.4 V76.4 C215.9 55.7 174.2 44.6 116 44.6 Z" fill="url(#face)" stroke="#172326" stroke-width=".55"/>
+    <path d="M16.5 73.8 C21.4 52.3 69 44 116 44 S210.6 52.3 215.5 73.8 M16.1 210.2 Q16.1 217.8 23.4 217.8 H208.6 Q215.9 217.8 215.9 210.2" stroke="#bfccd0" stroke-width=".65"/>
+  </g>
+
+  <g id="type-plate">
+    <path d="M5 351.8 L11.3 358.8 Q15.3 363.4 18.5 361.9 L26.6 355.4 H205.4 L213.5 361.9 Q216.7 363.4 220.7 358.8 L227 351.8 L226.4 358.4 L219.3 366 Q215.8 369.1 212.7 366.6 L204.3 359 H27.7 L19.3 366.6 Q16.2 369.1 12.7 366 L5.6 358.4 Z" fill="url(#face)" stroke="#172326" stroke-width=".85"/>
+    <path d="M26.9 356.7 H205.1" stroke="#eef5f3" stroke-width=".7"/>
+    <path d="M12.5 369.5 L18.4 377.4 H213.6 L219.5 369.5 L215 380 H17 Z" fill="url(#lip)" stroke="#172326" stroke-width=".6"/>
+  </g>
+  <g id="fusion-base">
+    <use href="#foot"/><use href="#foot" transform="translate(232) scale(-1 1)"/>
+    <path d="M39 407.3 H193 L189.4 410.7 H42.6 Z M42.9 413.2 H189.1 L187.6 415.7 H44.4 Z" fill="url(#lip)" stroke="#172326" stroke-width=".55"/>
+    <path d="M56.6 401.6 L60.4 404.4 H171.6 L175.4 401.6" stroke="#879ba3" stroke-width="1"/>
+  </g>
+
+  <g id="inlays">
+    <path d="M109.8 5.4 L116 2.3 L122.2 5.4 L116 8.4 Z M24 369.2 L28.2 366.7 L32.4 369.2 L28.2 371.7 Z M199.6 369.2 L203.8 366.7 L208 369.2 L203.8 371.7 Z" fill="#69b9d2" stroke="#293d49" stroke-width=".65"/>
+    <path d="M110.9 5.3 L116 2.9 V5.4 Z M25.4 369.1 L28.2 367.5 V369.3 Z M201 369.1 L203.8 367.5 V369.3 Z" fill="#c1eef6"/>
+    <path d="M116 5.4 L121 5.3 L116 7.8 Z M28.2 369.3 H31.1 L28.2 371.1 Z M203.8 369.3 H206.7 L203.8 371.1 Z" fill="#398196"/>
+  </g>
 </svg>
