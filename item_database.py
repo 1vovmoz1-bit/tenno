@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
 
 from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
+from media_keys import validated_name
 from resource_guide import FISH, MINERALS, guide_for
 from catalog_sources_ru import PARTS, source_ru
 
@@ -26,6 +27,15 @@ MAX_CACHE = 4_000_000
 
 def _str(value, size=180):
     return value.strip()[:size] if isinstance(value, str) else ''
+
+
+def catalog_image_key(value):
+    """Only direct WFCD keys accepted by the existing catalogImage handler."""
+    key = validated_name(value)
+    if (key and '..' not in key and not key.lower().startswith('wfm/')
+            and key.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))):
+        return key
+    return ''
 
 
 def _locations(drops):
@@ -69,6 +79,8 @@ def _build_recipe(item):
         ingredient = {'id': ref, 'quantity': count}
         if name := _str(part.get('name')):
             ingredient['name'] = name
+        if image := catalog_image_key(part.get('imageName')):
+            ingredient['image'] = image
         ingredients.append(ingredient)
     output = item.get('buildQuantity', 1)
     if type(output) is not int or not 0 < output <= 10**9:
@@ -147,6 +159,7 @@ def compact(category, items):
         if category == 'Components':
             locations = _locations(item.get('drops'))
             result.append({'ref': ref, 'category': category, 'name': name, 'locations': locations,
+                           'image': catalog_image_key(item.get('imageName')),
                            'recipe': _build_recipe(item)})
             continue
         guide = guide_for(category, name) if category in ('Fish', 'Resources') else None
@@ -167,7 +180,7 @@ def compact(category, items):
         info = {
             'ref': ref, 'name': name,
             'category': guide['guide_category'] if guide else category,
-            'image': _str(item.get('imageName'), 220),
+            'image': catalog_image_key(item.get('imageName')),
             'prime': item.get('isPrime') is True or bool(re.search(r'\bPrime\b', name)),
             'description': description,
             'acquisition': (guide['zone'] + ' · ' + guide['habitat']) if guide else _acquisition(item),
@@ -190,18 +203,36 @@ def compact(category, items):
     return result
 
 
-def _cached_category(file):
+def _cached_category(file, *, ref_key='ref'):
     try:
         if file.stat().st_size > MAX_CACHE:
             return None
         rows = json.loads(file.read_text(encoding='utf-8'))
         if isinstance(rows, list) and rows and all(
                 isinstance(row, dict) and all(isinstance(row.get(key), str) and row[key]
-                for key in ('ref', 'category', 'name')) for row in rows):
+                for key in (ref_key, 'category', 'name')) for row in rows):
             return rows
     except (OSError, UnicodeError, ValueError):
         pass
     return None
+
+
+def cached_ingredient_art(refs):
+    """Resolve missing art in existing WFCD files without triggering refresh."""
+    from item_metadata import DATA_DIR
+    categories = {'Components', 'Resources', 'Misc'}
+    wanted = set(refs.values())
+    matches = {}
+    for category in wanted if wanted <= categories else categories:
+        path = DATA_DIR / (category + '.json')
+        for record in _cached_category(path, ref_key='uniqueName') or ():
+            key = _normalized_ref(record['uniqueName'])
+            if key not in refs or not (image := catalog_image_key(record.get('imageName'))):
+                continue
+            entry = (image, record['name'], category)
+            if matches.setdefault(key, entry) != entry:
+                matches[key] = None  # Do not resolve conflicting wrapper IDs by file order.
+    return matches
 
 
 def _read_category(category, directory, refresh=False, local_only=False, stale=None):

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
-from item_database import with_progress
+from item_database import catalog_image_key, with_progress
 from item_metadata import _normalized_ref
 
 if TYPE_CHECKING:
@@ -35,6 +35,8 @@ def _quantity(value, minimum=0):
 
 def _labels(row):
     labels = {}
+    if image := catalog_image_key(row.get('image')):
+        labels['image'] = image
     for key in ('name', 'name_ru', 'name_en', 'search_alias', 'search_aliases', 'aliases'):
         value = row.get(key)
         if isinstance(value, str) and value.strip():

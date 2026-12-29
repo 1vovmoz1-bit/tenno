@@ -33,16 +33,67 @@ def catalog():
 
 
 class CollectionProjection(unittest.TestCase):
-    def project(self, snapshot, rows=None):
+    def setUp(self):
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch('item_metadata.DATA_DIR', directory))
+
+    def project(self, snapshot, rows=None, metadata=None):
         engine = Engine.__new__(Engine)
         engine.lock, engine.snapshot = RLock(), snapshot
-        engine.metadata = {ORE.lower(): dict(category='Misc', name='Ore')}
+        engine.metadata = {ORE.lower(): dict(category='Misc', name='Ore')} if metadata is None else metadata
         with patch('item_database.load_database', return_value=(rows or catalog(), [])), \
                 patch('mod_localization.load_mod_russian',
                       return_value={GUN.lower(): dict(name_ru='Тест')}) as locale:
             result = engine.dispatch('collection_snapshot', {'local_only': True})
             self.assertTrue(locale.call_args.kwargs['cache_only'])
         return {row['id']: row for row in result['items']}, result
+
+    def test_artwork_uses_direct_component_inline_or_exact_metadata(self):
+        source = compact('Primary', [dict(name='Test', uniqueName=GUN, imageName='Gun.png',
+            components=[dict(uniqueName='/Lotus/StoreItems/Part', itemCount=1, imageName='Inline.png'),
+                        dict(uniqueName=ORE, itemCount=2, imageName='Resources/Ore.webp'),
+                        dict(uniqueName=BP, itemCount=1)])])
+        parts = compact('Components', [dict(name='Stock', uniqueName=PART, imageName='Stock.png')])
+        metadata = {BP.lower(): dict(imageName='blueprint.png', parentImageName='Gun.png')}
+        rows, _ = self.project(None, source + parts, metadata)
+        self.assertEqual([rows[key]['image'] for key in (GUN, PART, ORE, BP)],
+                         ['Gun.png', 'Stock.png', 'Resources/Ore.webp', 'blueprint.png'])
+        self.assertEqual(rows[GUN]['recipe']['ingredients'][0]['id'], PART)
+
+    def test_artwork_rejects_bad_keys_parent_images_and_name_only_matches(self):
+        metadata = {PART.lower(): dict(parentImageName='Gun.png'),
+                    '/lotus/unrelated': dict(name='Stock', imageName='Unrelated.png')}
+        for unsafe in ('../bad.png', '/bad.png', 'bad.svg', 'wfm/bad.png', 'https://x/bad.png',
+                       'bad.png?query', 'a' * 221 + '.jpg', 'a..png'):
+            source = catalog()
+            source[0]['image'] = unsafe
+            source[0]['recipe']['ingredients'][1]['image'] = unsafe
+            metadata[PART.lower()]['imageName'] = unsafe
+            rows, _ = self.project(None, source, metadata)
+            self.assertFalse(rows[GUN].get('image'))
+            self.assertFalse(rows[PART].get('image'))
+            self.assertNotIn(unsafe, json.dumps(rows, ensure_ascii=False))
+
+    def test_legacy_parts_reuse_existing_metadata_on_cold_start(self):
+        source = catalog()
+        for row in source:
+            row.pop('image', None)
+        with TemporaryDirectory() as tmp, patch('item_metadata.DATA_DIR', Path(tmp)), \
+                patch('item_metadata.urlopen') as network:
+            for category, ref, name, image in (
+                ('Components', '/Lotus/StoreItems/Part', 'Stock', 'Stock.png'),
+                ('Misc', ORE, 'Ore', 'Ore.png'),
+            ):
+                data = [dict(uniqueName=ref, name=name, category=category, imageName=image)]
+                (Path(tmp)/(category + '.json')).write_text(json.dumps(data), encoding='utf-8')
+            rows, _ = self.project(None, source, {})
+            self.assertEqual(rows[PART]['image'], 'Stock.png')
+            self.assertEqual(rows[ORE]['image'], 'Ore.png')
+            self.assertEqual(rows[ORE]['name'], 'Ore')
+            partial = {ORE.lower(): dict(name='Ore', category='Misc', imageName=None)}
+            rows, _ = self.project(None, source, partial)
+            self.assertEqual(rows[ORE]['image'], 'Ore.png')
+            network.assert_not_called()
 
     def test_exact_ownership_recipes_xp_and_sales_mapping(self):
         snapshot = snapshot_from_root({

@@ -2,6 +2,7 @@
 from collections import defaultdict
 
 from catalog_sources_ru import PARTS
+from item_database import cached_ingredient_art, catalog_image_key
 from item_metadata import _is_blueprint, _normalized_ref
 from .adapter import collection_items, _recipe
 
@@ -74,8 +75,26 @@ def _catalog(rows, metadata, cache_only):
                                   'category': category, 'name': name or ref}
                 pending.append((child, indexed[child]))
             part['id'] = indexed[child]['ref']
+            if not catalog_image_key(indexed[child].get('image')) and part.get('image'):
+                indexed[child]['image'] = part['image']
+    # Older catalogs kept only weapon art. The metadata index may also have
+    # selected a StoreItems wrapper without art over its exact asset record.
+    missing = {}
+    for key, row in indexed.items():
+        if not catalog_image_key(row.get('image')):
+            info = metadata.get(key, {})
+            row['image'] = catalog_image_key(info.get('imageName'))
+            if not row['image'] and key in parents:
+                missing[key] = info.get('category')
+    cached = cached_ingredient_art(missing)
     translations = load_mod_russian(indexed, cache_only=cache_only) if indexed else {}
     for key, row in indexed.items():
+        if cached.get(key):
+            row['image'], name, category = cached[key]
+            if row['name'] == row['ref']:
+                row['name'] = name
+                if category in ('Misc', 'Resources'):
+                    row['category'] = 'Resources'
         row['name_en'] = row.get('name_en') or row['name']
         ru = translations.get(key, {}).get('name_ru') or metadata.get(key, {}).get('name_ru')
         if ru:

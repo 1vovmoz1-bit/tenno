@@ -156,7 +156,6 @@
   .planning-host :global(.mast::after),.planning-host :global(.mast h1::before) {display:none}
   .planning-host :global(.mast h1),:global(.workspace:has(.planning-host)>footer) {display:none}
   .planning-host :global(.progress) {margin:0 auto 0 0;width:clamp(200px,24vw,310px)}
-  .planning-host :global(.collection .hero) {padding-top:18px}
   :global(#tenno-archive) .planning-host :global(.rp .detail) {padding:0}
   .planning-host :global(.rp .payout strong) {font-family:Cambria,serif}
   .planning-host :global(.rp .loot.reward) {background:none;border:0;border-bottom:1px solid #6e8b8b33;border-radius:0;font:13px/1.35 var(--tt-ui);color:var(--tt-paper);padding:3px 4px 3px 0;min-height:38px}
@@ -165,7 +164,6 @@
   .planning-host :global(.rp .drop-title) {padding:8px 0 2px}
   @container collection (min-width:760px) and (max-width:965px) {
     .planning-host :global(.panes) {grid-template-rows:max(466px,calc(100vh - var(--tt-mast) - 138px)) auto}
-    .planning-host :global(.collection .hero) {padding-top:14px}
   }
   .planning-host :global(.panes),.planning-host :global(.rp .body) {padding:0 0 6px}
   .planning-host :global(.panes>section) {background:var(--tt-slate);border-color:#9c865a88}
