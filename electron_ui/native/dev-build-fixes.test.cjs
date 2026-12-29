@@ -28,7 +28,12 @@ test('source launcher handles runtime dependencies and failures',()=>{
   assert.match(dev,/-m pip install -r requirements.txt/);
   assert.match(dev,/pytesseract, winotify/);
   assert.match(dev,/TENNO_PYTHON=%PY_EXE%/);
+  assert.match(dev,/if \/i "%~1"=="--dev" goto :dev/);
+  assert.match(dev,/set "TENNO_VITE_DEV_SERVER="/);
+  assert.match(dev,/node scripts\\source-launcher\.cjs --build-only/);
+  assert.match(dev,/node_modules\\electron\\dist\\electron\.exe" \./);
   assert.match(dev,/node scripts\\dev-launcher\.cjs/);
+  assert.ok(dev.indexOf('source-launcher.cjs --build-only')<dev.search(/^:dev\r?$/m));
   assert.match(dev,/exit \/b 1/);
   assert.match(read('scripts/CHECK_WINDOWS.cmd'),/scripts\\check_source\.py/);
 });
@@ -42,7 +47,7 @@ test('source launch and renderer build remain available without installer machin
   assert.match(vite,/input: \['index\.html', 'game-guide\.html'\]/);
   assert.match(main,/mainWindow\.loadFile\(/);
   assert.match(pkg.scripts['dev:desktop'],/dev-launcher\.cjs/);
-  assert.match(pkg.scripts.start,/npm run build && npm run electron/);
+  assert.match(pkg.scripts.start,/node scripts\/source-launcher\.cjs/);
   assert.equal(pkg.build,undefined);
   assert.equal(pkg.devDependencies['electron-builder'],undefined);
   assert.ok(!Object.keys(pkg.scripts).some(s=>/^(pack|dist):/.test(s)));

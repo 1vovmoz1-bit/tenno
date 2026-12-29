@@ -116,3 +116,37 @@ test('inventory images are transient and never written to disk',async()=>{
     assert.equal(calls.length,2);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 });
+
+test('protocol gate bounds active image buffers and skips cancelled queued requests',async()=>{
+  const {makeImageRequestGate,MAX_IMAGE_INFLIGHT}=require('./image-cache.cjs');
+  const gate=makeImageRequestGate(), releases=[];
+  let active=0,peak=0,calls=0;
+  function work(){calls++;active++;peak=Math.max(peak,active);
+    return new Promise(resolve=>releases.push(()=>{active--;resolve();}));
+  }
+  const first=Array.from({length:MAX_IMAGE_INFLIGHT},()=>gate(work));
+  const controller=new AbortController();
+  const aborted=gate(work,controller.signal);
+  const after=gate(work);
+  controller.abort();
+  await assert.rejects(aborted,{name:'AbortError'});
+  await Promise.resolve();
+  assert.equal(peak,MAX_IMAGE_INFLIGHT);
+  assert.equal(calls,MAX_IMAGE_INFLIGHT);
+  releases.shift()();
+  await first[0];
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls,MAX_IMAGE_INFLIGHT+1);
+  assert.equal(peak,MAX_IMAGE_INFLIGHT);
+  for(const release of releases)release();
+  await Promise.all([...first,after]);
+  await assert.rejects(gate(()=>{throw Error('fixture failure');}),/fixture failure/);
+  assert.equal(await gate(()=>42),42);
+});
+
+test('aborted image request neither reads a file nor begins a remote fetch',async()=>{
+  const controller=new AbortController();controller.abort();
+  const fetcher=()=>{throw Error('must not fetch');};
+  await assert.rejects(transientImage('test.png',{fetcher,signal:controller.signal}),{name:'AbortError'});
+  await assert.rejects(cachedImage('unused','test.png',{fetcher,signal:controller.signal}),{name:'AbortError'});
+});

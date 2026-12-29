@@ -15,6 +15,8 @@ on:
       - 'scripts/CHECK_WINDOWS.cmd'
       - 'scripts/check_source.py'
       - 'electron_ui/package*.json'
+      - 'electron_ui/scripts/*.cjs'
+      - 'electron_ui/native/source-launcher.test.cjs'
       - 'electron_ui/src/*.css'
       - 'electron_ui/native/main.cjs'
       - 'electron_ui/native/relic-overlay*'

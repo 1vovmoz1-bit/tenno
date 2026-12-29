@@ -13,7 +13,7 @@ const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
 const {loadMarketLoginPage}=require('./login-entry.cjs');
-const {cachedImage,transientImage,pruneImageCache,MAX_MAIN_CACHE_BYTES,MAX_DATABASE_CACHE_BYTES}=require('./image-cache.cjs');
+const {cachedImage,transientImage,pruneImageCache,makeImageRequestGate,MAX_MAIN_CACHE_BYTES,MAX_DATABASE_CACHE_BYTES}=require('./image-cache.cjs');
 const {nativeHostPath,availableNativeHost,runNativeHost}=require('./webview2-login.cjs');
 const fs=require('node:fs');
 const {clipboard}=require('electron');
@@ -501,6 +501,7 @@ app.whenReady().then(()=>{
     pruneImageCache(imageRoot,MAX_MAIN_CACHE_BYTES),
     pruneImageCache(databaseImageRoot,MAX_DATABASE_CACHE_BYTES)
   ]).catch(error=>console.warn('Image cache cleanup failed:',error.message));
+  const imageRequest=makeImageRequestGate();
   session.defaultSession.protocol.handle('tenno-image',async request=>{
     try{
       const parsed=new URL(request.url);
@@ -511,9 +512,13 @@ app.whenReady().then(()=>{
       const key=parsed.searchParams.get('key');
       const transient=parsed.searchParams.get('transient')==='1';
       const fetcher=(url,options)=>net.fetch(url,options);
-      const image=transient?await transientImage(key,{fetcher}):await cachedImage(root,key,{fetcher,maxBytes});
-      // Chromium must not keep an extra unbounded disk cache for these images.
-      return image?new Response(image.bytes,{headers:{'Content-Type':image.type,'Cache-Control':'no-store'}}):new Response('Not found',{status:404});
+      return await imageRequest(async()=>{
+        const signal=request.signal;
+        const image=transient?await transientImage(key,{fetcher,signal}):await cachedImage(root,key,{fetcher,maxBytes,signal});
+        signal?.throwIfAborted();
+        // Chromium must not keep an extra unbounded disk cache for these images.
+        return image?new Response(image.bytes,{headers:{'Content-Type':image.type,'Cache-Control':'no-store'}}):new Response('Not found',{status:404});
+      },request.signal);
     }catch{return new Response('Image unavailable',{status:503});}
   });
   initMarketAuth();
