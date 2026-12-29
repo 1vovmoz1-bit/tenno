@@ -9,6 +9,18 @@ from snapshot_cache import save_last_snapshot, load_last_snapshot
 
 
 class ItemDatabaseTest(unittest.TestCase):
+    def test_syndicate_labels_from_legacy_cache(self):
+        from item_database import _merge_sources
+        row = dict(acquisition='Steel Meridian, Valiant', _component_refs=['/barrel', '/stock'])
+        _merge_sources([row], [
+            dict(ref='/Barrel', name='Barrel', locations=['Arbiters of Hexis, Authentic']),
+            dict(ref='/Stock', name='Stock', locations=['Cephalon Suda, Intriguing']),
+        ])
+        self.assertEqual(row['acquisition'].splitlines(), [
+            'Стальной Меридиан · ранг 2', 'Ствол — Арбитры Гексиса · ранг 2',
+            'Приклад — Цефалон Суда · ранг 2',
+        ])
+
     def frame(self):
         return {'uniqueName':'/Lotus/Powersuits/Wukong/Wukong','name':'Wukong',
                 'isPrime':False,'imageName':'wukong.png',
@@ -20,6 +32,26 @@ class ItemDatabaseTest(unittest.TestCase):
         self.assertEqual(a['name'],'Wukong')
         b=compact('Primary',[{'uniqueName':'/Lotus/Weapons/Braton','name':'Braton'}])[0]
         self.assertEqual(b['acquisition'], '')
+
+    def test_database_locale_is_bound_by_game_ref_without_changing_search_names(self):
+        import threading
+        from electron_bridge import Engine
+        db = Engine.__new__(Engine)
+        db.lock = threading.RLock()
+        db.catalog = [{'slug':'unrelated'}]
+        db.snapshot = None
+        rows = compact('Primary', [dict(uniqueName='/Lotus/A', name='Corvas Prime', description='English'),
+                                   dict(uniqueName='/Lotus/B', name='Corvas', description='Other')])
+        localized = {'/lotus/a': {'name_ru':'Корвас Прайм', 'description_ru':'Пушка'}}
+        with patch('item_database.load_database', return_value=(rows, [])), \
+                patch('mod_localization.load_mod_russian', return_value=localized):
+            result = db.item_database({'local_only': True})
+        first, second = result['items']
+        self.assertEqual((first['name'], first['name_ru'], first['description_ru']),
+                         ('Corvas Prime', 'Корвас Прайм', 'Пушка'))
+        self.assertEqual(second['description_ru'], '')
+        self.assertIsNone(first['mastered'])
+        self.assertFalse(result['progress_known'])
 
     def test_components_resolve_exact_refs_and_deduplicate_refinements(self):
         from item_database import _merge_sources

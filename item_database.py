@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
 from resource_guide import FISH, MINERALS, guide_for
+from catalog_sources_ru import PARTS, source_ru
 
 CATEGORIES = ('Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
               'Arch-Melee', 'Archwing', 'SentinelWeapons', 'Fish', 'Resources')
@@ -81,14 +82,11 @@ def _acquisition(item):
 
 def _component_sources(rows):
     parts = {}
-    labels = {'Blueprint':'Чертёж', 'Chassis':'Каркас', 'Neuroptics':'Нейрооптика',
-              'Systems':'Система', 'Barrel':'Ствол', 'Receiver':'Ствольная коробка',
-              'Stock':'Приклад', 'Blade':'Клинок', 'Handle':'Рукоять', 'Link':'Связь'}
     for part in rows:
         key = _normalized_ref(part['ref'])
         locations = part.get('locations')
         if isinstance(locations, list) and all(isinstance(v, str) for v in locations):
-            parts[key] = labels.get(part['name'], part['name']) + ' — ' + ', '.join(locations)
+            parts[key] = PARTS.get(part['name'], part['name']) + ' — ' + ', '.join(map(source_ru, locations))
     return parts
 
 
@@ -97,7 +95,7 @@ def _merge_sources(rows, components):
     for row in rows:
         keys = row.pop('_component_refs', [])
         lines = list(dict.fromkeys(index[key] for key in keys if isinstance(key, str) and key in index))
-        hint = row.get('acquisition') or ''
+        hint = source_ru(row.get('acquisition') or '')
         # A stale pre-join cache can still be opened offline.
         if hint.startswith(('Точный способ получения не указан', 'Prime: чертежи и части')):
             hint = ''

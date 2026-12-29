@@ -557,6 +557,8 @@ class Engine:
                 localized = translations.get(_normalized_ref(row['ref']), {})
                 if localized.get('name_ru'):
                     row['name_ru'] = localized['name_ru']
+                # Exact game ID only. Keep the original name for EN search and WFM.
+                row['description_ru'] = localized.get('description_ru') or ''
         with self.lock:
             market = self.catalog  # installed as a whole; never mutated in place
             snapshot = self.snapshot
