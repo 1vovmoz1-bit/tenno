@@ -86,6 +86,8 @@ class RelicPriceCache:
         with self.lock:
             row = self._rows.get(slug)
             if row is None:
+                if self.clock() < self._fail_until.get(slug,0):
+                    return {'sell':None,'buy':None,'checked':None,'status':'unavailable'}
                 return {'sell':None,'buy':None,'checked':None,'status':'loading' if slug in self._pending else 'not_cached'}
             return {**row, 'status':'fresh' if self.clock()-row['checked'] < self.ttl else 'stale'}
 
@@ -151,6 +153,11 @@ class RelicPriceCache:
             except Exception:
                 with self.lock:
                     self._fail_until[slug] = self.clock() + RETRY_TTL
+                if self.on_update:
+                    try:
+                        self.on_update(slug, self.snapshot(slug))
+                    except Exception:
+                        pass
             finally:
                 with self.lock:
                     self._pending.pop(slug, None)

@@ -16,7 +16,7 @@ STAMP = UI / '_ui_build' / '.tenno_vite_sha256'
 
 def input_files(root: Path = ROOT) -> list[Path]:
     ui = root / 'electron_ui'
-    files = [ui / name for name in ('index.html', 'vite.config.js', 'package.json', 'package-lock.json')
+    files = [ui / name for name in ('index.html', 'game-guide.html', 'vite.config.js', 'package.json', 'package-lock.json')
              if (ui / name).is_file()]
     for dirname in ('src', 'public'):
         directory = ui / dirname
@@ -36,10 +36,15 @@ def fingerprint(root: Path = ROOT) -> str:
     return digest.hexdigest()
 
 
+def renderer_outputs_exist(ui: Path) -> bool:
+    return (ui / 'dist' / 'index.html').is_file() and (
+        not (ui / 'game-guide.html').is_file() or (ui / 'dist' / 'game-guide.html').is_file())
+
+
 def is_current(root: Path = ROOT) -> bool:
     ui = root / 'electron_ui'
     try:
-        return ((ui / 'dist' / 'index.html').is_file()
+        return (renderer_outputs_exist(ui)
                 and (ui / '_ui_build' / '.tenno_vite_sha256').read_text(encoding='ascii').strip() == fingerprint(root))
     except (OSError, UnicodeError):
         return False
@@ -51,8 +56,8 @@ def main(argv: list[str]) -> int:
         return 2
     if argv[1] == 'check':
         return 0 if is_current() else 1
-    if not (UI / 'dist' / 'index.html').is_file():
-        print('Vite dist/index.html missing: cannot record a successful build.')
+    if not renderer_outputs_exist(UI):
+        print('Vite renderer output missing: cannot record a successful build.')
         return 1
     STAMP.parent.mkdir(parents=True, exist_ok=True)
     STAMP.write_text(fingerprint(), encoding='ascii')

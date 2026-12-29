@@ -220,7 +220,7 @@ class Build:
             self.check((runtime/'tenno_engine.exe').is_file(), 'Installer payload lacks Python engine.')
             self.check(valid_payload(runtime/'tools'/'tesseract'), 'Installer payload lacks working OCR files.')
             self.run([sys.executable, str(ROOT/'scripts'/'smoke_windows_bundle.py'),
-                      str(STAGING/'win-unpacked')])
+                      str(STAGING/'win-unpacked'), '--expected-version', pkg['version']])
             RELEASE.mkdir(parents=True, exist_ok=True)
             final=RELEASE/candidate.name
             try:

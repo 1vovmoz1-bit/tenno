@@ -2,12 +2,16 @@
 
 Observes new lines in Warframe's EE.log with ordinary read-only file access.
 Does not inject, read game memory, modify files, send input, or access credentials.
-Visual fallback works exclusively on desktop screenshots while Warframe is focused.
+Visual fallback uses the foreground Warframe client area.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 import ctypes
+from contextlib import contextmanager
+import queue
+import threading
+import uuid
 import os
 from pathlib import Path
 import re
@@ -74,26 +78,82 @@ class RewardLogTail:
         return False
 
 
-def is_warframe_foreground() -> bool:
-    """Only examines the foreground window's executable name, never game memory."""
-    if os.name != 'nt':
-        return False
+def _warframe_hwnd(user32):
+    import psutil
+    from ctypes import wintypes
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return None
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    pid = wintypes.DWORD()
+    if not user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
+        return None
+    return hwnd if psutil.Process(pid.value).name().casefold() in GAME_EXECUTABLES else None
+
+
+@contextmanager
+def _physical_coordinates(user32):
+    # DPI awareness is thread-local. Never change the Electron process or the
+    # caller's coordinate system after measuring / capturing the game window.
+    change = user32.SetThreadDpiAwarenessContext
+    change.argtypes = [ctypes.c_void_p]
+    change.restype = ctypes.c_void_p
+    previous = change(-4) or change(-3)  # PER_MONITOR_AWARE_V2 / V1
+    if not previous:
+        raise OSError('Не удалось получить физические координаты окна')
     try:
-        import psutil
-        from ctypes import wintypes
+        yield
+    finally:
+        change(previous)
+
+
+def _client_rect(user32, hwnd):
+    from ctypes import wintypes
+    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.ClientToScreen.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.POINT)]
+    rect, origin = wintypes.RECT(), wintypes.POINT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(rect)) or not user32.ClientToScreen(hwnd, ctypes.byref(origin)):
+        return None
+    if rect.right <= 0 or rect.bottom <= 0:
+        return None
+    return dict(x=origin.x, y=origin.y, width=rect.right, height=rect.bottom)
+
+
+def warframe_client_bounds():
+    """Physical desktop pixels, including negative secondary monitor origins."""
+    if os.name != 'nt':
+        return None
+    try:
         user32 = ctypes.windll.user32
-        user32.GetForegroundWindow.argtypes = []
-        user32.GetForegroundWindow.restype = wintypes.HWND
-        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-        user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-        hwnd = user32.GetForegroundWindow()
-        if not hwnd:
-            return False
-        pid = wintypes.DWORD()
-        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        return psutil.Process(pid.value).name().casefold() in GAME_EXECUTABLES
-    except Exception:  # E.g. protected process, missing psutil, invalid HWND.
-        return False
+        hwnd = _warframe_hwnd(user32)
+        if hwnd:
+            with _physical_coordinates(user32):
+                return _client_rect(user32, hwnd)
+    except Exception:  # Window closed, inaccessible process or unsupported OS.
+        return None
+    return None
+
+
+def is_warframe_foreground() -> bool:
+    return warframe_client_bounds() is not None
+
+
+def capture_warframe_client():
+    from PIL import ImageGrab
+    bounds = warframe_client_bounds()
+    if not bounds:
+        raise RuntimeError('Для сканирования открой окно Warframe')
+    x, y = bounds['x'], bounds['y']
+    w, h = bounds['width'], bounds['height']
+    with _physical_coordinates(ctypes.windll.user32):
+        frame = ImageGrab.grab(bbox=(x, y, x+w, y+h), all_screens=True)
+    if frame.size != (w, h) or bounds != warframe_client_bounds():
+        raise RuntimeError('Окно Warframe переместилось или потеряло фокус')
+    frame.info['warframe_client'] = bounds
+    return frame
 
 
 def should_display(matches, *, source: str = 'log') -> bool:
@@ -129,7 +189,7 @@ def reward_timer_visible(image) -> bool:
     # interpreting inventory counts or item levels as timers.
     # Supported 1080p / 1440p reward HUD uses a top-center timer.
     # Retain the old bottom-relative region on historical narrow test captures.
-    if w >= 1800 and h >= 1000:
+    if getattr(image, 'info', {}).get('reward_layout') or (w >= 1800 and h >= 1000):
         top, bottom = round(h * .018), round(h * .17)
     else:
         top, bottom = max(0, h - 900), min(h, h - 770)
@@ -165,13 +225,13 @@ def relic_selection_menu_visible(image) -> bool:
     Only read the public on-screen UI. This is a negative guard: a failed OCR
     check must not block confirmed rewards or require another dependency.
     """
-    from PIL import ImageEnhance, ImageOps
-    import pytesseract
-    from relic_scanner import locate_tesseract
-
     size = getattr(image, 'size', None)
     if not size:
         return False
+    from PIL import Image, ImageEnhance, ImageOps
+    import pytesseract
+    from relic_scanner import locate_tesseract
+
     w, h = size
     if w < 400 or h < 400:
         return False
@@ -182,17 +242,23 @@ def relic_selection_menu_visible(image) -> bool:
                        round(w * .98), round(h * .36)))
     gray = ImageEnhance.Contrast(
         ImageOps.autocontrast(ImageOps.grayscale(area))).enhance(1.6)
+    gray.thumbnail((780, 300))
+    header = ImageOps.grayscale(image.crop((0, 0, round(w*.42), round(h*.14))))
+    header.thumbnail((600, 125))
+    combined = Image.new('L', (max(gray.width, header.width), gray.height+header.height+12))
+    combined.paste(gray)
+    combined.paste(header, (0, gray.height+12))
     pytesseract.pytesseract.tesseract_cmd = locate_tesseract()
     try:
         detected = pytesseract.image_to_string(
-            gray, lang='rus+eng', config='--psm 11', timeout=2.5)
-    except (pytesseract.TesseractError, RuntimeError):
-        return False
+            combined, lang='rus+eng', config='--psm 11', timeout=1.8)
+    except (pytesseract.TesseractError, RuntimeError) as exc:
+        raise RuntimeError('OCR не смог проверить экран выбора наград') from exc
     caption = ' '.join(detected.casefold().replace('ё', 'е').split())
     return bool(re.search(
         r'возможн\w*.{0,24}наград|выбор.{0,16}процесс|'
         r'possible.{0,20}rewards|selection.{0,20}progress|'
-        r'choosing.{0,20}progress', caption))
+        r'choosing.{0,20}progress|\b(?:арсенал|arsenal|модификация|mod station|моды|mods)\b', caption))
 
 
 @dataclass(frozen=True)
@@ -203,31 +269,35 @@ class RewardSignature:
     def from_matches(cls, matches):
         return cls(tuple(m.slug or '' for m in matches))
 
-import queue
-import threading
-
 
 class RelicAutoMonitor:
     """Background observer. UI receives events; worker never touches Tk widgets.
 
-    No keyboard/mouse control. Capture is only of the primary monitor while the
-    user is focused on Warframe. Screenshots are kept in RAM until OCR completes.
+    Capture and overlay anchors share physical Warframe client coordinates.
     """
     def __init__(self, events: queue.Queue, *, catalog_getter, roi_getter,
                  foreground=is_warframe_foreground, log_path=DEFAULT_LOG_PATH,
                  screen_fallback_getter=lambda: True,
                  capture=None, recognize=None, screen_guard=reward_timer_visible,
-                 scene_guard=relic_selection_menu_visible, now=time.monotonic):
+                 scene_guard=relic_selection_menu_visible, now=time.monotonic,
+                 structured_events=False):
         self.events = events
         self.catalog_getter = catalog_getter
         self.roi_getter = roi_getter
         self.foreground = foreground
         self.screen_fallback_getter = screen_fallback_getter
-        self.capture = capture
+        self.capture = capture or capture_warframe_client
+        self.structured_events = structured_events
+        self._state_lock = threading.RLock()
+        self._scan_lock = threading.Lock()
+        self._opening = None
+        self._caption_shape = ()
+        self._last_result = None
         self.recognize = recognize
         self.screen_guard = screen_guard
         self.scene_guard = scene_guard
         self._selection_menu_visible = False
+        self._visual_refusal = 'reward_geometry_missing'
         self.now = now
         self.tail = RewardLogTail(log_path, now=now)
         self._stop = threading.Event()
@@ -258,11 +328,10 @@ class RelicAutoMonitor:
         self._thread.start()
 
     def stop(self):
-        self._close_reward('monitor_stopped')
+        # A Tesseract subprocess may still be finishing. Invalidate its opening
+        # synchronously; its completion can no longer publish to the queue.
         self._stop.set()
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.2)
-        self._thread = None
+        self._close_reward('monitor_stopped')
 
     def _mark_reward(self):
         self._reward_active = True
@@ -273,12 +342,92 @@ class RelicAutoMonitor:
         self._caption_seen = False
         self._caption_misses = 0
 
-    def _close_reward(self, reason):
-        if not self._reward_active:
-            return
-        self._reward_active = False
-        self._next_visual = self.now() + 5
-        self.events.put(('relic_auto_closed', reason))
+    def _close_reward(self, reason, opening_id=None):
+        with self._state_lock:
+            if not self._reward_active or (opening_id and (self._opening or {}).get('opening_id') != opening_id):
+                return
+            self._reward_active = False
+            self._next_visual = self.now()
+            payload = reason
+            if self.structured_events:
+                payload = {**self._opening, 'phase':'closed', 'reason':reason,
+                           'visible_ms':round((self.now()-self._reward_since)*1000)}
+            self.events.put(('relic_auto_closed', payload))
+            self._opening = None
+            self._caption_shape = ()
+            self._last_result = None
+
+    @staticmethod
+    def _geometry(frame, layout):
+        w, h = frame.size
+        client = frame.info.get('warframe_client', dict(x=0, y=0, width=w, height=h))
+        return {'client':client, 'slots':[
+            {'slot':i, 'x':round((left+right)/2), 'y':layout[2]+round(h*.022)}
+            for i, (left, right) in enumerate(layout[3])]}
+
+    @staticmethod
+    def _caption_ink(frame, layout):
+        # A compact, in-memory mask of title strokes helps distinguish a new
+        # opening with identical physical coordinates during a slow OCR pass.
+        # Avoid hashing artwork, nicknames, selection highlights and timers.
+        rgb = (frame if frame.mode == 'RGB' else frame.convert('RGB')).load()
+        marks = []
+        baseline = layout[2]
+        for left, right in layout[3]:
+            bits = 0
+            for row in range(16):
+                y = baseline - round(frame.height * (.011 + row*.004))
+                for col in range(44):
+                    x = left + round((right-left) * (.02 + col*.022))
+                    r, g, b = rgb[x,y]
+                    bits = (bits << 1) | (r > 95 and g > 75 and r > g*1.05 and g > b*1.12)
+            marks.append(bits)
+        return tuple(marks)
+
+    def _still_visible(self, opening):
+        from relic_scanner import reward_countdown_pixels, reward_divider_bounds
+        if not self.foreground():
+            return False
+        frame = self.capture()
+        if not reward_countdown_pixels(frame):
+            return False
+        layout = reward_divider_bounds(frame)
+        if not layout:
+            return False
+        current = self._geometry(frame, layout)
+        previous = opening['geometry']
+        with self._state_lock:
+            if self._opening is not opening:
+                return False
+            before = self._caption_shape
+        after = self._caption_ink(frame, layout)
+        if any(min(a.bit_count(), b.bit_count()) >= 8 and
+               (a & b).bit_count() < .28 * (a | b).bit_count()
+               for a, b in zip(before, after)):
+            return False
+        return (current['client'] == previous['client'] and
+                len(current['slots']) == len(previous['slots']) and
+                all(abs(a['x']-b['x']) <= 5 and abs(a['y']-b['y']) <= 5
+                    for a,b in zip(current['slots'], previous['slots'])))
+
+    def _observe_opening(self, opening):
+        """Independent of OCR/network, including a one-shot manual scan."""
+        missed = 0
+        while not self._stop.wait(.28):
+            with self._state_lock:
+                if self._opening is not opening:
+                    return
+            try:
+                if not self.foreground():
+                    self._close_reward('game_unfocused', opening['opening_id'])
+                    return
+                visible = self._still_visible(opening)
+            except Exception:
+                visible = False
+            missed = 0 if visible else missed + 1
+            if missed >= 2:
+                self._close_reward('reward_screen_disappeared', opening['opening_id'])
+                return
 
     def _watch_reward_exit(self):
         """Close on a changed screen, not on the old 11-second overlay timer.
@@ -296,11 +445,7 @@ class RelicAutoMonitor:
             if not self.foreground():
                 self._close_reward('game_unfocused')
                 return
-            grab = self.capture
-            if grab is None:
-                from PIL import ImageGrab
-                grab = lambda: ImageGrab.grab(all_screens=False)
-            frame = grab()
+            frame = self.capture()
             if self._caption_seen:
                 from relic_scanner import reward_divider_bounds, reward_countdown_pixels
                 if reward_divider_bounds(frame) is None or not reward_countdown_pixels(frame):
@@ -327,158 +472,212 @@ class RelicAutoMonitor:
             # A temporary capture failure must not throw away an active reward.
             pass
 
+    def scan_manual(self):
+        """Manual hotkey uses the same capture, guards, slot OCR and exit observer."""
+        result = self._scan('manual')
+        if isinstance(result, dict):
+            return result
+        raise RuntimeError('Экран выбора наград Warframe не обнаружен')
+
     def _scan(self, origin: str, triggered_at=None, *, allow_empty=False,
-              frame=None, visual_confirmed=False) -> bool:
-        self._selection_menu_visible = False
-        scan_start = self.now()
-        from relic_scanner import recognize_rewards_adaptive, locate_tesseract
+              frame=None, visual_confirmed=False):
+        if not self._scan_lock.acquire(blocking=False):
+            # A manual hotkey may arrive during automatic OCR. Its existing
+            # opening already owns the event stream and the eventual result.
+            if origin == 'manual' and self.structured_events:
+                with self._state_lock:
+                    return self._last_result or dict(self._opening or {}, phase='pending', matches=[])
+            return False
         try:
-            locate_tesseract()
+            if self.structured_events:
+                with self._state_lock:
+                    if self._reward_active:
+                        return self._last_result or dict(self._opening or {}, phase='pending', matches=[])
+            return self._recognize_opening(origin, triggered_at, allow_empty, frame, visual_confirmed)
+        finally:
+            self._scan_lock.release()
+
+    def _recognize_opening(self, origin, triggered_at, allow_empty, frame, visual_confirmed):
+        from relic_scanner import (recognize_rewards_adaptive, recognize_reward_slots,
+                                   verify_ocr_runtime, reward_divider_bounds, reward_countdown_pixels)
+        self._selection_menu_visible = False
+        start = self.now()
+        opening = {'opening_id':uuid.uuid4().hex, 'origin':origin, 'phase':'pending'}
+        if origin == 'log':
+            opening['signal'] = self.tail.last_signal_type
+        def elapsed(t):
+            return round((self.now()-t)*1000)
+        def reject(reason):
+            if self.structured_events and (origin != 'screen' or visual_confirmed):
+                self.events.put(('relic_auto_rejected', {**opening, 'phase':'rejected', 'reason':reason,
+                                                         'scan_ms':elapsed(start)}))
+            return False
+        try:
             catalog = self.catalog_getter()
             if not catalog:
-                return False
+                if origin == 'manual':
+                    raise RuntimeError('Для OCR нужен каталог WFM')
+                return reject('catalog_unavailable')
             if frame is None:
-                grab = self.capture
-                if grab is None:
-                    from PIL import ImageGrab
-                    grab = lambda: ImageGrab.grab(all_screens=False)
-                frame = grab()
-            # A log signal can arrive while the relic selection menu is up;
-            # skip the UI entirely instead of emitting an unreadable overlay.
-            if origin == 'log' and self.scene_guard(frame):
+                frame = self.capture()
+            opening['capture_ms'] = frame.info.get('capture_ms', elapsed(start)) if hasattr(frame,'info') else 0
+            layout = None
+            if self.structured_events:
+                if not self.foreground():
+                    return reject('game_unfocused')
+                layout = frame.info.get('reward_layout')
+                if layout is None and reward_countdown_pixels(frame):
+                    layout = reward_divider_bounds(frame)
+                if layout is None:
+                    return reject('reward_geometry_missing')
+                visual_confirmed = True
+                opening['geometry'] = self._geometry(frame, layout)
+                if 'signal_ms' in frame.info:
+                    opening['signal_ms'] = frame.info['signal_ms']
+                if self.recognize is None:
+                    verify_ocr_runtime()
+            if (origin == 'log' or self.structured_events) and self.scene_guard(frame):
                 self._selection_menu_visible = True
-                return False
+                return reject('relic_selection_menu')
+            if self.structured_events and origin == 'screen' and len(layout[3]) == 1 and not self.screen_guard(frame):
+                return reject('countdown_unconfirmed')
+            opening['guard_ms'] = elapsed(start)
             if visual_confirmed:
-                # A visible four-reward row is sufficient to display the
-                # waiting overlay while OCR and WFM matching finish.
-                self.events.put(('relic_auto_started', origin))
-            matches = (self.recognize(frame, catalog, self.roi_getter(), origin)
-                       if self.recognize else
-                       recognize_rewards_adaptive(frame, catalog, self.roi_getter(),
-                                                  allow_fallback=(origin == 'log')))
-            confirmed = should_display(matches, source=origin)
-            if not confirmed and not visual_confirmed and not (origin == 'log' and allow_empty):
-                return False
-            if origin == 'screen' and not visual_confirmed:
-                if self.scene_guard(frame):
-                    self._selection_menu_visible = True
-                    return False
-                if not self.screen_guard(frame):
-                    # A countdown alone does not distinguish reward selection
-                    # from the earlier relic-choosing phase.
-                    return False
-            if visual_confirmed:
-                # The user may have picked a reward while OCR was running.
-                # Discard the old OCR result rather than showing it over the
-                # next menu; the pending banner closes immediately.
-                try:
-                    from relic_scanner import reward_divider_bounds, reward_countdown_pixels
-                    from PIL import ImageGrab
-                    latest = (self.capture() if self.capture is not None else
-                              ImageGrab.grab(all_screens=False))
-                    if (reward_divider_bounds(latest) is None or
-                            not reward_countdown_pixels(latest)):
-                        self.events.put(('relic_auto_closed', 'selection_finished_during_ocr'))
+                with self._state_lock:
+                    if self._stop.is_set():
                         return False
-                except Exception:
-                    pass
-            # Arm fast scene-exit checks only when the gold title band exists;
-            # weak OCR palettes keep the conservative scene/countdown guards.
-            caption_visible = visual_confirmed
-            if self.recognize is None and not visual_confirmed:
+                    self._mark_reward()
+                    self._caption_seen = True
+                    self._opening = opening
+                    if self.structured_events:
+                        self._caption_shape = self._caption_ink(frame, layout)
+                    self.events.put(('relic_auto_started', opening if self.structured_events else origin))
+                if self.structured_events:
+                    threading.Thread(target=self._observe_opening, args=(opening,),
+                                     name='TennoRewardExit', daemon=True).start()
+            read_at = self.now()
+            roi = self.roi_getter()
+            if self.recognize:
+                matches = self.recognize(frame, catalog, roi, origin)
+            elif layout is not None:
+                matches = recognize_reward_slots(frame, catalog, divider=layout, roi=roi)
+            else:
+                matches = recognize_rewards_adaptive(frame, catalog, roi)
+            ocr_ms = elapsed(read_at)
+            if not visual_confirmed:
+                if not should_display(matches, source=origin) and not (origin == 'log' and allow_empty):
+                    return False
+                if origin == 'screen':
+                    if self.scene_guard(frame):
+                        self._selection_menu_visible = True
+                        return False
+                    if not self.screen_guard(frame):
+                        return False
+            elif self.structured_events:
                 try:
-                    from relic_scanner import reward_caption_band
-                    caption_visible = reward_caption_band(frame) is not None
-                except (ValueError, AttributeError):
-                    pass
-            # The screenshot is local and short-lived, never persisted or sent.
-            del frame
-            signature = RewardSignature.from_matches(matches)
-            now = self.now()
-            # Don't show the same 4 items repeatedly while the reward screen stays up.
-            if origin != 'log' and not visual_confirmed and signature == self._last_signature and now-self._last_success < 24:
-                return False
-            if origin == 'log' and signature == self._last_signature and now-self._last_success < 8:
-                return False
-            self._last_signature = signature
-            self._last_success = now
-            self._mark_reward()
-            self._caption_seen = caption_visible
-            self.events.put(('relic_auto_detected', (catalog, matches, origin, round((self.now()-scan_start)*1000),
-                                                     round((self.now()-triggered_at)*1000) if triggered_at is not None else None)))
-            return True
+                    visible = self._still_visible(opening)
+                except Exception:
+                    visible = False
+                if not visible:
+                    self._close_reward('selection_finished_during_ocr', opening['opening_id'])
+                    return False
+            else:
+                latest = self.capture()
+                if not reward_countdown_pixels(latest) or reward_divider_bounds(latest) is None:
+                    self._close_reward('selection_finished_during_ocr')
+                    return False
+            detection_ms = elapsed(triggered_at if triggered_at is not None else start)
+            with self._state_lock:
+                if self._stop.is_set() or (visual_confirmed and self._opening is not opening):
+                    return False
+                if not visual_confirmed:
+                    self._mark_reward()
+                self._last_signature = RewardSignature.from_matches(matches)
+                self._last_success = self.now()
+                if self.structured_events:
+                    count = sum(bool(m.slug or m.name) for m in matches)
+                    result = {**opening, 'matches':matches, 'ocr_ms':ocr_ms,
+                              'scan_ms':elapsed(start), 'detection_ms':detection_ms,
+                              'detected_at_ms':round(time.time()*1000),
+                              'phase':'complete' if count == len(matches) else 'partial' if count else 'unreadable'}
+                    self._last_result = result
+                    self.events.put(('relic_auto_detected', result))
+                    return result
+                self.events.put(('relic_auto_detected', (catalog, matches, origin, elapsed(start), detection_ms)))
+                return True
         except Exception as exc:
-            # Non-sensitive errors only. No screenshots or log contents attached.
-            self.events.put(('relic_auto_error', f'Авто-распознавание: {type(exc).__name__}: {exc}'))
-            if visual_confirmed:
-                self._mark_reward()
-                self._caption_seen = True
-                self.events.put(('relic_auto_unreadable', 'screen'))
+            with self._state_lock:
+                if self._stop.is_set():
+                    return False
+                message = str(exc) if isinstance(exc, RuntimeError) else 'Ошибка захвата или распознавания'
+                self.events.put(('relic_auto_error', message[:180]))
+                if self._opening is opening:
+                    if self.structured_events:
+                        failure = {**opening, 'phase':'unreadable', 'reason':'ocr_failed', 'scan_ms':elapsed(start)}
+                        self.events.put(('relic_auto_unreadable', failure))
+                    else:
+                        self.events.put(('relic_auto_unreadable', origin))
+                else:
+                    reject('scan_failed')
+            if origin == 'manual':
+                raise RuntimeError(message) from exc
             return False
 
     def _visual_reward_frame(self):
-        """Fast read-only geometry gate, shared by log and visual detection."""
+        from relic_scanner import reward_divider_bounds, reward_countdown_pixels
         try:
-            from PIL import ImageGrab
-            from relic_scanner import reward_divider_bounds, reward_countdown_pixels
-            frame = (self.capture() if self.capture is not None else
-                     ImageGrab.grab(all_screens=False))
-            if (reward_divider_bounds(frame) is not None and
-                    reward_countdown_pixels(frame)):
+            before = self.now()
+            frame = self.capture()
+            frame.info['capture_ms'] = round((self.now()-before)*1000)
+            if not reward_countdown_pixels(frame):
+                self._visual_refusal = 'countdown_missing'
+                return None
+            layout = reward_divider_bounds(frame)
+            if layout:
+                frame.info['reward_layout'] = layout
                 return frame
+            self._visual_refusal = 'reward_geometry_missing'
         except Exception:
-            pass
+            self._visual_refusal = 'client_capture_failed'
         return None
 
     def _run(self):
-        # Attach at EOF immediately to ignore old events from earlier sessions.
-        self.tail.check()
-        while not self._stop.wait(.35):
-            log_trigger = self.tail.check()
+        self.tail.check()  # Attach at EOF.
+        signal_seen = None
+        while not self._stop.wait(.30):
+            if self.tail.check():
+                signal_seen = self.now()
             if not self.foreground():
+                signal_seen = None
                 self._close_reward('game_unfocused')
                 self._report_status('waiting_game')
                 continue
-            self._report_status('watching')
+            self._report_status('log_signal' if signal_seen is not None else 'watching')
             if self._reward_active:
-                self._watch_reward_exit()
+                signal_seen = None
+                if not self.structured_events:
+                    self._watch_reward_exit()
                 continue
-            if log_trigger:
-                self._report_status('log_signal')
-                signal_seen = self.now()
-                # Log callbacks may arrive just after the reward UI appears.
-                # Prefer its proven four-slot geometry, and open pending ASAP.
-                frame = self._visual_reward_frame()
-                if frame is None:
-                    if self._stop.wait(.35):
-                        break
-                    frame = self._visual_reward_frame()
-                if frame is not None and self._scan(
-                        'screen', triggered_at=signal_seen,
-                        frame=frame, visual_confirmed=True):
-                    self._next_visual = self.now()+16
-                    continue
-                if self._scan('log', triggered_at=signal_seen):
-                    self._next_visual = self.now()+16
-                    continue
-                if self._selection_menu_visible:
-                    continue  # Explicitly not the reward result screen.
-                # Retry the log trigger if the UI was still transitioning.
-                for attempt in range(2):
-                    if self._stop.wait(.75):
-                        return
-                    # The final EE.log signal can arrive only AFTER selecting
-                    # the item. Never create a new empty overlay on that menu.
-                    if self._scan('log', triggered_at=signal_seen):
-                        self._next_visual = self.now()+16
-                        break
-                    if self._selection_menu_visible:
-                        break
-            elif self.screen_fallback_getter() and self.now() >= self._next_visual:
-                self._next_visual = self.now() + .9
-                if self.now() - self._last_success < 14:
-                    continue  # Overlay may obscure the capture area.
-                # No Tesseract until four reward bars and countdown are visible.
-                frame = self._visual_reward_frame()
-                if frame is not None and self._scan('screen', frame=frame, visual_confirmed=True):
-                    self._next_visual = self.now()+16
+            if signal_seen is None and not self.screen_fallback_getter():
+                continue
+            if self.now() < self._next_visual and signal_seen is None:
+                continue
+            self._next_visual = self.now() + .30
+            first_frame = self.now()
+            frame = self._visual_reward_frame()
+            if frame is not None:
+                origin = 'log' if signal_seen is not None else 'screen'
+                if signal_seen is not None:
+                    frame.info['signal_ms'] = round((self.now()-signal_seen)*1000)
+                self._scan(origin, triggered_at=first_frame, frame=frame, visual_confirmed=True)
+                signal_seen = None
+            elif signal_seen is not None:
+                if not self.structured_events:
+                    self._scan('log', triggered_at=signal_seen)
+                    signal_seen = None
+                elif self.now()-signal_seen >= 2.5:
+                    self.events.put(('relic_auto_rejected', {
+                        'opening_id':uuid.uuid4().hex, 'origin':'log', 'signal':self.tail.last_signal_type,
+                        'phase':'rejected', 'reason':self._visual_refusal,
+                        'detection_ms':round((self.now()-signal_seen)*1000)}))
+                    signal_seen = None

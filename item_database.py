@@ -8,10 +8,11 @@ from pathlib import Path
 from urllib.parse import quote
 import re
 import time
+from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
 
 from item_metadata import ROOT_URL, _normalized_ref
-from resource_guide import guide_for
+from resource_guide import FISH, MINERALS, guide_for
 
 CATEGORIES = ('Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
               'Arch-Melee', 'Archwing', 'SentinelWeapons', 'Fish', 'Resources')
@@ -97,18 +98,30 @@ def compact(category, items):
     return result
 
 
-def _read_category(category, directory, refresh=False):
-    file = directory / (category + '.json')
-    def read_cache():
-        try:
-            if file.stat().st_size > MAX_CACHE:
-                return None
-            value = json.loads(file.read_text(encoding='utf-8'))
-            return value if isinstance(value, list) and value else None
-        except (OSError, UnicodeError, ValueError):
+def _cached_category(file):
+    try:
+        if file.stat().st_size > MAX_CACHE:
             return None
-    previous = read_cache()
+        rows = json.loads(file.read_text(encoding='utf-8'))
+        if isinstance(rows, list) and rows and all(
+                isinstance(row, dict) and all(isinstance(row.get(key), str) and row[key]
+                for key in ('ref', 'category', 'name')) for row in rows):
+            return rows
+    except (OSError, UnicodeError, ValueError):
+        pass
+    return None
+
+
+def _read_category(category, directory, refresh=False, local_only=False, stale=None):
+    file = directory / (category + '.json')
+    previous = _cached_category(file)
     if previous is not None and not refresh and time.time() - file.stat().st_mtime < TTL:
+        return previous
+    if local_only:
+        if previous is None:
+            raise FileNotFoundError(category)
+        if stale is not None:
+            stale.append(category)
         return previous
     try:
         req = Request(ROOT_URL + category + '.json', headers={'User-Agent':'TENNO-TRADE/0.6.5','Accept':'application/json'})
@@ -123,28 +136,48 @@ def _read_category(category, directory, refresh=False):
         if not rows:
             raise ValueError('No valid WFCD items')
         directory.mkdir(parents=True, exist_ok=True)
-        tmp = file.with_suffix('.tmp')
+        stream = NamedTemporaryFile(dir=directory, suffix='.tmp', delete=False,
+                                    mode='w', encoding='utf-8')
+        tmp = Path(stream.name)
         try:
-            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(',',':')), encoding='utf-8')
+            with stream:
+                json.dump(rows, stream, ensure_ascii=False, separators=(',', ':'))
             os.replace(tmp, file)
         finally:
             tmp.unlink(missing_ok=True)
         return rows
     except (OSError, TimeoutError, ValueError, UnicodeError):
         if previous is not None:
+            if stale is not None:
+                stale.append(category)
             return previous
         raise
 
 
-def load_database(directory=CACHE_DIR, refresh=False):
+def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None):
     all_rows, failed = [], []
     with ThreadPoolExecutor(max_workers=3, thread_name_prefix='tenno-encyclopedia') as workers:
-        jobs = {workers.submit(_read_category, cat, directory, refresh):cat for cat in CATEGORIES}
+        jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale):cat for cat in CATEGORIES}
         for job in as_completed(jobs):
             try:
                 all_rows.extend(job.result())
             except Exception:
                 failed.append(jobs[job])
+    # The shipped reference is independently usable on a first, offline launch.
+    # Preserve canonical IDs and media from WFCD whenever those records exist.
+    guides = {**FISH, **MINERALS}
+    present = set()
+    for row in all_rows:
+        key = row['name'].casefold()
+        guide = guides.get(key)
+        if guide and row['category'] == guide['guide_category']:
+            row.update(guide)
+            present.add(key)
+    for key in sorted(guides.keys() - present):
+        guide = guides[key]
+        all_rows.append({**guide, 'category': guide['guide_category'], 'ref': 'guide:' + key,
+                         'wiki': 'https://wiki.warframe.com/w/Special:Search?search=' + quote(guide['name']),
+                         'masteryReq': None, 'criticalChance': None, 'criticalMultiplier': None, 'statusChance': None})
     all_rows.sort(key=lambda r:(r['category'],r['name'].casefold()))
     return all_rows, sorted(failed)
 
