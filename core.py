@@ -89,6 +89,12 @@ class Item:
         return self.best_buy / self.buy_per_trade
 
 
+EQUIPMENT_SECTIONS = ('Suits', 'LongGuns', 'Pistols', 'Melee', 'Sentinels',
+                      'SentinelWeapons', 'SpaceSuits', 'SpaceGuns', 'SpaceMelee')
+COLLECTION_SECTIONS = ('MiscItems', 'Recipes', *EQUIPMENT_SECTIONS)
+VOID_TRACES_REF = '/lotus/types/items/miscitems/voidteardrop'
+
+
 @dataclass
 class Snapshot:
     mastery_rank: int | None
@@ -105,6 +111,9 @@ class Snapshot:
     progress_known: bool = False
     owned_equipment: set[str] = field(default_factory=set)
     game_sync: int = 0  # LastInventorySync UTC seconds, never the full ObjectId
+    collection_quantities: dict[str, int | None] = field(default_factory=dict)
+    collection_sections: set[str] = field(default_factory=set)
+    void_traces: int | None = None
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:
@@ -229,8 +238,37 @@ def possible_inventory_preview(root: object) -> bool:
     return isinstance(root.get('Recipes'), list) or isinstance(root.get('RawUpgrades'), list)
 
 
+def _collection_stock(root):
+    """Count original stacks and equipment instances before any trading filters."""
+    from item_metadata import _normalized_ref
+    amounts, sections, equipment = {}, set(), set()
+    traces = None
+    for section in COLLECTION_SECTIONS:
+        rows = root.get(section)
+        if not isinstance(rows, list) or len(rows) > 100_000:
+            continue
+        sections.add(section)
+        for row in rows:
+            ref = row.get('ItemType') if isinstance(row, dict) else None
+            if not isinstance(ref, str) or not ref.startswith('/Lotus/') or len(ref) > 512:
+                sections.discard(section)  # Absence cannot be inferred from damaged rows.
+                continue
+            key = _normalized_ref(ref)
+            count = row.get('ItemCount', 1 if section in EQUIPMENT_SECTIONS else None)
+            previous = amounts.get(key, 0)
+            if type(count) is not int or count < 0 or previous is None or previous + count > 10**9:
+                amounts[key] = None  # A partial sum would understate ownership.
+            else:
+                amounts[key] = previous + count
+            if section in EQUIPMENT_SECTIONS and amounts[key]:
+                equipment.add(key)
+            if section == 'MiscItems' and key == VOID_TRACES_REF:
+                traces = amounts[key]
+    return amounts, sections, equipment, traces
+
+
 def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: bool = False) -> Snapshot:
-    """Extract *only* trade data from a validated account JSON in memory.
+    """Extract trade and collection fields from a validated account JSON in memory.
 
     The same mod protection is applied to both AlecaFrame and experimental
     read-only process scanning. No raw credentials, IDs or account JSON persist.
@@ -341,16 +379,7 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                 continue
             ref = _normalized_ref(ref)
             progress[ref] = max(progress.get(ref, 0), xp)
-    owned_equipment = set()
-    for equipment in ('Suits', 'LongGuns', 'Pistols', 'Melee', 'Sentinels',
-                      'SentinelWeapons', 'SpaceSuits', 'SpaceGuns', 'SpaceMelee'):
-        records = root.get(equipment)
-        if not isinstance(records, list): continue
-        for record in records[:20_000]:
-            ref = record.get('ItemType') if isinstance(record, dict) else None
-            if isinstance(ref, str) and ref.startswith('/Lotus/') and len(ref) <= 512:
-                owned_equipment.add(_normalized_ref(ref))
-    # Explicitly discard root now; the app holds only the extracted, trade-related fields.
+    quantities, sections, owned_equipment, traces = _collection_stock(root)
     mr = root.get("PlayerLevel")
     left = root.get("TradesRemaining")
     result = Snapshot(mastery_rank=mr if isinstance(mr, int) else None,
@@ -359,7 +388,8 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                       fingerprint=fingerprint, protected_mods=protected_mods,
                       mod_instances_without_id=missing_mod_id,
                       progress_xp=progress, progress_known=progress_known,
-                      owned_equipment=owned_equipment)
+                      owned_equipment=owned_equipment, collection_quantities=quantities,
+                      collection_sections=sections, void_traces=traces)
     # Caller controls the lifetime of the original account JSON.
     return result
 

@@ -542,6 +542,26 @@ class Engine:
             for item in self.items:
                 apply_names(item, self.metadata.get(_normalized_ref(item.game_ref)))
 
+    def collection_snapshot(self, args):
+        from features.collection_crafting.projection import collection_snapshot
+        return collection_snapshot(self, local_only=args.get('local_only') is True)
+
+    def relic_snapshot(self, args):
+        from relic_planner_v2.bridge import relic_snapshot
+        return relic_snapshot(self)
+
+    @_serial_sales
+    def craft_reserve_preview(self, args):
+        from features.collection_crafting.reserves import preview
+        with self.lock:
+            return preview(self, args, CACHE_DIR / 'sale_reserves_v1.json')
+
+    @_serial_sales
+    def craft_reserve_confirm(self, args):
+        from features.collection_crafting.reserves import confirm
+        with self.lock:
+            return confirm(self, args, CACHE_DIR / 'sale_reserves_v1.json')
+
     def item_database(self, args):
         from item_database import guide_catalog, load_database, market_links, with_progress
         # Public WFCD read-only catalog; never modify trading inventory.
@@ -1399,6 +1419,8 @@ class Engine:
         funcs={'game_bounds':lambda a:warframe_client_bounds(),
                'status':lambda a:self.state(), 'inventory':self.inventory,
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
+               'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,
+               'craft_reserve_preview':self.craft_reserve_preview,'craft_reserve_confirm':self.craft_reserve_confirm,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
                'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,

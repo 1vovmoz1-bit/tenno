@@ -1,7 +1,7 @@
 <script>
   import { grades, matchesRelic, planRelics, relicName } from './planner.mjs';
 
-  let { snapshot, initialSquad = [] } = $props();
+  let { snapshot, initialSquad = [], onwanted, controls } = $props();
   const metrics = [
     { key: 'platinum', label: 'Платина', summary: 'Платины в среднем' },
     { key: 'ducats', label: 'Дукаты', summary: 'Дукатов в среднем' },
@@ -13,10 +13,18 @@
   });
   const number = value => value == null ? '—' : decimals.format(value);
   const percent = value => value == null ? '—' : number(value * 100) + ' %';
+  let minute = $state(Math.floor(Date.now()/60000));
+  $effect(() => {
+    const timer=setInterval(()=>minute=Math.floor(Date.now()/60000),60000);
+    return ()=>clearInterval(timer);
+  });
   function priceNote(quote) {
     if (!quote) return 'Нет подтверждённой цены';
     if (quote.checked === null) return `${quote.source} · время проверки неизвестно`;
-    const note = `${quote.source} · ${timestamp.format(quote.checked * 1000)} UTC`;
+    const age = Math.max(0, minute - Math.floor(quote.checked / 60));
+    const elapsed = age >= 1440 ? Math.floor(age/1440)+' дн.' : age>=60 ? Math.floor(age/60)+' ч' : age+' мин';
+    const note = `${quote.source} · ${timestamp.format(quote.checked * 1000)} UTC` +
+      (quote.future ? '' : ' · ' + (age ? elapsed+' назад' : 'только что'));
     if (quote.future) return note + ' · дата в будущем';
     if (quote.stale === null) return note + ' · актуальность неизвестна';
     return quote.stale ? note + ' · устарела' : note;
@@ -86,6 +94,7 @@
   }
   function toggleReward(id) {
     wanted = wanted.includes(id) ? wanted.filter(entry => entry !== id) : [...wanted, id];
+    onwanted?.(wanted);
     if (goal === 'wanted') resetSelection();
   }
 </script>
@@ -115,7 +124,7 @@
 
 <section class="rp" aria-label="Планировщик реликвий">
   <header class="mast">
-    <h1>Планировщик реликвий</h1>
+    {#if controls}{@render controls()}{:else}<h1>Планировщик реликвий</h1>{/if}
     <div class="balance">
       <svg viewBox="0 0 34 38" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
         <path d="M18 2 9 15l4 14 7 6 6-16Z M18 2l1 18 1 15m-1-15L9 15m10 5 7-1M8 21l-5-3 5 13 9 5m10-11 5-14-6 4"/>

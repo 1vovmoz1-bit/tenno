@@ -45,3 +45,22 @@ export function searchCollection(items, keyword) {
     row.search_aliases, row.aliases, row.zone, row.habitat]
     .flat().some(value => typeof value === 'string' && fold(value).includes(query)));
 }
+
+// Menu entries point to recipe OUTPUT IDs. Only the displayed stock belongs
+// to the blueprint. All ingredients stay in the original map used by planCrafts.
+export function craftMenu(byId) {
+  const menu = [];
+  for (const item of byId.values()) {
+    if (!item.recipe?.ingredients?.length) continue;
+    const blueprints = item.recipe.ingredients.map(part => byId.get(part.id))
+      .filter(part => part?.kind === 'blueprint');
+    const blueprint = blueprints.length === 1 ? blueprints[0] : null;
+    const name = collectionName(item);
+    const title = blueprint ? name + ' · Чертёж' : name;
+    const aliases = [item.aliases, title, blueprint?.name, blueprint?.name_ru, blueprint?.name_en,
+      blueprint?.aliases, blueprint?.search_aliases, blueprint?.search_alias].flat();
+    if (blueprint) aliases.push(name + ' Чертёж', 'Чертёж ' + name, (item.name_en || item.name) + ' Blueprint');
+    menu.push({...item, title, aliases, blueprint});
+  }
+  return menu;
+}
