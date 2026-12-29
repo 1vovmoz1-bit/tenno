@@ -325,9 +325,12 @@
     return {label:label||'—',icon:'◌',tone:'unknown'};
   }
 
+  function logActivity(message,isError=false){
+    feed=[{when:new Date().toLocaleTimeString('ru-RU'),message:String(message||''),error:isError},...feed].slice(0,50);
+  }
   function notice(message,isError=false){
     if(isError)error=String(message||'Ошибка'); else info=String(message||'');
-    feed=[{when:new Date().toLocaleTimeString('ru-RU'),message:String(message||''),error:isError},...feed].slice(0,50);
+    logActivity(message,isError);
   }
   async function request(command,args={},label='Загрузка'){
     if(!isDesktop()){notice('Запусти Electron, веб-превью не подключено к Python',true);return null;}
@@ -483,7 +486,18 @@
       publishConfirmation=null;staleOrdersWarning='';closeSuggestion=null;state=x;orders=[];selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
     }catch(e){notice(e.message,true);}finally{busy='';busyCommand='';}
   }
-  async function fetchOrders(){const x=await request('orders',{},'Загружаю объявления WFM');if(x){staleOrdersWarning='';orders=x.orders||[];overviewOrdersLoaded=true;state={...state,...x.state};selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();notice(`${orders.length} ордеров получено`);}}
+  async function fetchOrders(){
+    info='';
+    const x=await request('orders',{},'Загружаю объявления WFM');
+    if(!x)return;
+    staleOrdersWarning='';
+    orders=x.orders||[];
+    overviewOrdersLoaded=true;
+    state={...state,...x.state};
+    selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
+    if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
+    logActivity(`${orders.length} ордеров получено`);
+  }
   function pickOrder(o){
     if(!o)return;
     selectedOrder=o;quantity=o.quantity||1;platinum=o.platinum||1;
@@ -955,7 +969,7 @@
   </dialog>
 {/if}
 <div class="tenno-window-titlebar tt-titlebar" class:tt-native={isDesktop()} aria-label="Заголовок окна Tenno Trade">
-  <span class="tt-title-brand">TENNO TRADE</span>
+  <img class="tt-title-brand" src="./wukong/navigation/wordmark.svg" alt="TENNO TRADE" draggable="false"/>
   {#if error || busy || info}
     <details class="tt-notice" class:tt-error={!!error}>
       <summary title={error||busy||info} aria-label={'Сообщение приложения: '+(error||busy||info)}><span role="status">{error||busy||info}</span></summary>
@@ -968,7 +982,7 @@
 </div>
 <div id="tenno-archive" class="shell tt-archive" class:wukong-overview={page==='Обзор'} class:ux-workspace={['Инвентарь','Мои ордера','Аналитика'].includes(page)} class:inventory-story={page==='Инвентарь'} data-wukong-scene={page}>
   <aside class="sidebar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><div><strong>TENNO TRADE</strong><em>by Monkeyking</em></div></div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><div class="brand-name"><img src="./wukong/navigation/wordmark.svg" alt="TENNO TRADE" draggable="false"/><em>by Monkeyking</em></div></div>
     <nav aria-label="Разделы приложения">{#each nav as item}<button class:active={page===item.name} aria-current={page===item.name?'page':undefined} onclick={()=>choosePage(item.name)}><svg class="tt-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><use href={'./wukong/archive/navigation.svg#tt-'+archiveIcons[item.name]}/></svg>{item.label||item.name}</button>{/each}</nav>
   </aside>
   <main class="workspace" bind:this={workspaceElement}>

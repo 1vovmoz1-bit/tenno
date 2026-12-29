@@ -59,6 +59,14 @@ async function installFixture(){
   const shells=new Map();
   try {
     while(!emit || !document.querySelector('nav button')) await later();
+    const titlebar=document.querySelector('.tt-titlebar');
+    await waitForPage(()=>document.querySelector('.activity-list')?.textContent.includes('0 ордеров получено'),'order activity');
+    if(titlebar.textContent.includes('ордеров получено') || getComputedStyle(titlebar,'::after').content!=='none')
+      throw new Error('Order history or duplicate ornament leaked into title bar');
+    const wordmark=document.querySelector('.brand-name img');
+    await wordmark.decode();
+    if(wordmark.width>document.querySelector('.sidebar').clientWidth || wordmark.alt!=='TENNO TRADE')
+      throw new Error('Sidebar wordmark does not fit');
     const hero=document.querySelector('.wukong-hero');
     const heroRect=hero.getBoundingClientRect();
     const statsRect=hero.querySelector('.command-stats').getBoundingClientRect();
