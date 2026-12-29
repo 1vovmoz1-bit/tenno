@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('tenno',Object.freeze({
   closeGameInfo:()=>ipcRenderer.invoke('game-info-close'),
   overlayHotkeyGet:()=>ipcRenderer.invoke('overlay-hotkey-get'),
   overlayHotkeySet:hotkey=>ipcRenderer.invoke('overlay-hotkey-set',hotkey),
+  deskHotkeyGet:()=>ipcRenderer.invoke('desk-hotkey-get'),
+  deskHotkeySet:hotkey=>ipcRenderer.invoke('desk-hotkey-set',hotkey),
   guideHotkeyGet:()=>ipcRenderer.invoke('guide-hotkey-get'),
   guideHotkeySet:hotkey=>ipcRenderer.invoke('guide-hotkey-set',hotkey),
   showWorldOverlay:()=>ipcRenderer.invoke('world-overlay-show'),

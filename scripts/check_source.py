@@ -36,7 +36,7 @@ def main():
             test_files = sorted(UI.glob('native/*.test.cjs')) + sorted(UI.glob('src/*.test.mjs'))
             run([node, '--test', *(p.relative_to(UI) for p in test_files)], UI)
             run([node, 'node_modules/vite/bin/vite.js', 'build'], UI)
-            for page in ('index.html', 'game-guide.html'):
+            for page in ('index.html', 'game-guide.html', 'trade-desk.html'):
                 if not (UI / 'dist' / page).is_file():
                     print('Missing renderer entrypoint: ' + page, file=sys.stderr)
                     return 1

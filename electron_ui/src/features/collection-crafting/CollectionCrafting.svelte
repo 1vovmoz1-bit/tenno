@@ -1,14 +1,15 @@
 <script>
-  import { categoryName, collectionName, searchCollection } from './labels.mjs';
+  import { categoryName, collectionName, searchCollection, craftMenu } from './labels.mjs';
+  import { catalogImage } from '../../catalog-search.mjs';
   import { planCrafts } from './planner.mjs';
 
-  let { adapter, initialTargets = [] } = $props();
-  const kindNames = { item: 'Предметы', blueprint: 'Чертежи', component: 'Компоненты' };
+  let { adapter, initialTargets = [], ontargets, onreserve } = $props();
+  const modes = { craft: 'Крафт', mastery: 'Мастерство' };
   const labels = { mastered: 'Освоено', unmastered: 'Не освоено', unknown: 'Неизвестно' };
   const number = new Intl.NumberFormat('ru-RU');
   const format = value => value == null ? 'Неизвестно' : number.format(value);
   const problems = {
-    'unknown-stock': 'Неизвестен остаток', 'unknown-item': 'Нет данных о предмете',
+    'unknown-item': 'Нет данных о предмете',
     'missing-recipe': 'Состав неизвестен', 'invalid-recipe': 'Ошибка в рецепте',
     cycle: 'Циклический рецепт', 'invalid-quantity': 'Некорректное количество',
     limit: 'Превышен предел расчёта',
@@ -30,11 +31,12 @@
   let selectedId = $state('');
   let targets = $state.raw([]);
   let query = $state('');
-  let kind = $state('');
+  let mode = $state('craft');
   let status = $state('');
   let stock = $state('');
   let limit = $state(60);
   let request = 0;
+  let planPanel = $state();
 
   async function load(source) {
     const current = ++request;
@@ -59,7 +61,8 @@
   });
 
   function reset(id = '') {
-    query = kind = status = stock = '';
+    query = status = stock = '';
+    if (id) mode = 'craft';
     limit = 60;
     selectedId = id;
   }
@@ -84,18 +87,21 @@
     const next = targets.map(t => t.id === id ? {...t, quantity: t.quantity + delta} : t);
     if (!next.some(t => t.id === id) && delta > 0) next.push({id, quantity: delta});
     targets = next.filter(t => t.quantity > 0);
+    ontargets?.(targets);
   }
 
   const items = $derived(data.items);
   const byId = $derived(new Map(items.map(item => [item.id, item])));
   const equipment = $derived(items.filter(i => i.kind === 'item'));
   const mastered = $derived(equipment.filter(i => i.mastery.status === 'mastered').length);
-  const filtered = $derived(searchCollection(items, query).filter(item =>
-    (!kind || item.kind === kind) &&
-    (!status || (item.kind === 'item' && item.mastery.status === status)) &&
-    (!stock || (stock === 'recipe' ? item.recipe : stock === 'owned' ? item.owned : item.owned === false))
-  ));
-  const selected = $derived(filtered.find(i => i.id === selectedId) ?? filtered[0]);
+  const recipes = $derived(craftMenu(byId));
+  const crafting = $derived(mode === 'craft');
+  const filtered = $derived(searchCollection(crafting ? recipes : equipment, query).filter(item => {
+    if (status && item.mastery.status !== status) return false;
+    const source = crafting ? item.blueprint : item;
+    return !stock || (stock === 'owned' ? source?.owned === true : source?.owned === false);
+  }));
+  const selected = $derived(byId.get((filtered.find(i => i.id === selectedId) ?? filtered[0])?.id));
   const manual = $derived(selected?.mastery.source === 'manual' ? selected.mastery.status : '');
   const single = $derived(selected?.recipe ? planCrafts(items, [{id: selected.id, quantity: 1}]) : null);
   const plan = $derived(planCrafts(items, targets));
@@ -121,6 +127,19 @@
     return item.owned === false ? 'нет' : 'неизвестно';
   }
 
+  function partLabel(name, parent) {
+    // Drop only the repeated product prefix, never the identity of a shared part.
+    const product = collectionName(parent);
+    for (const prefix of [product + ' · ', product + ': ']) {
+      if (name.startsWith(prefix)) return name.slice(prefix.length);
+    }
+    return name;
+  }
+
+  const missing = $derived(plan.missing.filter(row => row.missing > 0));
+  const unknown = $derived(plan.missing.filter(row => row.missing == null));
+  const parts = $derived(single?.roots[0]?.children ?? []);
+
   function glyph(item) {
     if (item?.kind === 'blueprint') return 'blueprint';
     if (item?.kind === 'component') return categoryName(item.category) === 'Ресурсы' ? 'resource' : 'part';
@@ -133,34 +152,49 @@
   <span class="glyph" data-symbol={glyph(item)} aria-hidden="true"></span>
 {/snippet}
 
+{#snippet artwork(item, lazy = false)}
+  {@const src = catalogImage(item?.image)}
+  {#key src}
+    {#if src}
+      <img class="art" src={src} alt="" loading={lazy ? 'lazy' : 'eager'} decoding={lazy ? 'async' : 'sync'}
+        onerror={event => event.currentTarget.hidden = true}/>
+    {/if}
+    {@render symbol(item)}
+  {/key}
+{/snippet}
+
 {#snippet totals(summary)}
   <div class="totals">
     <span>Кредиты<b>{format(summary.credits)}</b></span>
-    <span title="Сумма времени всех запусков, включая вложенные рецепты">Последовательно<b>{duration(summary.seconds)}</b></span>
+    <span title="Сумма времени всех запусков, включая вложенные рецепты">Время сборки<b>{duration(summary.seconds)}</b></span>
   </div>
 {/snippet}
 
 {#snippet issues(summary)}
-  {#each summary.issues as issue (issue)}
+  {#each summary.issues.filter(issue => issue.code !== 'unknown-stock') as issue (issue)}
     <p class="warning">{problems[issue.code] ?? 'Расчёт неполный'} · {issue.name || collectionName(byId.get(issue.id))}</p>
   {/each}
 {/snippet}
 
-{#snippet branch(nodes, depth)}
-  <ul class="tree" class:nested={depth > 0 && depth < 6}>
+{#snippet branch(nodes, parent, depth)}
+  <ul class="tree" class:nested={depth > 0} style:--count={Math.min(5,nodes.length)}>
     {#each nodes as node (node)}
       {@const part = byId.get(node.id)}
-      <li>
-        <div class="piece">
-          {@render symbol(part)}
-          <span class="part-name">{node.name}</span>
-          {#if node.batches > 0}<small>Собрать ×{node.batches}</small>{/if}
-          <b title={part ? 'В наличии · ' + stockLabel(part) : 'Остаток неизвестен'} class:short={node.missing > 0} class:covered={node.used === node.required}>
-            {node.used ?? '?'} / {node.required}
+      {@const ready = node.used === node.required}
+      {@const uncertain = node.used === null}
+      <li class:expanded={node.children.length > 0}>
+        <div class="piece" class:ready class:uncertain class:missing={!uncertain && node.missing > 0}
+          title={node.name + ' · ' + (part ? stockLabel(part) : 'остаток неизвестен')}>
+          <div class="part-art" class:blueprint={part?.kind === 'blueprint'}>{@render artwork(part)}</div>
+          <span class="part-name">{partLabel(node.name, parent)}</span>
+          <b class="stock" aria-label={uncertain ? 'Остаток неизвестен, нужно ' + node.required : 'Есть ' + node.used + ' из ' + node.required}>
+            <span aria-hidden="true">{ready ? '✓' : uncertain ? '?' : node.batches ? '◇' : '−'}</span>
+            {uncertain ? 'Нужно ' + format(node.required) : format(node.used) + ' / ' + format(node.required)}
           </b>
+          {#if node.batches > 0}<small>Собрать ×{node.batches}</small>{/if}
         </div>
         {#if node.children.length}
-          {@render branch(node.children, depth + 1)}
+          {@render branch(node.children, part, depth + 1)}
         {/if}
       </li>
     {/each}
@@ -174,6 +208,9 @@
       <span>Освоено <b>{mastered} из {equipment.length}</b></span>
       <progress aria-label="Освоено предметов" max={equipment.length || 1} value={mastered}></progress>
     </div>
+    {#if onreserve && targets.length}
+      <button class="jump-plan" onclick={()=>planPanel?.scrollIntoView({block:'end'})}>План крафта · {targets.length} ↓</button>
+    {/if}
     <button class="refresh" disabled={loading} onclick={() => load(adapter)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
       {loading ? 'Загрузка…' : 'Обновить'}
@@ -190,50 +227,55 @@
     <div class="panes">
       <section class="library" aria-label="Коллекция">
         <div class="line">
-          <h2>Коллекция <small>{filtered.length}</small></h2>
-          <button class="subtle" disabled={!(kind || query || stock || status)} onclick={() => reset()}>Сбросить</button>
+          <h2>{crafting ? 'Чертежи' : 'Коллекция'} <small>{filtered.length}</small></h2>
+          <button class="subtle" disabled={!(query || stock || status)} onclick={() => reset()}>Сбросить</button>
         </div>
         <div class="filters">
           <label class="search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
             <input type="search" aria-label="Поиск по названию" placeholder="Поиск по названию" bind:value={query} oninput={() => limit = 60} />
           </label>
-          <div class="selects">
-            <select aria-label="Мастерство" bind:value={status} onchange={() => { kind = ''; limit = 60; }}>
-              <option value="">Мастерство</option>
-              {#each Object.entries(labels) as [key, label] (key)}<option value={key}>{label}</option>{/each}
-            </select>
-            <select aria-label="Наличие и рецепты" bind:value={stock} onchange={() => limit = 60}>
-              <option value="">Все остатки</option>
-              <option value="owned">В наличии</option>
-              <option value="absent">Нет в наличии</option>
-              <option value="recipe">Есть рецепт</option>
+          <div class="selects" class:craft-filter={crafting}>
+            {#if !crafting}
+              <select aria-label="Мастерство" bind:value={status} onchange={() => limit = 60}>
+                <option value="">Мастерство</option>
+                {#each Object.entries(labels) as [key, label] (key)}<option value={key}>{label}</option>{/each}
+              </select>
+            {/if}
+            <select aria-label={crafting ? 'Наличие чертежа' : 'Наличие предмета'} bind:value={stock} onchange={() => limit = 60}>
+              <option value="">{crafting ? 'Все рецепты' : 'Все предметы'}</option>
+              <option value="owned">{crafting ? 'Чертёж в наличии' : 'В наличии'}</option>
+              <option value="absent">{crafting ? 'Нет чертежа' : 'Нет в наличии'}</option>
             </select>
           </div>
         </div>
         <div class="kinds">
-          {#each Object.entries({'': 'Все', ...kindNames}) as [key, label] (key)}
-            <button aria-pressed={kind === key} onclick={() => {
-              kind = key;
-              if (kind && kind !== 'item') status = '';
+          {#each Object.entries(modes) as [key, label] (key)}
+            <button aria-pressed={mode === key} onclick={() => {
+              selectedId = selected?.id ?? '';
+              mode = key;
+              status = stock = '';
               limit = 60;
             }}>{label}</button>
           {/each}
         </div>
         <div class="shelf">
           {#each filtered.slice(0, limit) as item (item.id)}
+            {@const source = crafting ? item.blueprint : item}
             <button class="record" aria-pressed={selected?.id === item.id} onclick={() => selectedId = item.id}>
-              <span class="tile">{@render symbol(item)}</span>
-              <span class="title">{collectionName(item)}
-                <small class:covered={item.mastery.status === 'mastered'}>
+              <span class="tile">{@render artwork(item, true)}</span>
+              <span class="title">{crafting ? item.title : collectionName(item)}
+                <small class:covered={crafting ? source?.owned : item.mastery.status === 'mastered'}>
                   {categoryName(item.category)}
-                  {#if item.kind === 'item'} · {labels[item.mastery.status]}{/if}
+                  {#if !crafting} · {labels[item.mastery.status]}{/if}
                 </small>
               </span>
-              <span class="qty" title="Остаток">{item.quantity == null ? (item.owned ? 'Есть' : '?') : '×' + format(item.quantity)}</span>
+              {#if source}
+                <span class="qty" title={crafting ? 'Чертежей в наличии' : 'Предметов в наличии'}>{source.quantity == null ? (source.owned ? 'Есть' : '?') : '×' + format(source.quantity)}</span>
+              {/if}
             </button>
           {:else}
-            <p class="notice">Нет совпадений</p>
+            <p class="notice">{crafting && !recipes.length ? 'Нет подтверждённых рецептов. Обнови справочник во вкладке «Каталог».' : 'Нет совпадений'}</p>
           {/each}
           {#if filtered.length > limit}
             <button class="more" onclick={() => limit += 60}>Показать ещё</button>
@@ -244,14 +286,22 @@
       <section class="details" aria-label="Карточка предмета">
         {#if selected}
           <div class="hero">
-            <div class="seal">{@render symbol(selected)}</div>
+            <div class="seal">
+              <div class="dial" aria-hidden="true"></div>
+              {@render artwork(selected)}
+            </div>
             <div>
               <small>{categoryName(selected.category)}</small>
               <h2>{collectionName(selected)}</h2>
-              <span>В наличии · {stockLabel(selected)}</span>
+              {#if selected.quantity != null || selected.owned != null}
+                <span>В наличии · {stockLabel(selected)}</span>
+              {/if}
+              {#if crafting && selected.mastery.status !== 'unknown'}
+                <span class:covered={selected.mastery.status === 'mastered'}>{labels[selected.mastery.status]}{manual ? ' · вручную' : ''}</span>
+              {/if}
             </div>
           </div>
-          {#if selected.kind === 'item'}
+          {#if !crafting && selected.kind === 'item'}
             <div class="mastery">
               <div>
                 <small>Мастерство</small>
@@ -273,20 +323,23 @@
           {/if}
           {#if single}
             <div class="line recipe-title">
-              <h3>Состав рецепта</h3>
-              <small>Покрыто / нужно</small>
+              <h3>Компоненты</h3>
+              <small>Есть / нужно</small>
             </div>
             <div class="ingredients">
+              {#if single.issues.some(issue => issue.code === 'unknown-stock')}
+                <p class="stock-note" role="status">Синхронизируй инвентарь, чтобы уточнить остатки.</p>
+              {/if}
               {@render issues(single)}
               {#if single.roots.length}
-                {@render branch(single.roots[0].children, 0)}
+                {@render branch(parts, selected, 0)}
                 {#if !single.roots[0].children.length && !single.issues.length}
                   <p>Рецепт без компонентов</p>
                 {/if}
               {/if}
             </div>
             <div class="craft">
-              <small>Партия · {selected.recipe.output ?? 1} шт. с учётом вложенных рецептов</small>
+              {#if selected.recipe.output > 1}<small>За одну сборку · {selected.recipe.output} шт.</small>{/if}
               {@render totals(single)}
               <button class="gold" onclick={() => change(selected.id, 1)}>
                 {targets.some(t => t.id === selected.id) ? 'Добавить ещё 1 шт.' : 'Добавить в план'}
@@ -303,10 +356,10 @@
         {/if}
       </section>
 
-      <section class="plan" aria-label="План крафта">
+      <section class="plan" bind:this={planPanel} aria-label="План крафта">
         <div class="line">
           <h2>План крафта <small>{targets.length}</small></h2>
-          <button class="subtle" disabled={!targets.length} onclick={() => targets = []}>Очистить</button>
+          <button class="subtle" disabled={!targets.length} onclick={() => { targets = []; ontargets?.(targets); }}>Очистить</button>
         </div>
         {#if targets.length}
           <div class="plan-body">
@@ -315,7 +368,7 @@
               {@const name = collectionName(item)}
               <div class="target">
                 <button class="jump" disabled={!item} onclick={() => reset(target.id)}>
-                  {@render symbol(item)}{name}
+                  <span class="preview">{@render artwork(item)}</span>{name}
                 </button>
                 <div class="stepper">
                   <button aria-label={'Уменьшить — ' + name} onclick={() => change(target.id, -1)}>−</button>
@@ -326,19 +379,18 @@
             {/each}
             <div class="divider"></div>
             {@render issues(plan)}
-            {#if plan.missing.length}
+            {#if missing.length}
               <h3>Не хватает</h3>
               <div class="shortages" aria-live="polite">
-                {#each plan.missing as row (row.id)}
+                {#each missing as row (row.id)}
                   {@const sources = contributions.get(row.id)}
                   <div class="shortage">
-                    <div class="need"><span>{row.name}</span>
-                      <b class:short={row.missing !== null}>{row.missing == null ? '?' : '−' + format(row.missing)}</b>
+                    <div class="need">
+                      <span class="preview">{@render artwork(byId.get(row.id))}</span>
+                      <span>{row.name}</span><b class="short">−{format(row.missing)}</b>
                     </div>
-                    {#if row.missing != null}
-                      <progress aria-label={row.name} value={row.required - row.missing} max={row.required}></progress>
-                    {/if}
-                    <small>Есть {row.missing == null ? '?' : format(row.required - row.missing)} из {format(row.required)}</small>
+                    <progress aria-label={row.name} value={row.required - row.missing} max={row.required}></progress>
+                    <small>Есть {format(row.required - row.missing)} из {format(row.required)}</small>
                     {#if sources?.size > 1}
                       <div class="shared">
                         <small>Общий компонент</small>
@@ -353,16 +405,26 @@
             {:else if !plan.issues.length}
               <p class="covered">Компонентов хватает на весь план.</p>
             {/if}
+            {#if unknown.length}
+              <details class="unverified">
+                <summary>Без данных об остатке · {unknown.length}</summary>
+                {#each unknown as row (row.id)}<p>{row.name} · нужно {format(row.required)}</p>{/each}
+              </details>
+            {/if}
           </div>
           <div class="sum">
             <h3>Итого по плану</h3>
             {@render totals(plan)}
-            <small>Расчёт не меняет инвентарь и не создаёт резервов.</small>
+            {#if onreserve}
+              <button class="gold" disabled={!plan.roots.length} onclick={()=>onreserve(plan, byId)}>Проверить резервы</button>
+            {:else}
+              <small>Расчёт не меняет инвентарь и не создаёт резервов.</small>
+            {/if}
           </div>
         {:else}
-          <div class="notice">
+          <div class="notice plan-empty">
             <h3>План пуст</h3>
-            <p>Выбери предмет с рецептом и добавь его в план.</p>
+            <p>Добавь чертёж, чтобы увидеть общий список недостающих деталей.</p>
           </div>
         {/if}
       </section>
@@ -420,10 +482,12 @@
   progress { display: block; height: 4px; appearance: none; border: 0; width: 100%; margin-top: 7px }
   progress::-webkit-progress-bar { background-color: #07171e }
   progress::-webkit-progress-value { background: linear-gradient(90deg, #4b998d, var(--jade)) }
+  .jump-plan { display:none; color:var(--gold) }
+  @container collection (max-width:965px) { .jump-plan { display:block } }
   .refresh { display: flex; align-items: center; gap: 9px; color: #f3dbac; border-color: #a08a5e; background: #242d2b; padding: 8px 15px }
   .panes {
     display: grid; flex: 1; min-height: 0; gap: var(--gap); padding: var(--gap) calc(var(--gap) * 1.5);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.34fr) minmax(0, 1fr); grid-template-rows: minmax(0,1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr) minmax(0, .94fr); grid-template-rows: minmax(0,1fr);
   }
   section {
     background: var(--tt-grain, url('/wukong/archive/grain.svg') 0 0/94px 94px repeat),
@@ -446,7 +510,8 @@
   input::placeholder { color: #a0b2b8 }
   select { font-size: 13px; padding: 8px 6px; width: 100% }
   .kinds { display: flex; flex: none; justify-content: space-between; gap: 5px; padding: 0 var(--gap); border-bottom: 1px solid var(--rule) }
-  .kinds button { padding: 9px 2px; font-size: clamp(12px, .99vw, 14px); color: var(--muted); border-bottom: 2px solid transparent }
+  .selects.craft-filter { grid-template-columns: 1fr }
+  .kinds button { flex: 1; padding: 9px 2px; font-size: clamp(12px, .99vw, 14px); color: var(--muted); border-bottom: 2px solid transparent }
   .kinds button[aria-pressed=true] { border-color: var(--gold); color: var(--gold) }
   .shelf, .ingredients, .plan-body { overflow: auto; min-height: 100px; flex: 1 }
   .record {
@@ -454,12 +519,12 @@
     padding: 9px var(--gap); gap: 12px; text-align: left; border-bottom: 1px solid var(--rule);
   }
   .record[aria-pressed=true] {
-    color: #ffe2ad; box-shadow: inset 3px 0 var(--gold), inset 0 1px #a2976466, inset 0 -1px #a2976477;
+    color: #ffe2ad; box-shadow: inset 3px 0 var(--jade), inset 0 1px #a2976466, inset 0 -1px #a2976477;
     background: linear-gradient(100deg, #215752, #193c41);
   }
-  .tile { display: grid; place-items: center; flex: 0 0 38px; height: 38px; background: #0a1e26; border: 1px solid #50656a; border-radius: 2px }
+  .tile { display: grid; place-items: center; flex: 0 0 48px; height: 48px; background: #0a1e26; border: 1px solid #50656a; border-radius: 2px }
   .record[aria-pressed=true] .tile { border-color: #b49b6a }
-  .title { font-size: 15px; font-weight: 500; overflow-wrap: anywhere }
+  .title { font-size: 14px; font-weight: 500; overflow-wrap: anywhere }
   .title small { margin-top: 3px; font-weight: 400 }
   .qty { margin-left: auto; color: #d3dddb; font-size: 13px; white-space: nowrap }
   .more { margin: 12px auto; display: block }
@@ -474,38 +539,78 @@
   .glyph[data-symbol="blueprint"] { --shape: url('/wukong/game-guide-v2/v14.svg'); --accent: #a7d6fa }
   .glyph[data-symbol="part"] { --shape: url('/wukong/game-guide-v2/v9.svg'); --accent: #d8cdb5 }
   .glyph[data-symbol="resource"] { --shape: url('/wukong/game-guide-v2/v11.svg'); --accent: var(--jade) }
-  .details { border-color: #897650 }
+  .art { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 3px #01090bed); min-width: 0 }
+  .art:global([hidden]), .art:not([hidden]) + .glyph { display: none }
+  .tile, .preview, .part-art { display: grid; place-items: center; grid-template: minmax(0,1fr) / minmax(0,1fr) }
+  .tile { background: radial-gradient(ellipse at 50% 70%,#35545b,#0d2028); border-color: #70888663 }
+  .preview { width: 39px; height: 39px; flex:none }
+  .panes .details { border-color:#a28b59; box-shadow:inset 0 0 0 2px #151e20, 0 6px 18px #0008 }
   .hero {
-    display: flex; align-items: center; gap: 10px; padding: 9px var(--gap) 9px 0;
-    min-height: clamp(105px, 14vh, 152px); flex: none; border-bottom: 1px solid #9a845a88;
-    background: url('/wukong/archive/diadem.svg') center top/110px auto no-repeat,
-      radial-gradient(ellipse at 24% 100%, #36575a, transparent 73%), linear-gradient(110deg, #0f282e, #112029);
+    position: relative; display:grid; grid-template-columns: 43% 57%; align-items:center;
+    padding:0; min-height:clamp(170px,30vh,330px); flex:none; overflow:hidden;
+    border-bottom:1px solid #aa926680; isolation:isolate;
+    background:url('/wukong/archive/diadem.svg') top center/116px auto no-repeat,
+      url('/wukong/archive/grain.svg') 0 0/90px,
+      radial-gradient(ellipse 52% 100% at 72% 54%,#52716b99,#1d4346a3 51%,transparent 93%),
+      linear-gradient(118deg,#11262c 10%,#102028 60%,#0b171d);
   }
-  .seal { width: 35%; aspect-ratio: 1.8; max-width: 198px; flex: none; display: grid; place-items: center;
-    background: url('/wukong/archive/aureole.svg') center/contain no-repeat }
-  .seal .glyph { width: 28%; height: auto; aspect-ratio: 1; background: linear-gradient(125deg,#f8eab9 25%,#c9974f 55%,#ffe8ae) }
-  .hero > div:last-child { padding-right: 20px }
-  .hero small { color: var(--gold); letter-spacing: .13em; text-transform: uppercase; font-size: 11px }
-  .hero h2 { font-size: clamp(23px, 2.15vw, 34px); color: #fff0cb; margin: 4px 0 7px }
-  .hero span { color: #c7d7d9; font-size: 13px }
+  .hero::after { content:'';position:absolute;inset:auto 0 0;height:1px;background:linear-gradient(90deg,transparent,#f5d490,transparent) }
+  .seal { position:relative;display:grid;place-items:center;grid-area:1/2; height:100%;isolation:isolate }
+  .dial { position:absolute;height:82%;aspect-ratio:1;border:1px solid #c7b58166;border-radius:50%;
+    box-shadow:0 0 0 4px #0e292c88,0 0 0 5px #bdae7952,inset 0 0 25px #0a161c88;z-index:-1 }
+  .dial::before,.dial::after {content:'';position:absolute;border-radius:50%}
+  .dial::before {inset:7%;border:1px dashed #e2dba253;box-shadow:0 0 0 12px #0c202222}
+  .dial::after {inset:-1px;background:repeating-conic-gradient(#dbcd9499 0deg 1deg,transparent 1deg 10deg); mask:radial-gradient(closest-side,transparent 93%,black 94%)}
+  .seal .art {position:absolute;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 14px 7px #030c10bb) drop-shadow(0 1px 3px #0006)}
+  .seal .glyph {width:27%;height:auto;aspect-ratio:1}
+  .hero > div:last-child { grid-area:1/1; padding:24px 0 18px clamp(14px,1.65vw,30px);position:relative }
+  .hero small {color:var(--gold);letter-spacing:.13em;text-transform:uppercase;font-size:11px}
+  .hero h2 {font-size:clamp(26px,2.4vw,40px);color:#fff0cb; margin:9px 0 14px;line-height:1.04;text-shadow:0 2px 6px #0008}
+  .hero span {display:block;font-size:13px;margin-top:3px}
   .mastery { background: #08182070; border-bottom: 1px solid var(--rule); padding: 12px var(--gap) }
   .mastery b { display: block; font-size: 17px; margin: 2px 0; font-weight: 500 }
   .mastery label { font-size: 12px; flex: 0 0 44%; min-width: min(151px, 52%); color: var(--muted) }
   .mastery select { margin-top: 4px; color: var(--paper) }
-  .recipe-title { min-height: 49px }
-  .ingredients, .plan-body { padding: 0 var(--gap) }
-  .tree { padding: 0; margin: 0; list-style: none }
+  .recipe-title { min-height: 48px; border-bottom:0 }
+  .ingredients, .plan-body { padding:0 var(--gap) }
+  .ingredients {container-type:inline-size;display:flex;flex-direction:column;padding-bottom:12px}
+  .stock-note {color:#ebc58e;margin:0 0 10px;font-size:13px;line-height:1.35}
+  .tree {padding:0;margin:0;display:grid;list-style:none;gap:clamp(6px,1.65cqi,12px);
+    grid-template-columns:repeat(var(--count),minmax(0,1fr));flex:1}
+  .tree > li {display:flex;min-width:0}
   .piece {
-    display: flex; gap: 9px; align-items: center; min-height: clamp(29px, 3.75vh, 42px);
-    padding: 5px 0; border-bottom: 1px solid var(--rule);
+    --tone: #e4c384;
+    position:relative;isolation:isolate;display:flex;flex:1;flex-direction:column;align-items:center;
+    min-width:0;gap:6px;padding:8px 4px 11px;text-align:center;justify-content:center;
+    border:1px solid color-mix(in srgb,var(--tone) 42%,#112327);border-radius:4px;
+    background:radial-gradient(ellipse 100% 70% at 50% 23%,color-mix(in srgb,var(--tone) 13%,transparent),transparent),
+      linear-gradient(#1b3135 0%,#10232b 66%,#08181d);
+    box-shadow:inset 0 1px 0 #f6f0c621,inset 0 -3px 8px #0004,0 3px 4px #0003;
   }
-  .piece .glyph { width: 17px; height: 17px }
-  .piece .part-name { margin-right: auto }
-  .piece b { flex: none; min-width: 55px; text-align: right; font-weight: 500 }
-  .piece small { color: var(--gold) }
-  .nested { margin-left: 8px; border-left: 1px solid #9b8355; padding-left: 19px; color: #c8d6d8; font-size: 13px }
-  .nested > li { position: relative }
-  .nested > li::before { position: absolute; content: ''; top: 17px; left: -19px; height: 1px; width: 12px; background: #9b8355 }
+  .piece.ready {--tone:#88e0bf}
+  .piece.missing {--tone:#ffa684;background:radial-gradient(ellipse at 50% 29%,#74483966,transparent 68%),linear-gradient(#322d2a,#1e2022)}
+  .piece.uncertain {--tone:#b4c6ca}
+  .piece::after {content:'';position:absolute;bottom:0;left:15%;right:15%;height:1px;background:linear-gradient(90deg,transparent,var(--tone),transparent)}
+  .part-art {position:relative;width:100%;height:clamp(58px,13vh,148px);max-width:155px}
+  .blueprint .art {filter:brightness(2) drop-shadow(0 0 3px #79e7ff55)}
+  .blueprint {background:radial-gradient(closest-side,#255275a6,transparent)}
+  .part-art::before {content:'';position:absolute;height:78%;aspect-ratio:1;border:1px solid #baa46635;border-radius:50%;z-index:-1}
+  .part-name {display:grid;place-items:center;min-height:2.45em;font-size:13px;font-weight:600;line-height:1.2;color:#f6ead1}
+  .stock {color:var(--tone);font-weight:600;font-size:13px;display:flex;gap:5px;align-items:center;justify-content:center;flex-wrap:wrap}
+  .stock span {font:600 14px 'Segoe UI',sans-serif}
+  .tree:has(>li:nth-child(5)) > li > .piece .part-name {min-height:3.6em}
+  .piece small {color:var(--gold)}
+  .nested {margin-left:8px}
+  .tree .expanded {grid-column:1/-1;display:grid;grid-template-columns:minmax(95px,23%) minmax(0,1fr);align-content:start}
+  .tree .nested {grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),1fr))}
+  .nested .expanded {grid-template-columns:1fr;gap:8px}
+  @container (max-width:525px) {
+    .part-name,.stock {font-size:12px}
+  }
+  @container (max-width:438px) {
+    .tree:has(>li:nth-child(5)) {grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @container (max-width:355px) { .tree {grid-template-columns:repeat(2,minmax(0,1fr))} }
   .covered { color: var(--jade) }
   .warning, .short { color: #ffaa86 }
   .warning { padding: 4px 12px; font-size: 13px }
@@ -514,34 +619,46 @@
   .totals span { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 12px }
   .totals span + span { padding-left: 13px; border-left: 1px solid var(--rule) }
   .totals b { color: #ffebbf; font: 500 clamp(18px, 1.52vw, 24px)/1.2 "Segoe UI", Arial, sans-serif }
+  .craft {display:grid;grid-template-columns:1.1fr 1fr;align-items:center;gap:12px;flex:none}
+  .craft .totals {margin:0}
+  .craft small {grid-column:1/-1}
   .gold {
-    width: 100%; min-height: 42px; font-weight: 600; color: #211a12; border: 1px solid #d5b17b;
-    background: linear-gradient(180deg,#ffecb388,transparent 16%,transparent 78%,#9f672966),
-      linear-gradient(104deg,#c99452,#efd499 42%,#ddb372 73%,#eac88c);
-    clip-path: polygon(0 0,calc(100% - 8px) 0,100% 8px,100% 100%,8px 100%,0 calc(100% - 8px));
+    position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;gap:9px;
+    width:100%;min-height:46px;color:#ffe4a9;letter-spacing:.014em;font-size:14px;font-weight:600;
+    background:url('/wukong/archive/grain.svg') 0 0/80px,linear-gradient(115deg,#212924,#51422c 47%,#353123 76%,#182522);
+    border:1px solid #b5985d;border-radius:3px;box-shadow:inset 0 1px #fff3ce6b,inset 0 -3px 4px #070d0cb3,0 3px 5px #0005;text-shadow:0 1px 3px #100d06;
   }
-  .gold:enabled:hover { color: #1d140b; filter: brightness(1.09) }
-  .gold:focus-visible { outline-color: #362114; outline-offset: -4px }
-  .plan { background-image: url('/wukong/archive/diadem.svg'), linear-gradient(145deg, #213841, #102129 60%); background-position: center -3px,center; background-repeat: no-repeat; background-size: 100px auto,cover }
+  .gold::before {content:'';width:8px;height:8px;transform:rotate(45deg);border:1px solid #e8c178;background:#65b8a7;box-shadow:inset 0 0 0 2px #203436,0 0 7px #ffdc883b}
+  .gold::after {content:'';position:absolute;inset:3px;border:1px solid #bfa06455;pointer-events:none}
+  .gold:enabled:hover {color:#fff6e3;filter:brightness(1.22)}
+  .gold:active {transform:translateY(1px)}
+  .panes .plan {align-self:start;max-height:100%;border-color:#71674f99}
+  .plan-empty {padding:36px 20px 30px;background:url('/wukong/archive/diadem.svg') top center/110px auto no-repeat}
+  .plan-empty p {font-size:13px;line-height:1.55}
+  .unverified {padding:12px 0;font-size:13px;color:var(--muted)}
+  .unverified summary {cursor:pointer}
   .target { min-height: 62px; padding: 10px 0; border-bottom: 1px solid var(--rule) }
-  .jump { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: 15px; text-align: left; overflow-wrap: anywhere }
-  .jump .glyph { width: 18px }
+  .jump { display: flex; align-items: center; gap: 6px; min-height: 34px; font-size: 14px; text-align: left; overflow-wrap: anywhere }
+  .jump .preview {width:32px;height:32px}
   .stepper { display: flex; align-items: center; border: 1px solid #53656a; border-radius: 2px; background: #091a21 }
   .stepper button { width: 31px; border: 0; padding: 4px; font-size: 18px; color: var(--gold) }
   .stepper b { text-align: center; min-width: 32px; font-weight: 500; padding: 0 4px }
   .divider { height: 28px; margin: 10px 0; background: url('/wukong/archive/flow.svg') center/55px auto no-repeat, linear-gradient(90deg,transparent,#9f8659 38%, transparent 40% 60%,#9f8659 62%,transparent) center/100% 1px no-repeat }
-  .shortages { display: grid; gap: 18px; padding: var(--gap) 0 }
+  .shortage {padding:10px;border:1px solid #d88e6659;border-radius:4px;background:linear-gradient(108deg,#52322f80,#211d1e4d)}
+  .shortages { display: grid; gap: 10px; padding: var(--gap) 0 }
   .shortage progress { margin: 7px 0 }
-  .need b { font-size: 16px; font-weight: 500; white-space: nowrap }
+  .need b { margin-left:auto; font-size: 16px; font-weight: 500; white-space: nowrap }
   .shared { margin-top: 10px; padding-left: 10px; border-left: 1px solid #aa946e }
   .shared small { line-height: 1.65 }
   .shared small:first-child { color: var(--gold) }
   .shared span { color: var(--paper); margin-left: 6px }
   @container collection (max-width: 1160px) {
-    .panes { padding: 12px; gap: 10px; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) minmax(0,.94fr) }
+    .panes { padding: 12px; gap: 10px; grid-template-columns: minmax(0,1fr) minmax(0,1.78fr) minmax(0,.96fr) }
     .line, .mastery, .ingredients, .plan-body, .record, .kinds, .filters { padding-inline: 11px }
     .record, .piece { gap: 7px }
-    .hero { background-size: 64px, auto, auto }
+    .line h2 {font-size:20px}
+    .craft {grid-template-columns:1fr 1fr;gap:8px}
+    .gold {font-size:13px}
     .kinds button { padding-inline: 0; font-size: 12px }
     .tile { flex-basis: 31px; height: 31px }
     .title, .jump { font-size: 14px }
@@ -550,8 +667,11 @@
   }
   @media (max-height: 770px) {
     .mast { min-height: 70px }
-    .hero { min-height: 88px; padding-block: 4px }
-    .seal { max-width: 139px }
+    .hero {min-height:clamp(132px,22vh,170px)}
+    .hero h2 {font-size:25px;margin:6px 0 8px}
+    .part-art {height:clamp(48px,11vh,82px)}
+    .piece {gap:4px}
+    .stock-note {margin:0 0 6px;font-size:12px}
     .line { min-height: 42px }
     .mastery, .craft, .sum, .record { padding-block: 8px }
     .totals { margin: 8px 0 }
@@ -565,8 +685,8 @@
     .shared small { line-height: 1.4 }
   }
   @container collection (min-width: 760px) and (max-width: 965px) {
-    .panes { grid-template-columns: minmax(0, .86fr) minmax(0, 1fr); grid-template-rows: max(540px, 75vh) auto; flex: auto }
-    .plan { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr .65fr; overflow: visible }
+    .panes { grid-template-columns: minmax(0, .65fr) minmax(0, 1fr); grid-template-rows: max(540px, 75vh) auto; flex: auto }
+    .panes .plan { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr .65fr; overflow: visible }
     .plan .line { grid-column: 1 / -1 }
     .plan-body { overflow: visible; padding-bottom: 12px }
     .sum { border: 0; border-left: 1px solid var(--rule) }
@@ -578,16 +698,13 @@
     .details, .plan { flex: none; overflow: visible }
     .plan-body, .ingredients { flex: auto; overflow: visible; min-height: 0 }
     .record { min-height: 55px }
-    .seal { max-width: 148px }
   }
   @container collection (max-width: 620px) {
     h1 { width: 100%; font-size: 25px }
     .progress { margin: 0 auto 0 0 }
     .refresh { font-size: 13px; padding: 6px }
     .hero h2 { font-size: 23px }
-    .piece { flex-wrap: wrap }
-    .hero { min-height: 100px }
-    .piece b { margin-left: auto }
+    .hero { min-height: 120px }
     .mast { background-image: linear-gradient(90deg, #0b1c22ed, #0a1c228a 77%) }
     .library { max-height: 354px }
     .totals b { font-size: 17px }

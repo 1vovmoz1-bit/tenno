@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
 
 from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
+from media_keys import validated_name
 from resource_guide import FISH, MINERALS, guide_for
 from catalog_sources_ru import PARTS, source_ru
 
@@ -26,6 +27,15 @@ MAX_CACHE = 4_000_000
 
 def _str(value, size=180):
     return value.strip()[:size] if isinstance(value, str) else ''
+
+
+def catalog_image_key(value):
+    """Only direct WFCD keys accepted by the existing catalogImage handler."""
+    key = validated_name(value)
+    if (key and '..' not in key and not key.lower().startswith('wfm/')
+            and key.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))):
+        return key
+    return ''
 
 
 def _locations(drops):
@@ -50,6 +60,37 @@ def _locations(drops):
 def _parts(item):
     parts = item.get('components')
     return [v for v in parts[:24] if isinstance(v, dict)] if isinstance(parts, list) else []
+
+
+def _build_recipe(item):
+    """Keep the complete WFCD bill of materials, or no formula at all."""
+    parts = item.get('components')
+    if (not isinstance(parts, list) or not 1 <= len(parts) <= 64
+            or item.get('consumeOnBuild') is False):
+        return None  # The planner cannot charge a reusable blueprint per batch.
+    ingredients = []
+    for part in parts:
+        ref = part.get('uniqueName') if isinstance(part, dict) else None
+        if not isinstance(ref, str) or not ref.startswith('/Lotus/') or len(ref) > 512:
+            return None
+        count = part.get('itemCount')
+        if type(count) is not int or not 0 < count <= 10**9:
+            return None
+        ingredient = {'id': ref, 'quantity': count}
+        if name := _str(part.get('name')):
+            ingredient['name'] = name
+        if image := catalog_image_key(part.get('imageName')):
+            ingredient['image'] = image
+        ingredients.append(ingredient)
+    output = item.get('buildQuantity', 1)
+    if type(output) is not int or not 0 < output <= 10**9:
+        return None
+    result = {'ingredients': ingredients, 'output': output}
+    for key, field in (('credits', 'buildPrice'), ('seconds', 'buildTime')):
+        value = item.get(field)
+        if type(value) is int and 0 <= value <= 10**9:
+            result[key] = value
+    return result
 
 
 def _acquisition(item):
@@ -85,7 +126,7 @@ def _component_sources(rows):
     for part in rows:
         key = _normalized_ref(part['ref'])
         locations = part.get('locations')
-        if isinstance(locations, list) and all(isinstance(v, str) for v in locations):
+        if locations and isinstance(locations, list) and all(isinstance(v, str) for v in locations):
             parts[key] = PARTS.get(part['name'], part['name']) + ' — ' + ', '.join(map(source_ru, locations))
     return parts
 
@@ -117,8 +158,9 @@ def compact(category, items):
             continue
         if category == 'Components':
             locations = _locations(item.get('drops'))
-            if locations:
-                result.append({'ref': ref, 'category': category, 'name': name, 'locations': locations})
+            result.append({'ref': ref, 'category': category, 'name': name, 'locations': locations,
+                           'image': catalog_image_key(item.get('imageName')),
+                           'recipe': _build_recipe(item)})
             continue
         guide = guide_for(category, name) if category in ('Fish', 'Resources') else None
         if category in ('Fish', 'Resources') and guide is None:
@@ -138,7 +180,7 @@ def compact(category, items):
         info = {
             'ref': ref, 'name': name,
             'category': guide['guide_category'] if guide else category,
-            'image': _str(item.get('imageName'), 220),
+            'image': catalog_image_key(item.get('imageName')),
             'prime': item.get('isPrime') is True or bool(re.search(r'\bPrime\b', name)),
             'description': description,
             'acquisition': (guide['zone'] + ' · ' + guide['habitat']) if guide else _acquisition(item),
@@ -152,6 +194,7 @@ def compact(category, items):
             'tradable': item.get('tradable') is True,
         }
         if not guide:
+            info['recipe'] = _build_recipe(item)
             info['_component_refs'] = [_normalized_ref(v['uniqueName']) for v in _parts(item)
                                   if isinstance(v.get('uniqueName'), str) and v['uniqueName'].startswith('/Lotus/')]
         if guide:
@@ -160,25 +203,44 @@ def compact(category, items):
     return result
 
 
-def _cached_category(file):
+def _cached_category(file, *, ref_key='ref'):
     try:
         if file.stat().st_size > MAX_CACHE:
             return None
         rows = json.loads(file.read_text(encoding='utf-8'))
         if isinstance(rows, list) and rows and all(
                 isinstance(row, dict) and all(isinstance(row.get(key), str) and row[key]
-                for key in ('ref', 'category', 'name')) for row in rows):
+                for key in (ref_key, 'category', 'name')) for row in rows):
             return rows
     except (OSError, UnicodeError, ValueError):
         pass
     return None
 
 
+def cached_ingredient_art(refs):
+    """Resolve missing art in existing WFCD files without triggering refresh."""
+    from item_metadata import DATA_DIR
+    categories = {'Components', 'Resources', 'Misc'}
+    wanted = set(refs.values())
+    matches = {}
+    for category in wanted if wanted <= categories else categories:
+        path = DATA_DIR / (category + '.json')
+        for record in _cached_category(path, ref_key='uniqueName') or ():
+            key = _normalized_ref(record['uniqueName'])
+            if key not in refs or not (image := catalog_image_key(record.get('imageName'))):
+                continue
+            entry = (image, record['name'], category)
+            if matches.setdefault(key, entry) != entry:
+                matches[key] = None  # Do not resolve conflicting wrapper IDs by file order.
+    return matches
+
+
 def _read_category(category, directory, refresh=False, local_only=False, stale=None):
     file = directory / (category + '.json')
     previous = _cached_category(file)
-    legacy = (previous and category not in ('Fish', 'Resources', 'Components')
-              and '_component_refs' not in previous[0])
+    legacy = (previous and category not in ('Fish', 'Resources')
+              and ('recipe' not in previous[0] or
+                   category != 'Components' and '_component_refs' not in previous[0]))
     if previous is not None and not legacy and not refresh and time.time() - file.stat().st_mtime < TTL:
         return previous
     if local_only:
@@ -221,7 +283,7 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
         raise
 
 
-def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None):
+def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None, collection=False):
     all_rows, failed, components = [], [], []
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='tenno-encyclopedia') as workers:
         jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale):cat for cat in (*CATEGORIES, 'Components')}
@@ -234,6 +296,11 @@ def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale
             except Exception:
                 failed.append(jobs[job])
     _merge_sources(all_rows, components)
+    if collection:
+        all_rows.extend(components)
+    else:
+        for row in all_rows:
+            row.pop('recipe', None)
     # The shipped reference is independently usable on a first, offline launch.
     # Preserve canonical IDs and media from WFCD whenever those records exist.
     guides = {**FISH, **MINERALS}

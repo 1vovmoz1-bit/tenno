@@ -1,14 +1,14 @@
 'use strict';
 const {app,BrowserWindow,ipcMain,screen,dialog,session,shell,Menu,protocol,net,globalShortcut} = require('electron');
 const path=require('node:path');
-const {TradeLogWatcher}=require('./log-watcher.cjs');
+const {createDesk,registerDesk}=require('./trade-desk.cjs');
 const {tradeSoundPath,playTradeAudio}=require('./trade-notification.cjs');
 const {currencyIconUrls}=require('./relic-currency-assets.cjs');
 const {relicLayout,relicSession}=require('./relic-layout.cjs');
 const rewardSession=relicSession();
 const {gameInfoPayload}=require('./game-info-payload.cjs');
 const {GuideWindow,createGuideReader}=require('./guide-window.cjs');
-const {DEFAULT,GUIDE_DEFAULT,rebindHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
+const {DEFAULT,GUIDE_DEFAULT,DESK_DEFAULT,rebindHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -24,8 +24,7 @@ let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOve
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
 let tradeSoundActive=false;
-let worldOverlayWindow=null,worldOverlayTimer=null,worldOverlayKey=DEFAULT,worldOverlayBusy=false;
-let guideKey=GUIDE_DEFAULT;
+let worldOverlayWindow=null,worldOverlayTimer=null,worldOverlayBusy=false;
 let lastWorldState=null,lastWorldReceived=0;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
@@ -91,7 +90,7 @@ async function loginViaLegacyWebView2(){
   return {opened:true,native:true};
 }
 
-const watcher=new TradeLogWatcher();
+let logHealth={state:'Ожидание EE.log'};
 const engine=new PythonEngine({binary:app.isPackaged?path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe'):null});
 const readGuide=createGuideReader(engine);
 function emit(channel,payload){if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,payload);}
@@ -124,6 +123,7 @@ function hideGameInfoOverlay(){
   if(win&&!win.isDestroyed())win.close();
 }
 function showGameInfoOverlay(input){
+  if(desk.win||desk.opening)return {ok:false,error:'Открыт торговый стол'};
   const safe=gameInfoPayload(input);
   if(!safe)return {ok:false,error:'Недопустимые данные справки или ордера'};
   try{
@@ -159,6 +159,7 @@ function hideWorldOverlay(){
   if(win&&!win.isDestroyed())win.close();
 }
 async function triggerWorldOverlay(){
+  if(desk.win||desk.opening)return {ok:false,error:'Открыт торговый стол'};
   if(worldOverlayBusy)return {ok:false,error:'События уже загружаются'};
   worldOverlayBusy=true;
   try{
@@ -199,7 +200,7 @@ async function triggerWorldOverlay(){
       diag.append('world_overlay',{result:'failed',reason:String(err?.name||'Error').slice(0,40)});
       if(worldOverlayWindow===win)hideWorldOverlay();
     });
-    return {ok:true,hotkey:worldOverlayKey,source:reply.ok?'live':'unavailable'};
+    return {ok:true,hotkey:shortcuts.world.key,source:reply.ok?'live':'unavailable'};
   }finally{worldOverlayBusy=false;}
 }
 const guide=new GuideWindow({BrowserWindow,
@@ -211,29 +212,52 @@ const guide=new GuideWindow({BrowserWindow,
   openLink:url=>shell.openExternal(url),
   onError:error=>emit('notice','Справочник: '+error.message)
 });
-function setOverlayKey(value,isGuide){
+const desk=createDesk({BrowserWindow,engine,screen,
+  dev:!app.isPackaged && process.env.TENNO_VITE_DEV_SERVER==='http://127.0.0.1:5173',
+  beforeShow:()=>{
+    hideWorldOverlay();
+    hideGameInfoOverlay();
+    if(overlay&&!overlay.isDestroyed())overlay.close();
+  },
+  blocked:()=>!!(guide.opening||guide.win||relicOverlay||relicHotkeyBusy||worldOverlayBusy),
+  onError:error=>emit('notice','Торговый стол: '+error.message)
+});
+function toggleDesk(){
+  if(desk.win)void desk.dismiss();
+  else void desk.toggle();
+}
+function toggleGuide(){
+  if(!desk.win && !desk.opening)void guide.toggle();
+}
+const shortcuts={
+  world:{key:DEFAULT,kind:false,run:()=>void triggerWorldOverlay(),label:'циклов'},
+  guide:{key:GUIDE_DEFAULT,kind:true,run:toggleGuide,label:'справочника'},
+  desk:{key:DESK_DEFAULT,kind:'desk',run:toggleDesk,label:'торгового стола'}
+};
+function setOverlayKey(value,name){
+  const slot=shortcuts[name];
   const reply=rebindHotkey({
-    value,old:isGuide?guideKey:worldOverlayKey,other:isGuide?worldOverlayKey:guideKey,
-    active:isGuide?guideKeyActive:worldKeyActive,
-    register:key=>globalShortcut.register(key,isGuide?()=>void guide.toggle():()=>void triggerWorldOverlay()),
-    save:key=>saveHotkey(app.getPath('userData'),key,isGuide),
+    value,old:slot.key,other:Object.values(shortcuts).filter(s=>s!==slot).map(s=>s.key),
+    active:slot.active,register:key=>globalShortcut.register(key,slot.run),
+    save:key=>saveHotkey(app.getPath('userData'),key,slot.kind),
     unregister:key=>globalShortcut.unregister(key)
   });
-  if(reply.ok){
-    if(isGuide){guideKey=reply.hotkey;guideKeyActive=true;}else{worldOverlayKey=reply.hotkey;worldKeyActive=true;}
-  }
+  if(reply.ok){slot.key=reply.hotkey;slot.active=true;}
   return reply;
 }
-let worldKeyActive=false,guideKeyActive=false;
-function registerWorldHotkey(){
-  if(process.platform!=='win32')return;
-  worldOverlayKey=loadHotkey(app.getPath('userData'));
-  worldKeyActive=globalShortcut.register(worldOverlayKey,()=>{void triggerWorldOverlay();});
-  guideKey=loadHotkey(app.getPath('userData'),true);
-  guideKeyActive=guideKey!==worldOverlayKey && globalShortcut.register(guideKey,()=>{void guide.toggle();});
-  if(!guideKeyActive)emit('notice',guideKey+' занят — выбери другую клавишу справочника в настройках');
-  if(!worldKeyActive){
-    emit('notice',worldOverlayKey+' занят — выбери другую клавишу в настройках');
+function registerOverlayKeys(){
+  const used=new Set();
+  for(const [name,slot] of Object.entries(shortcuts)){
+    if(process.platform==='win32'){
+      slot.key=loadHotkey(app.getPath('userData'),slot.kind);
+      slot.active=!used.has(slot.key) && globalShortcut.register(slot.key,slot.run);
+      used.add(slot.key);
+      if(!slot.active)emit('notice',slot.key+' занят — выбери другую клавишу '+slot.label+' в настройках');
+    }
+    const prefix=name==='world'?'overlay':name;
+    ipcMain.handle(prefix+'-hotkey-get',()=>({ok:true,hotkey:slot.key,active:!!slot.active}));
+    ipcMain.handle(prefix+'-hotkey-set',(event,value)=>event.sender===mainWindow?.webContents?
+      setOverlayKey(value,name):{ok:false,error:'Нет доступа'});
   }
 }
 // A separate click-through overlay: relic results must never replace WFM notifications.
@@ -290,9 +314,11 @@ function showRelicOverlay(payload){
 }
 function alertTrade(payload,isTest=false){
   const title=isTest?'Проверка TENNO TRADE':'Торговое сообщение WFM';
-  const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+' · '+payload.price+' пл.':'Новое торговое обращение'}`;
-  const message={...payload,title,body,test:isTest};
-  emit('trade',message);overlayMessage(message);
+  const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+(payload.price?' · '+payload.price+' пл.':''):'Новое торговое обращение'}`;
+  const message={...payload,title,body,test:isTest,
+    deskKey:shortcuts.desk.active?shortcuts.desk.key.replace('Control','Ctrl'):''};
+  emit('trade',message);
+  if(!desk.win)overlayMessage(message);
   // Exactly one OS-level WAV, independent of Chromium's background autoplay.
   // Consecutive WFM messages never layer sounds over each other.
   if(!tradeSoundActive){
@@ -311,7 +337,6 @@ function alertTrade(payload,isTest=false){
   }
   // The dedicated game banner owns the visual and the sound. Native Windows
   // notifications are intentionally not emitted: they duplicated the banner.
-  if(!isTest){engine.request('inquiry',{sender:payload.sender,item:payload.item,price:payload.price}).catch(err=>emit('notice',err.message));}
 }
 function openWindow(){
   mainWindow=new BrowserWindow({width:1480,height:890,minWidth:1080,minHeight:680,
@@ -340,7 +365,7 @@ function openWindow(){
     return {action:'deny'};
   });
   mainWindow.webContents.once('did-finish-load',()=>{
-    emit('health',watcher.status());
+    emit('health',logHealth);
     engine.request('status').then(state=>emit('backend',{event:'ready',value:state})).catch(err=>emit('notice',err.message));
   });
 }
@@ -522,11 +547,9 @@ app.whenReady().then(()=>{
     }catch{return new Response('Image unavailable',{status:503});}
   });
   initMarketAuth();
-  ipcMain.handle('health',()=>watcher.status());
+  registerDesk(ipcMain,desk,engine,clipboard);
+  ipcMain.handle('health',()=>logHealth);
   ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
-  ipcMain.handle('overlay-hotkey-get',()=>({ok:true,hotkey:worldOverlayKey}));
-  ipcMain.handle('overlay-hotkey-set',(event,value)=>event.sender===mainWindow?.webContents?
-    setOverlayKey(value,false):{ok:false,error:'Нет доступа'});
   // Only accept a paint acknowledgement for the current renderer and a
   // completed scan. No item labels, player names or screenshots enter the log.
   ipcMain.on('relic-painted',(event,id)=>{
@@ -539,9 +562,6 @@ app.whenReady().then(()=>{
     diag.append('relic_painted',{code:id,stage:state.phase,result:'visible',
       elapsed_ms:state.detection_ms+delivery},path.join(diag.folder(),'relic-renderer.log'));
   });
-  ipcMain.handle('guide-hotkey-get',()=>({ok:true,hotkey:guideKey,active:guideKeyActive}));
-  ipcMain.handle('guide-hotkey-set',(event,value)=>event.sender===mainWindow?.webContents?
-    setOverlayKey(value,true):{ok:false,error:'Нет доступа'});
   ipcMain.handle('guide-catalog',async(event,localOnly,revision)=>{
     if(!guide.owns(event.sender))return {ok:false,error:'Нет доступа'};
     try{return {ok:true,data:await readGuide(localOnly,revision)};}
@@ -609,8 +629,21 @@ app.whenReady().then(()=>{
   ipcMain.handle('login-market',()=>marketLogin());
   ipcMain.handle('logout-market',logoutMarket);
   engine.on('event',event=>{
+    if(event.event==='log_health'){
+      const h=event.value;
+      logHealth={...h,file:h.path,wfm:h.market,incoming:h.detected};
+      emit('health',logHealth);
+      return;
+    }
+    if(['wfm_whisper','game_trade','orders_changed','inventory_changed'].includes(event.event)
+       && desk.win && !desk.win.isDestroyed())desk.win.webContents.send('desk-change');
+    if(event.event==='wfm_whisper'){
+      alertTrade({...event.value,timestamp:new Date(event.value.stamp*1000).toISOString()});
+      return;
+    }
     emit('backend',event);
     if(event.event==='relic' && Array.isArray(event.value?.matches)){
+      void desk.dismiss();
       showRelicOverlay(event.value);
     }
     if(event.event==='relic_closed' && rewardSession.matches(event.value?.opening_id)){
@@ -636,24 +669,23 @@ app.whenReady().then(()=>{
     }
   });
   engine.on('status',info=>{
+    desk.close();
     hideRelicOverlay();
     diag.append('backend_status',{result:'unavailable'});
     emit('notice',info);
   });
-  watcher.on('trade',payload=>alertTrade(payload));
-  watcher.on('status',payload=>emit('health',payload));
   diag.append('app_start',{
     version:app.getVersion(),frozen:app.isPackaged,
     engine_found:!app.isPackaged||fs.existsSync(path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe')),
   });
-  engine.start();openWindow();watcher.start();
-  registerWorldHotkey();
+  engine.start();openWindow();
+  registerOverlayKeys();
   // Allows manual OCR while Warframe stays focused. Python checks the foreground
   // process before capturing; this shortcut never injects any game input.
   if(process.platform==='win32'){
     try{
       if(!globalShortcut.register('Control+Shift+R',()=>{
-        if(relicHotkeyBusy)return;
+        if(relicHotkeyBusy||desk.win||desk.opening)return;
         relicHotkeyBusy=true;
         void forwardApiCall(engine,'relic_scan',{game_only:true})
           .then(result=>{
@@ -668,12 +700,11 @@ app.on('before-quit',()=>{
   nativeGeneration++;nativeController?.abort();
   if(process.platform==='win32'){
     globalShortcut.unregister('Control+Shift+R');
-    if(worldKeyActive)globalShortcut.unregister(worldOverlayKey);
-    if(guideKeyActive)globalShortcut.unregister(guideKey);
+    for(const slot of Object.values(shortcuts))if(slot.active)globalShortcut.unregister(slot.key);
   }
   guide.close();
   hideWorldOverlay();
-  watcher.stop();engine.stop();
+  desk.close();engine.stop();
   if(overlayTimer)clearTimeout(overlayTimer);
   hideRelicOverlay();
 });

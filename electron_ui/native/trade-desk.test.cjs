@@ -1,0 +1,95 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {EventEmitter}=require('node:events');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const {createDesk,registerDesk}=require('./trade-desk.cjs');
+const {loadHotkey,saveHotkey,rebindHotkey}=require('./world-overlay-utils.cjs');
+
+function fixture(){
+  const calls=[],writes=[],handlers={};
+  let active=true,blocked=false;
+  class Window extends EventEmitter{
+    constructor(options){
+      super();
+      this.options=options;
+      this.webContents=Object.assign(new EventEmitter(),{setWindowOpenHandler(){}});
+    }
+    getNativeWindowHandle(){return Buffer.from([42,0,0,0]);}
+    setAlwaysOnTop(){} setBounds(){} show(){} loadFile(){}
+    isDestroyed(){return !!this.destroyed;}
+    focus(){this.focused=true;}
+    isFocused(){return this.focused;}
+    close(){this.destroyed=true;this.emit('closed');}
+  }
+  const engine={request:async(command,args)=>{
+    calls.push({command,args});
+    if(command==='desk_foreground')return active?{x:-900,y:40,width:810,height:500}:null;
+    return true;
+  }};
+  const desk=createDesk({BrowserWindow:Window,engine,screen:{screenToDipRect:(_,r)=>r},
+    blocked:()=>blocked,onError:assert.fail});
+  registerDesk({handle:(name,fn)=>{handlers[name]=fn;}},desk,engine,{writeText:text=>writes.push(text)});
+  return {desk,calls,writes,handlers,block:()=>blocked=true,leave:()=>active=false};
+}
+
+test('open only in foreground, never over another overlay, Alt+Tab does not reclaim focus',async()=>{
+  const f=fixture();
+  await f.desk.toggle();
+  const win=f.desk.win;
+  assert.equal(win.isFocused(),true);
+  assert.equal(win.options.webPreferences.sandbox,true);
+  assert.equal(win.options.x,-859);
+  win.emit('blur');
+  assert.equal(f.desk.win,null);
+  assert.deepEqual(f.calls.map(x=>x.command),['desk_foreground','desk_foreground']);
+  f.leave();
+  await f.desk.toggle();
+  assert.equal(f.desk.win,null);
+  const g=fixture();
+  g.block();
+  await g.desk.toggle();
+  assert.equal(g.desk.win,null);
+  assert.equal(g.calls.length,0);
+});
+
+test('desk IPC is scoped, reply is clipboard only and Esc restores the captured game',async()=>{
+  const {desk,calls,writes,handlers}=fixture();
+  await desk.toggle();
+  const event={sender:desk.win.webContents};
+  assert.throws(()=>handlers['desk-copy']({sender:{}},'reply'),/Нет доступа/);
+  assert.throws(()=>handlers['desk-copy'](event,'a\nb'),/ответ/);
+  handlers['desk-copy'](event,'Сейчас приглашу');
+  assert.deepEqual(writes,['Сейчас приглашу']);
+  await handlers['desk-status'](event,'one','done');
+  await handlers['desk-close'](event);
+  assert.equal(desk.win,null);
+  assert.deepEqual(calls.slice(2),[{command:'desk_status',args:{id:'one',status:'done'}},
+    {command:'desk_restore',args:{source:42}}]);
+  assert.throws(()=>handlers['desk-status'](event,'one','waiting'),/Нет доступа/);
+});
+
+test('desk, guide, world and reward shortcuts remain distinct in both directions',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desk-hotkeys-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const keys=['desk',true,false].map(kind=>loadHotkey(dir,kind));
+  assert.equal(new Set(keys).size,3);
+  for(const old of keys){
+    const other=keys.filter(k=>k!==old);
+    for(const value of [...other,'Shift+Ctrl+R']){
+      assert.equal(rebindHotkey({old,other,value,active:true,register:assert.fail}).ok,false);
+    }
+  }
+  saveHotkey(dir,'Control+Shift+F8','desk');
+  assert.equal(loadHotkey(dir,'desk'),'Control+Shift+F8');
+  assert.equal(loadHotkey(dir,true),keys[1]);
+  assert.equal(loadHotkey(dir),keys[2]);
+});
+
+test('the Electron entry point never starts a second whisper watcher',()=>{
+  const main=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
+  assert.doesNotMatch(main,/TradeLogWatcher|watcher\.start\(|request\('inquiry'/);
+  assert.match(main,/event\.event==='wfm_whisper'/);
+});

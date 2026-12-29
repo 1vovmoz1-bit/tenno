@@ -39,7 +39,8 @@ from sales_planner import ReserveBook, SaleStock
 from market_stock import require_snapshot, sell_capacity, snapshot_issue
 from market_analysis import fetch_history
 from trade_analytics import CostBasis, personal_report, closed_order_week
-from trade_center import TradeJournal, canonical_item, compatible_order
+from trade_center import TradeJournal, compatible_order
+from trade_desk import TradeDesk, check_request
 from activity import ChatLogTail
 from world_events import fetch_worldstate
 from worldstate_diagnostics import log_world, log_world_start
@@ -149,6 +150,7 @@ class Engine:
         self.market_catalog = MarketCatalog(self)
         self.market_orders = MarketOrders(self)
         self.inquiries = []
+        self.desk = TradeDesk(self)
         self.auto = False  # Explicit opt-in; never auto-mutate upon initial launch.
         self.consumed = set()
         self._clear_plan()
@@ -542,6 +544,26 @@ class Engine:
         elif self.metadata:
             for item in self.items:
                 apply_names(item, self.metadata.get(_normalized_ref(item.game_ref)))
+
+    def collection_snapshot(self, args):
+        from features.collection_crafting.projection import collection_snapshot
+        return collection_snapshot(self, local_only=args.get('local_only') is True)
+
+    def relic_snapshot(self, args):
+        from relic_planner_v2.bridge import relic_snapshot
+        return relic_snapshot(self)
+
+    @_serial_sales
+    def craft_reserve_preview(self, args):
+        from features.collection_crafting.reserves import preview
+        with self.lock:
+            return preview(self, args, CACHE_DIR / 'sale_reserves_v1.json')
+
+    @_serial_sales
+    def craft_reserve_confirm(self, args):
+        from features.collection_crafting.reserves import confirm
+        with self.lock:
+            return confirm(self, args, CACHE_DIR / 'sale_reserves_v1.json')
 
     def item_database(self, args):
         from item_database import guide_catalog, load_database, market_links, with_progress
@@ -1132,19 +1154,16 @@ class Engine:
                   fissure_count=len(fissures))
         return {'cycles':[asdict(x) for x in cycles], 'fissures':[asdict(x) for x in fissures[:120]]}
 
-    def inquiry(self, args):
-        sender = string(args.get('sender'),40,'Игрок')
-        name = args.get('item')
-        if name is not None: name = string(name,160,'Название')
-        price = args.get('price')
-        if price is not None: number(price,1,900000,'Цена')
-        matches=[o for o in self.orders if price is not None and o.get('platinum')==price
-                 and canonical_item(name or '') in {canonical_item(x) for x in self._item_names(o)}]
-        oid = str(matches[0]['id']) if len(matches)==1 else ''
-        rec={'stamp':time.time(),'sender':sender,'name':name or 'Торговое обращение','price':price,'order_id':oid}
-        with self.lock: self.inquiries=([rec]+self.inquiries)[:80]
-        self.journal.add('inquiry',player=sender,name=rec['name'],price=price,order_id=oid)
-        return {'matched_order':oid}
+    def _incoming(self, whisper):
+        row = self.desk.receive(whisper)
+        send({'event': 'wfm_whisper', 'value': dict(row)})
+        # Preserve the existing journal and post-trade suggestion, exactly once.
+        oid = check_request(self, row)['order_id']
+        with self.lock:
+            evidence = {'sender': row['sender'], 'order_id': oid, 'stamp': row['stamp']}
+            self.inquiries = [evidence, *self.inquiries[:79]]
+        self.journal.add('inquiry', player=row['sender'], name=row['item'] or 'Торговое обращение',
+                         price=row['price'], order_id=oid)
 
     def set_auto(self,args):
         # Never silently turn on after app restart; on requires explicit click.
@@ -1359,9 +1378,19 @@ class Engine:
                 send({'event':'notice','value':'Ошибка обработки наград. Проверь журнал реликвий.'})
 
     def _watch_game(self):
+        health = None
         while not self.stopping.wait(1.2):
             try:
-                _whispers, trades = self.tail.poll()
+                whispers, trades = self.tail.poll()
+                current = self.tail.status()
+                if current != health:
+                    health = current
+                    send({'event': 'log_health', 'value': health})
+                for whisper in whispers:
+                    try:
+                        self._incoming(whisper)
+                    except Exception:
+                        send({'event': 'notice', 'value': 'Не удалось проверить обращение WFM.'})
                 for trade in trades:
                     self._record_game(trade)
             except Exception as exc:
@@ -1402,6 +1431,8 @@ class Engine:
         funcs={'game_bounds':lambda a:warframe_client_bounds(),
                'status':lambda a:self.state(), 'inventory':self.inventory,
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
+               'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,
+               'craft_reserve_preview':self.craft_reserve_preview,'craft_reserve_confirm':self.craft_reserve_confirm,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
                'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,
@@ -1412,7 +1443,9 @@ class Engine:
                'market_confirm':lambda a:self.market_orders.confirm(a),
                'plan':self.plan, 'publish_prepared':self.publish_prepared,
                'stats':self.stats,'cost_set':self.cost,'market_week':self.market_week,
-               'world':self.world,'inquiry':self.inquiry,'auto':self.set_auto,
+               'desk_foreground':lambda a:self.desk.foreground(a),'desk_restore':lambda a:self.desk.restore(a),
+               'world':self.world,'desk_view':lambda a:self.desk.view(a),'desk_status':lambda a:self.desk.update(a),
+               'auto':self.set_auto,
                'wfm_status':self.wfm_status,'relic_scan':self.relic_scan,
                'relic_roi':self.relic_roi_set,'relic_auto':self.relic_auto}
         if command not in funcs: raise ValueError('Неизвестная команда')
@@ -1493,7 +1526,7 @@ def main():
 
         # Guide activation must re-check the foreground window without
         # waiting behind slow catalog, inventory or network operations.
-        if cmd == 'game_bounds':
+        if cmd in ('game_bounds', 'desk_foreground', 'desk_restore'):
             task()
         else:
             engine.pool.submit(task)

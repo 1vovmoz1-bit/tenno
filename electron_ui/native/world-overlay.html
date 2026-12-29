@@ -1,45 +1,178 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>
-*{box-sizing:border-box}html,body{margin:0;background:transparent;color:#f4e7d3;width:100%;height:100%;overflow:hidden}body{padding:6px;font:13px/1.25 'Segoe UI',sans-serif}
-.panel{height:100%;border:1px solid #ba9359;border-radius:8px;background:linear-gradient(145deg,#142934f6,#091823f9);box-shadow:0 8px 26px #0008; padding:13px 17px;display:flex;flex-direction:column;gap:9px}
-h1{margin:0;font:700 17px/1.3 'Noto Serif Display',Georgia,serif;color:#e5be7b;border-bottom:1px solid #96734d75;padding-bottom:8px;letter-spacing:.04em}
-h2{margin:0 0 6px;color:#ddb782;font-size:11px;letter-spacing:.06em}
-.cycles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.cycle{border:1px solid #445b60;padding:7px;background:#112936;border-radius:4px;min-width:0}
-.cycle strong{display:block;font-size:13px;color:#e8cf9e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cycle span{display:block;color:#b4c7cc;margin-top:2px;font-size:11px;overflow:hidden;text-overflow:ellipsis}
-.cycle time{display:block;font-size:12px;color:#b9dbea;margin-top:4px;font-variant-numeric:tabular-nums}
-.section{min-height:0}
-.rows{display:flex;flex-direction:column;gap:4px}
-.fissure{display:grid;grid-template-columns:76px 1fr 67px;gap:7px;align-items:center;min-width:0;background:#122937;border:1px solid #36525f;border-radius:4px;padding:5px 8px;font-size:11px}
-.fissure b{font-size:12px;color:#e5bd81}.fissure .place{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fissure small{color:#9bb3c0;font-size:10px}.fissure time{text-align:right;white-space:nowrap;color:#c3e2ee;font-variant-numeric:tabular-nums}
-.empty{color:#9fb6be;font-size:12px;padding:9px 0}
-footer{margin-top:auto;color:#8fa6b1;font-size:10px}
-</style></head><body><main class="panel"><h1>✧ TENNO TRADE · ЦИКЛЫ И РАЗЛОМЫ</h1><div class="cycles" id="cycles"></div><section class="section"><h2>РЕКВИЕМ · ОМНИЯ</h2><div class="rows" id="fissures"></div></section><footer>Свежие данные мирового состояния · окно закроется через 5 секунд</footer></main>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:transparent}
+body{
+  padding:6px;color:#f4ead5;font:13px/16px "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;
+  --grain:url("../dist/wukong/archive/grain.svg") 0 0/94px 94px repeat;
+  --gold:#f3cd86;--muted:#b1c2c7;
+}
+/* The window is click-through. Share the space left by the header, cycles
+   and footer across all visible rows, including on short work areas. */
+.panel{
+  max-height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:6px;
+  padding:9px 13px 8px;border:1px solid #bd9760;border-radius:4px;
+  background:url("../dist/wukong/archive/diadem.svg") center -3px/120px auto no-repeat,
+    var(--grain),linear-gradient(115deg,#203639fa,#12252bfd 44%,#0a161efa);
+  box-shadow:inset 0 1px #e6debb30,inset 0 0 0 3px #08171d88,0 3px 7px #0008;
+}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{margin:0;font:normal 21px/28px Georgia,serif;color:#f8dfac}
+header span{font:12px Georgia,serif;color:var(--gold);letter-spacing:.13em}
+.cycles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.cycle{
+  padding:6px 9px;border:1px solid #75674e;
+  background:var(--grain),linear-gradient(115deg,#284444,#152830);
+  box-shadow:inset 0 1px #edd29833,inset 0 -1px #0008;
+}
+.cycle strong,.cycle span,.cycle time,.place strong,.place span,.fissure time{
+  display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.cycle strong{color:var(--gold);font-size:14px;line-height:18px}
+.cycle span{color:#c3dad8;font-size:12px}
+.cycle time{margin-top:2px;font-size:15px;font-weight:600;line-height:19px}
+section{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.columns,.fissure{
+  display:grid;grid-template-columns:86px minmax(0,1fr) 70px 96px;align-items:center;
+  column-gap:8px;padding:0 10px;
+}
+.columns{font-size:11px;line-height:22px;color:#d8d1b3;letter-spacing:.05em;text-transform:uppercase}
+.columns[hidden]{display:none}
+.columns :last-child,.fissure time{text-align:right}
+.rows{display:grid;grid-auto-rows:minmax(0,1fr)}
+.fissure{
+  --accent:#ffb1b8;--tint:#422433;--flare:#fc4e6533;
+  padding-block:5px;
+  background:radial-gradient(ellipse 85px 45px at 20px 50%,var(--flare),transparent),
+    linear-gradient(100deg,var(--tint),#0b1921 40%,#0b1921 73%,var(--tint));
+  box-shadow:inset 0 1px #a0bec033;
+}
+.fissure.omnia{--accent:#89f4e3;--tint:#103e45;--flare:#1fe2c733}
+.fissure b{display:flex;align-items:center;gap:7px;color:var(--accent);font-weight:600}
+.fissure svg{flex:none;width:22px;filter:drop-shadow(0 0 3px var(--accent))}
+.place{min-width:0}
+.place strong,.fissure time{font-weight:600}
+.place span,.fissure small{color:#b9cdd2;font-size:12px}
+.fissure time{color:var(--accent)}
+.empty{padding:18px 0;text-align:center;color:#c3dad8;background:#08171d80}
+footer{
+  padding-top:5px;border-top:1px solid #99835c88;color:var(--muted);font-size:12px;
+  background:url("../dist/wukong/archive/inlay.svg") center top/114px auto no-repeat;
+}
+footer span{color:#dbc9a6}
+@media(max-width:550px){
+  .panel{padding-inline:8px}
+  .cycle{padding-inline:5px}
+  .columns,.fissure{grid-template-columns:68px minmax(0,1fr) 55px 85px;column-gap:4px;padding-inline:6px}
+  .cycle strong,.cycle time,.fissure{font-size:12px}
+  .fissure b{gap:4px}
+  .fissure svg{width:14px}
+  .columns{font-size:10px}
+  footer{background:none}
+}
+@media(max-height:440px){
+  .panel{gap:3px;padding-block:6px}
+  .cycle{padding-block:3px}
+  .cycle time{margin-top:0}
+  .columns{line-height:18px}
+  .fissure{padding-block:2px;line-height:15px}
+  footer{padding-top:2px}
+}
+@media(max-height:365px){
+  .fissure svg{width:13px}
+  .place{display:flex;gap:5px}
+  .place strong{flex-shrink:0;max-width:60%}
+  .fissure{padding-block:4px}
+}
+@media(max-height:300px){
+  body{padding-block:3px}
+  .panel{gap:2px;padding-block:4px}
+  h1{font-size:17px;line-height:20px}
+  .cycle,.fissure{padding-block:1px}
+  .cycle strong,.cycle span,.cycle time{line-height:15px}
+  footer{padding-top:0}
+}
+@media(max-width:425px){
+  h1{font-size:16px}
+  header span{font-size:10px}
+  .panel{padding-inline:5px}
+  .cycles{gap:3px}
+  .cycle{padding-inline:2px}
+  .cycle strong,footer{font-size:11px}
+}
+</style>
+</head>
+<body>
+<main class="panel">
+  <header><h1>Циклы и разломы</h1><span>TENNO TRADE</span></header>
+  <div class="cycles" id="cycles"></div>
+  <section>
+    <div class="columns" id="columns"><span>Разлом</span><span>Миссия · узел</span><span>Режим</span><span>Осталось</span></div>
+    <div class="rows" id="fissures"></div>
+  </section>
+  <footer>Мировое состояние<span>Автозакрытие через 5 с</span></footer>
+</main>
+<!-- Match the tier symbols on the Relics and Events page. -->
+<template id="omnia">
+  <svg aria-hidden="true" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="2">
+    <circle cx="20" cy="22" r="15" opacity=".55"/>
+    <path d="M20 2Q21 20 38 22Q21 24 20 42Q19 24 2 22Q19 20 20 2Z"/>
+    <path d="M20 15L25 22L20 29L15 22Z" fill="currentColor"/>
+  </svg>
+</template>
+<template id="requiem">
+  <svg aria-hidden="true" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="2">
+    <path d="M20 2L36 18L20 42L4 18Z" opacity=".6"/>
+    <path d="M4 10L20 26L36 10M10 19L20 35L30 19M20 12V3"/>
+    <path d="M20 10L24 16L20 20L16 16Z" fill="currentColor"/>
+  </svg>
+</template>
 <script>
-const safe=(v,max=80)=>String(v??'—').slice(0,max);
-const time=(expiry,now)=>{if(!expiry||expiry<=now)return '—';const s=Math.max(0,Math.floor(expiry-now));return s>=3600?Math.floor(s/3600)+' ч '+Math.floor(s%3600/60)+' мин':Math.floor(s/60)+' мин '+String(s%60).padStart(2,'0')+' с'};
+const time=(expiry,now)=>{
+  if(!expiry||expiry<=now)return '—';
+  const s=Math.floor(expiry-now);
+  return s>=3600?Math.floor(s/3600)+' ч '+Math.floor(s%3600/60)+' мин':Math.floor(s/60)+' мин '+String(s%60).padStart(2,'0')+' с';
+};
+function element(tag,text,className){
+  const node=document.createElement(tag);
+  if(className)node.className=className;
+  if(text!==null)node.textContent=text||'—';
+  return node;
+}
 window.tradeOverlay.onGameInfo(data=>{
- if(data?.kind!=='world')return;
- const now=Number(data.now)||Math.floor(Date.now()/1000);
- const cycles=document.getElementById('cycles');cycles.replaceChildren();
- for(const key of ['earth','cetus','vallis','cambion']){
-   const c=(data.cycles||[]).find(v=>v.key===key);
-   const root=document.createElement('div');root.className='cycle';
-   const title=document.createElement('strong');title.textContent=({earth:'Земля',cetus:'Цетус',vallis:'Долина Сфер',cambion:'Деймос'})[key];
-   const state=document.createElement('span');state.textContent=c?.state||'Нет данных';
-   const clock=document.createElement('time');clock.textContent=time(c?.expiry,now);
-   root.append(title,state,clock);cycles.append(root);
- }
- const rows=document.getElementById('fissures');rows.replaceChildren();
- if(!data.fissures?.length){const msg=document.createElement('div');msg.className='empty';msg.textContent='Нет подтверждённых активных разломов';rows.append(msg);return}
- for(const f of data.fissures.slice(0,6)){
-   const row=document.createElement('div');row.className='fissure';
-   const tier=document.createElement('b');tier.textContent=safe(f.tier,20);
-   const where=document.createElement('div');where.className='place';where.textContent=safe(f.mission,40)+' · '+safe(f.node,70);
-   where.title=where.textContent;
-   const tm=document.createElement('time');tm.textContent=time(f.expiry,now);
-   const mode=document.createElement('small');mode.textContent=safe(f.mode,12);mode.style.gridColumn='2';
-   row.append(tier,where,tm,mode);rows.append(row);
- }
+  if(data?.kind!=='world')return;
+  const now=Number(data.now)||Math.floor(Date.now()/1000);
+  const cycles=document.getElementById('cycles');
+  cycles.replaceChildren();
+  for(const [key,name] of Object.entries({earth:'Земля',cetus:'Цетус',vallis:'Долина Сфер',cambion:'Деймос'})){
+    const c=data.cycles?.find(v=>v.key===key);
+    const cycle=element('div',null,'cycle');
+    cycle.append(element('strong',name),element('span',c?.state||'Нет данных'),element('time',time(c?.expiry,now)));
+    cycles.append(cycle);
+  }
+  const rows=document.getElementById('fissures');
+  rows.replaceChildren();
+  document.getElementById('columns').hidden=!data.fissures?.length;
+  if(!data.fissures?.length){
+    rows.append(element('div','Нет подтверждённых активных разломов','empty'));
+    return;
+  }
+  for(const f of data.fissures.slice(0,6)){
+    const row=element('div',null,'fissure');
+    const accent=f.tier==='Омния'?'omnia':'requiem';
+    row.classList.add(accent);
+    const tier=element('b',f.tier);
+    tier.prepend(document.getElementById(accent).content.cloneNode(true));
+    const place=element('div',null,'place');
+    place.append(element('strong',f.mission),element('span',f.node));
+    row.append(tier,place,element('small',f.mode),element('time',time(f.expiry,now)));
+    rows.append(row);
+  }
 });
-</script></body></html>
+</script>
+</body>
+</html>
