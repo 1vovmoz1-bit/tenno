@@ -8,7 +8,7 @@ const {PythonEngine}=require('./backend.cjs');
 
 test('4205 heavy mod records survive the real framed Python→Node transport and explicit detail fetch',async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'tenno-page-'));
-  t.after(()=>fs.rm(root,{force:true,recursive:true}));
+  t.after(()=>fs.rm(root,{force:true,recursive:true,maxRetries:5,retryDelay:100}));
   // Use the real Engine.dispatch, main loop, ASCII serializer and Node reader;
   // substitute ONLY data and network/background startup. No user snapshot.
   const source=path.resolve(__dirname,'..','..');
@@ -31,6 +31,9 @@ b.main()
   const events=[];
   bridge.on('event',evt=>events.push(evt));
   bridge.start();
+  // Wait for the owned child to close before deleting its working directory.
+  // Windows locks a process cwd until it exits; stop() initiates async shutdown.
+  const exited=new Promise(resolve=>bridge.proc.once('close',resolve));
   try{
     const first=await bridge.request('inventory',{},15000);
     assert.equal(first.total,4205);assert.equal(first.items.length,100);
@@ -46,5 +49,13 @@ b.main()
     assert.equal(quote.value.key,detail.key);
     assert.ok(!('stats' in quote.value) && !('description' in quote.value));
     await assert.rejects(bridge.request('inventory',{page_size:5000},15000),/параметры/);
-  }finally{bridge.stop();}
+  }finally{
+    bridge.stop();
+    let timer;
+    try{
+      await Promise.race([exited,new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Python fixture failed to close')),5000);
+      })]);
+    }finally{clearTimeout(timer);}
+  }
 });
