@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 import time
+from threading import BoundedSemaphore
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -19,6 +20,8 @@ CATEGORIES = ('Relics', 'Components', 'Resources', 'Mods', 'Misc', 'Primary',
               'Arch-Melee', 'Archwing', 'Pets', 'Sentinels', 'SentinelWeapons')
 TTL = 7 * 86400
 MAX_DATA = 32_000_000
+# Shared by inventory enrichment and encyclopedia reads. Cache hits need no slot.
+WFCD_SOURCE_SLOTS = BoundedSemaphore(2)
 
 
 def _normalized_ref(ref: str) -> str:
@@ -55,47 +58,50 @@ def _read_data(category: str, *, directory: Path, refresh: bool, upgrade_missing
                 return old
     try:
         req = Request(ROOT_URL + category + '.json', headers={'User-Agent': 'TENNO-TRADE/0.5.4', 'Accept':'application/json'})
-        with urlopen(req, timeout=30) as response:
-            # Guard against unexpected payload sizes.
-            raw = response.read(MAX_DATA + 1)
-        if len(raw) > MAX_DATA:
-            raise ValueError('WFCD metadata response is too large')
-        items = json.loads(raw)
-        if not isinstance(items, list) or not items:
-            raise ValueError('WFCD returned an empty or invalid category')
-        clean = []
-        for item in items:
-            if not isinstance(item, dict): continue
-            ref, name = item.get('uniqueName'), item.get('name')
-            if not isinstance(ref, str) or not ref.startswith('/Lotus/') or not isinstance(name, str) or not name.strip():
-                continue
-            row = {'uniqueName':ref,'name':name.strip(),'category':category}
-            # Preserve the exact WFCD media key for the local image cache.
-            if isinstance(item.get('imageName'), str):
-                row['imageName'] = item['imageName']
-            for media_field in ('rarity', 'polarity', 'type', 'baseDrain', 'fusionLimit'):
-                value = item.get(media_field)
-                if isinstance(value, str) and media_field in ('rarity', 'polarity', 'type'):
-                    row[media_field] = value[:80]
-                elif type(value) is int and media_field in ('baseDrain', 'fusionLimit') and 0 <= value <= 100:
-                    row[media_field] = value
-            if type(item.get('tradable')) is bool:
-                row['tradable']=item['tradable']
-            description=item.get('description')
-            if isinstance(description,str) and description.strip():
-                row['description']=description.strip()[:900]
-            level_stats=item.get('levelStats')
-            if isinstance(level_stats,list):
-                cleaned=[]
-                for level in level_stats[:15]:
-                    stats=level.get('stats') if isinstance(level,dict) else None
-                    cleaned.append([v.strip()[:220] for v in stats[:8] if isinstance(v,str)]
-                                   if isinstance(stats,list) else [])
-                row['levelStats']=cleaned
-            if category == 'Components' and isinstance(item.get('parentUniqueNames'), list):
-                row['parents'] = [v for v in item['parentUniqueNames'] if isinstance(v,str)][:10]
-            clean.append(row)
-        if not clean: raise ValueError('No named items in WFCD response')
+        with WFCD_SOURCE_SLOTS:
+            with urlopen(req, timeout=30) as response:
+                # Guard against unexpected payload sizes.
+                raw = response.read(MAX_DATA + 1)
+            if len(raw) > MAX_DATA:
+                raise ValueError('WFCD metadata response is too large')
+            items = json.loads(raw)
+            del raw
+            if not isinstance(items, list) or not items:
+                raise ValueError('WFCD returned an empty or invalid category')
+            clean = []
+            for item in items:
+                if not isinstance(item, dict): continue
+                ref, name = item.get('uniqueName'), item.get('name')
+                if not isinstance(ref, str) or not ref.startswith('/Lotus/') or not isinstance(name, str) or not name.strip():
+                    continue
+                row = {'uniqueName':ref,'name':name.strip(),'category':category}
+                # Preserve the exact WFCD media key for the local image cache.
+                if isinstance(item.get('imageName'), str):
+                    row['imageName'] = item['imageName']
+                for media_field in ('rarity', 'polarity', 'type', 'baseDrain', 'fusionLimit'):
+                    value = item.get(media_field)
+                    if isinstance(value, str) and media_field in ('rarity', 'polarity', 'type'):
+                        row[media_field] = value[:80]
+                    elif type(value) is int and media_field in ('baseDrain', 'fusionLimit') and 0 <= value <= 100:
+                        row[media_field] = value
+                if type(item.get('tradable')) is bool:
+                    row['tradable']=item['tradable']
+                description=item.get('description')
+                if isinstance(description,str) and description.strip():
+                    row['description']=description.strip()[:900]
+                level_stats=item.get('levelStats')
+                if isinstance(level_stats,list):
+                    cleaned=[]
+                    for level in level_stats[:15]:
+                        stats=level.get('stats') if isinstance(level,dict) else None
+                        cleaned.append([v.strip()[:220] for v in stats[:8] if isinstance(v,str)]
+                                       if isinstance(stats,list) else [])
+                    row['levelStats']=cleaned
+                if category == 'Components' and isinstance(item.get('parentUniqueNames'), list):
+                    row['parents'] = [v for v in item['parentUniqueNames'] if isinstance(v,str)][:10]
+                clean.append(row)
+            if not clean: raise ValueError('No named items in WFCD response')
+            del items, item
         directory.mkdir(parents=True, exist_ok=True)
         tmp=path.with_suffix('.tmp')
         try:
@@ -130,27 +136,28 @@ def resolve_metadata(categories: tuple[str, ...] = CATEGORIES, *, directory: Pat
     Only refresh=True or upgrade_missing_images=True allows network access
     while a valid fresh cache exists. Ambiguous mappings are never guessed.
     """
-    rows=[]; errors=[]
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix='WFCD metadata') as pool:
+    index={}; ambiguous=set(); errors=[]
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix='WFCD metadata') as pool:
         futures={pool.submit(_read_data, name, directory=directory, refresh=refresh,
                              upgrade_missing_images=upgrade_missing_images,
                              upgrade_missing_descriptions=upgrade_missing_descriptions):name for name in categories}
         for fut in as_completed(futures):
+            category = futures.pop(fut)
             try:
                 for record in fut.result():
-                    if isinstance(record, dict) and 'category' not in record:
-                        record = dict(record, category=futures[fut])
-                    rows.append(record)
-            except Exception: errors.append(futures[fut])
-    # First prefer actual named items for parent display and existing Components mapping.
-    index={}; ambiguous=set()
-    for row in rows:
-        key=_normalized_ref(row['uniqueName'])
-        old=index.get(key)
-        if old and old['name'].casefold()!=row['name'].casefold():
-            ambiguous.add(key)
-        else:
-            index.setdefault(key,row)
+                    if not isinstance(record, dict):
+                        continue
+                    ref, name = record.get('uniqueName'), record.get('name')
+                    if not isinstance(ref, str) or not isinstance(name, str):
+                        continue
+                    if 'category' not in record:
+                        record = dict(record, category=category)
+                    key = _normalized_ref(ref)
+                    old = index.setdefault(key, record)
+                    if old['name'].casefold() != name.casefold():
+                        ambiguous.add(key)
+            except Exception:
+                errors.append(category)
     for ref in ambiguous:
         index.pop(ref,None)
     resolved={}

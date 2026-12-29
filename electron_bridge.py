@@ -19,11 +19,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
-from core import attach_catalog, fetch_top_orders, load_catalog, load_order_catalog, Item, CACHE_DIR
+from core import attach_catalog, fetch_top_orders, load_catalog, read_catalog_cache, load_order_catalog, Item, CACHE_DIR
 from inventory_provider import load_inventory_file, configured_helper, ensure_helper, acquire_with_helper
 from snapshot_cache import save_last_snapshot, load_last_snapshot
 from item_metadata import apply_item_metadata, resolve_metadata
 from market_media import market_media
+from inventory_paging import query_inventory, item_name
 from inventory_media import build_parent_art_index, inventory_art_candidates
 from categories import item_category, is_requiem_mod
 from planner import make_draft, suggest_price, proposals, clean_export, auto_confirm_synced_mod, eligible
@@ -103,6 +104,10 @@ class Engine:
         self._art_index_source = None
         self._art_index = {}
         self._public_cache_started = False
+        self._metadata_warm_started = False
+        self._metadata_refresh_lock = threading.Lock()
+        self._catalog_refresh_lock = threading.Lock()
+        self._catalog_stamp = None
         self._mod_ru_requested = False
         self._mod_ru_started = False
         self._mod_ru_next_retry = 0
@@ -147,63 +152,87 @@ class Engine:
             if self._public_cache_started:
                 return
             self._public_cache_started = True
-        for source in ('wfm', 'wfcd'):
-            threading.Thread(target=self._warm_public_cache, args=(source,),
-                             name='tenno-public-' + source, daemon=True).start()
+        threading.Thread(target=self._warm_public_cache, args=('wfm',),
+                         name='tenno-public-wfm', daemon=True).start()
+        self._ensure_metadata_warm()
+
+    def _ensure_metadata_warm(self):
+        # WFCD enrichment needs inventory, unlike the independent relic/OCR catalog.
+        with self.lock:
+            if not self.items or self._metadata_warm_started or self.metadata:
+                return
+            self._metadata_warm_started = True
+        threading.Thread(target=self._warm_public_cache, args=('wfcd',),
+                         name='tenno-public-wfcd', daemon=True).start()
+
+    def _install_market_catalog(self, rows):
+        with self.lock:
+            if self.catalog is rows or self.catalog == rows:
+                return
+            # Reuse the same list in the matcher, public maps and inventory binder.
+            catalog_index(rows)
+            self.catalog = rows
+            self.market_by_id = {entry['id']: entry for entry in rows}
+            self.market_by_slug = {entry['slug']: entry for entry in rows}
+            self._bind_catalog()
+
+    def _refresh_market_catalog(self, *, warm=False):
+        # Serialize startup and explicit refresh without holding the inventory lock
+        # while offline / waiting on HTTP. A valid stale disk generation is playable
+        # immediately, even when the schema/TTL requires a subsequent request.
+        with self._catalog_refresh_lock:
+            disk, stamp = read_catalog_cache(CACHE_DIR, self.catalog, self._catalog_stamp)
+            if warm and disk:
+                self._install_market_catalog(disk)
+                self._catalog_stamp = stamp
+                self._reconcile_relic_auto()
+                send({'event':'relic_catalog_ready','value':{'count':len(disk),'source':'disk'}})
+            try:
+                rows = load_catalog(directory=CACHE_DIR, disk_cache=(disk, stamp))
+            except Exception:
+                if not warm or not self.catalog:
+                    raise
+                return  # Keep the already indexed generation for offline OCR.
+            self._install_market_catalog(rows)
+            self._catalog_stamp = stamp if rows is disk else None
+            self._reconcile_relic_auto()
+
+    def _resolve_item_metadata(self):
+        with self._metadata_refresh_lock:
+            data, errors = resolve_metadata()
+            if data:
+                with self.lock:
+                    # An explicit refresh must not discard an active RU overlay.
+                    for ref, row in data.items():
+                        old = self.metadata.get(ref)
+                        if old and old.get('category') == row.get('category') == 'Mods':
+                            row.update({k: old[k] for k in ('name_ru','description_ru','stats_ru') if k in old})
+                    self.metadata = data
+                    self._art_index_source, self._art_index = None, {}
+                    if self.items:
+                        if self.catalog:
+                            self._bind_catalog()
+                        else:
+                            apply_item_metadata(self.items, data)
+            return len(data), errors
 
     def _warm_public_cache(self, source):
         try:
             if source == 'wfm':
-                cache = CACHE_DIR / 'market_items.json'
-                try:
-                    cached = json.loads(cache.read_text(encoding='utf-8'))
-                    if (isinstance(cached,list) and cached and all(isinstance(x,dict) and
-                        isinstance(x.get('id'),str) and isinstance(x.get('slug'),str) for x in cached)):
-                        with self.lock:
-                            self.catalog = cached
-                            self.market_by_id = {entry['id']:entry for entry in cached if entry.get('id')}
-                            self.market_by_slug = {entry['slug']:entry for entry in cached if entry.get('slug')}
-                            self._bind_catalog()
-                        catalog_index(cached)
-                        self._reconcile_relic_auto()
-                        send({'event':'relic_catalog_ready','value':{'count':len(cached),'source':'disk'}})
-                except (OSError, ValueError, UnicodeError):
-                    pass
-                try:
-                    data = load_catalog()
-                except Exception:
-                    # Offline fallback only for an already saved, correctly shaped
-                    # public catalog. Do not silently invent market IDs.
-                    cache = CACHE_DIR / 'market_items.json'
-                    data = json.loads(cache.read_text(encoding='utf-8'))
-                    if not isinstance(data, list) or not data or not all(
-                            isinstance(x, dict) and x.get('id') and x.get('slug') for x in data):
-                        raise ValueError('В кэше WFM нет корректного каталога')
-                with self.lock:
-                    self.catalog = data
-                    self.market_by_id = {entry['id']:entry for entry in data if entry.get('id')}
-                    self.market_by_slug = {entry['slug']:entry for entry in data if entry.get('slug')}
-                    catalog_index(self.catalog)
-                    self._bind_catalog()
-                self._reconcile_relic_auto()
+                self._refresh_market_catalog(warm=True)
                 self.relic_prices.schedule(self.relic_prices.recent(12))
             else:
-                data, errors = resolve_metadata()
-                if not data:
+                count, errors = self._resolve_item_metadata()
+                if not count:
                     raise ValueError('Справочник WFCD пока недоступен')
-                with self.lock:
-                    self.metadata = data
-                    if self.items:
-                        apply_item_metadata(self.items, data)
-                        if self.catalog:self._bind_catalog()
             if source == 'wfcd' and (RU_MOD_CACHE.is_file() or self._mod_ru_requested):
                 # A large first-time localization pack must not compete with
                 # relic OCR at application startup; download only on inventory visit.
                 self._start_russian_mods()
-            # Emit the updated inventory with its enriched names and images.
+            # Invalidate the current view, never push every item and its mod text.
             # No credentials or decrypted source snapshot are sent here.
             send({'event': 'public_cache', 'value': {
-                'source': source, 'inventory': self.inventory(),
+                'source': source, 'inventory': self._inventory_changed(),
                 'orders': self._order_rows() if source == 'wfm' and self.orders else None}})
         except Exception:
             if source == 'wfm' and not self.catalog:
@@ -261,7 +290,7 @@ class Engine:
                         applied+=1
                 self._mod_ru_started=False
                 self._mod_ru_catalog_ready=True
-                payload=self.inventory()
+                payload=self._inventory_changed()
             mod_ru_log('background.finish', result='ready', detail=f'applied={applied} requested={len(refs)}')
             send({'event':'public_cache','value':{'source':'ru', 'inventory':payload}})
             send({'event':'mod_ru_status','value':{'ready':True,'status':'ready','count':applied}})
@@ -377,7 +406,7 @@ class Engine:
         with self.lock:
             return next((item for item in self.items if item.key == key), None)
 
-    def _row(self, item):
+    def _row(self, item, *, details=True):
         meta = self.metadata.get(item.game_ref.lower()) or {}
         if not meta:
             # ref normalization is intentionally limited to WFCD matching.
@@ -390,13 +419,23 @@ class Engine:
             self._art_index = index
             self._art_index_source = self.metadata
         art = inventory_art_candidates(item, meta, catalog_row, self._art_index)
+        if not details:
+            # Full publication eligibility and descriptions belong to one selected
+            # detail. Keep image fallbacks (especially lenses/recipe components).
+            return {'name': item_name(item), 'source': item.source,
+                    'game_ref': item.game_ref, 'category': item_category(item), 'type': meta.get('type'),
+                    'quantity': item.quantity, 'slug': item.slug, 'market_id': item.market_id,
+                    'market_link_slug': item.slug or item.market_candidate_slug,
+                    'image': art[0] if art else None, 'images': art,
+                    'ru_description_ready': bool(meta.get('description_ru') or any(meta.get('stats_ru') or [])),
+                    **self._quote_fields(item)}
         # Same per-item safety rules as make_draft(manual_check=True):
         # never infer missing charges, variants, or WFM IDs from a quote.
         publish_eligible, publish_block_reason = eligible(item, manual_check=True)
         i18n = catalog_row.get('i18n') if isinstance(catalog_row,dict) else None
         localized_en = i18n.get('en') if isinstance(i18n,dict) else None
         english = localized_en.get('name') if isinstance(localized_en,dict) else None
-        return {'key': item.key, 'name': item.name or item.game_name or item.game_ref.split('/')[-1],
+        return {'key': item.key, 'name': item_name(item),
                 'wiki_query': english or item.game_name or item.name,
                 'market_link_slug': item.slug or item.market_candidate_slug,
                 'price_reference_only': bool(not item.market_id and item.market_candidate_slug),
@@ -418,11 +457,34 @@ class Engine:
                 'stats': meta.get('stats_ru') or [],
                 'ru_description_ready': bool(meta.get('description_ru') or any(meta.get('stats_ru') or []))}
 
-    def inventory(self, limit=4000):
+    @staticmethod
+    def _quote_fields(item):
+        return {'key': item.key, 'sell': item.sell_unit, 'buy': item.buy_unit,
+                'price_checked': item.price_checked, 'price_scope': getattr(item,'price_scope','online')}
+
+    def _emit_quote(self, item):
         with self.lock:
-            return {'items': [self._row(i) for i in self.items[:limit]], 'state': self.state()}
+            # A slow fetch for a replaced snapshot must not patch a same-key
+            # item in the new inventory. Only price fields cross this boundary.
+            if self._item(item.key) is item:
+                send({'event':'price','value':self._quote_fields(item)})
+
+    def _inventory_changed(self):
+        return {'invalidated': True, 'state': self.state()}
+
+    def inventory(self, args=None):
+        with self.lock:
+            result = query_inventory(self.items, args or {}, lambda item: self._row(item, details=False))
+            return {**result, 'state': self.state()}
+
+    def _inventory_result(self, args):
+        # Old callers still get {items,state} for a bounded first page. The
+        # current renderer re-queries its current filters after a bulk change.
+        return self._inventory_changed() if args.get('invalidate_only') is True else self.inventory()
 
     def _bind_catalog(self):
+        if getattr(self, '_public_cache_started', False) and self.items and not self.metadata:
+            self._ensure_metadata_warm()
         if self.catalog and self.items:
             if self.metadata:
                 apply_item_metadata(self.items, self.metadata)
@@ -431,7 +493,7 @@ class Engine:
                 self.price_cache.apply(item)
 
     def item_database(self, args):
-        from item_database import load_database, market_links, with_progress
+        from item_database import guide_catalog, load_database, market_links, with_progress
         # Public WFCD read-only catalog; never modify trading inventory.
         local_only = args.get('local_only') is True
         stale = []
@@ -447,37 +509,25 @@ class Engine:
                 if localized.get('name_ru'):
                     row['name_ru'] = localized['name_ru']
         with self.lock:
-            market = list(self.catalog)
+            market = self.catalog  # installed as a whole; never mutated in place
             snapshot = self.snapshot
         # Reuse public WFM disk cache if the asynchronous warmup is pending.
         if not market:
-            try:
-                cache = json.loads((CACHE_DIR / 'market_items.json').read_text(encoding='utf-8'))
-                market = cache if isinstance(cache, list) else []
-            except (OSError, UnicodeError, ValueError):
-                pass
+            market = read_catalog_cache(CACHE_DIR)[0] or []
         rows = market_links(rows, market)
+        if args.get('guide_only') is True:
+            return guide_catalog(rows, args.get('known_revision'), failed, stale)
         rows, known = with_progress(rows, snapshot)
         return {'items': rows, 'failed': failed, 'stale': sorted(stale), 'progress_known': known,
                 'synced': snapshot.synced_utc if snapshot else ''}
 
-    def sync_catalog(self, _):
-        rows = load_catalog()
-        with self.lock:
-            self.catalog = rows
-            self.market_by_id = {entry['id']:entry for entry in rows if entry.get('id')}
-            self.market_by_slug = {entry['slug']:entry for entry in rows if entry.get('slug')}
-            catalog_index(self.catalog)
-            self._bind_catalog()
-        self._reconcile_relic_auto()
-        return self.inventory()
+    def sync_catalog(self, args):
+        self._refresh_market_catalog()
+        return self._inventory_result(args)
 
     def metadata_refresh(self, _):
-        info, errors = resolve_metadata()
-        with self.lock:
-            self.metadata = info
-            if self.items: apply_item_metadata(self.items, info)
-        return {'rows': len(info), 'errors': errors}
+        count, errors = self._resolve_item_metadata()
+        return {'rows': count, 'errors': errors}
 
     def import_inventory(self, args):
         source = Path(string(args.get('path'), 1000, 'Путь инвентаря'))
@@ -491,7 +541,7 @@ class Engine:
             self._bind_catalog()
             if snapshot.verified_for_trading:
                 save_last_snapshot(snapshot)
-        return self.inventory()
+        return self._inventory_result(args)
 
     def sync_helper(self, args):
         location = str(args.get('helper_path') or '')
@@ -505,7 +555,7 @@ class Engine:
             self._bind_catalog()
             if snapshot.verified_for_trading:
                 save_last_snapshot(snapshot)
-        return self.inventory()
+        return self._inventory_result(args)
 
     def price(self, args):
         key = string(args.get('key'), 600, 'Предмет')
@@ -525,14 +575,13 @@ class Engine:
         if item is None:raise ValueError('Предмет не найден в инвентаре')
         if not (item.slug and item.market_id or item.market_candidate_slug):
             raise ValueError('Этот предмет не найден среди товаров WFM; цена отсутствует')
-        if self.price_cache.get(item,fresh=True) and (item.best_sell is not None or item.best_buy is not None):
-            row=self._row(item)
-            send({'event':'price','value':row})
-            return row
-        self._refresh_inventory_price(item)
-        row=self._row(item)
-        send({'event':'price','value':row})
-        return row
+        if not (self.price_cache.get(item,fresh=True) and (item.best_sell is not None or item.best_buy is not None)):
+            self._refresh_inventory_price(item)
+        with self.lock:
+            if self._item(key) is not item:
+                raise ValueError('Инвентарь изменился; повтори проверку цены')
+            self._emit_quote(item)
+            return self._quote_fields(item) if args.get('quote_only') is True else self._row(item)
 
     def inventory_market(self, args):
         """Read-only market peers for an actual synced inventory row.
@@ -655,7 +704,7 @@ class Engine:
                 # Its old background entry is discarded when processed later.
                 if not force and self.price_cache.get(item,fresh=True):continue
                 self._refresh_inventory_price(item)
-                send({'event':'price','value':self._row(item)})
+                self._emit_quote(item)
             except Exception as exc:
                 send({'event':'price_failed','value':{'key':key,'message':str(exc)[:160] or 'Цена WFM недоступна'}})
             finally:
@@ -1145,7 +1194,7 @@ class Engine:
 
     def dispatch(self, command, args):
         funcs={'game_bounds':lambda a:warframe_client_bounds(),
-               'status':lambda a:self.state(), 'inventory':lambda a:self.inventory(),
+               'status':lambda a:self.state(), 'inventory':self.inventory,
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,

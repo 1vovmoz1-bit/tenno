@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
+import hashlib
 import os
 from pathlib import Path
 from urllib.parse import quote
@@ -11,7 +12,7 @@ import time
 from tempfile import NamedTemporaryFile
 from urllib.request import Request, urlopen
 
-from item_metadata import ROOT_URL, _normalized_ref
+from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
 from resource_guide import FISH, MINERALS, guide_for
 
 CATEGORIES = ('Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
@@ -125,16 +126,19 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
         return previous
     try:
         req = Request(ROOT_URL + category + '.json', headers={'User-Agent':'TENNO-TRADE/0.6.5','Accept':'application/json'})
-        with urlopen(req, timeout=30) as response:
-            raw = response.read(MAX_SOURCE + 1)
-        if len(raw) > MAX_SOURCE:
-            raise ValueError('WFCD response exceeds size limit')
-        parsed = json.loads(raw)
-        if not isinstance(parsed, list) or not parsed:
-            raise ValueError('Empty WFCD category')
-        rows = compact(category, parsed)
-        if not rows:
-            raise ValueError('No valid WFCD items')
+        with WFCD_SOURCE_SLOTS:
+            with urlopen(req, timeout=30) as response:
+                raw = response.read(MAX_SOURCE + 1)
+            if len(raw) > MAX_SOURCE:
+                raise ValueError('WFCD response exceeds size limit')
+            parsed = json.loads(raw)
+            del raw
+            if not isinstance(parsed, list) or not parsed:
+                raise ValueError('Empty WFCD category')
+            rows = compact(category, parsed)
+            if not rows:
+                raise ValueError('No valid WFCD items')
+            del parsed
         directory.mkdir(parents=True, exist_ok=True)
         stream = NamedTemporaryFile(dir=directory, suffix='.tmp', delete=False,
                                     mode='w', encoding='utf-8')
@@ -156,7 +160,7 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
 
 def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None):
     all_rows, failed = [], []
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix='tenno-encyclopedia') as workers:
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix='tenno-encyclopedia') as workers:
         jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale):cat for cat in CATEGORIES}
         for job in as_completed(jobs):
             try:
@@ -224,3 +228,26 @@ def with_progress(rows, snapshot):
                        'mastered':mastered,
                        'xp':value if known and type(value) is int else None})
     return result, known
+
+
+# Public guide-window wire contract. The main database keeps personal mastery
+# and owned state; those fields are never constructed for this projection.
+GUIDE_FIELDS = ('category','name','name_ru','search_alias','ref','zone','habitat','phase','bait',
+               'equipment','rarity','refinement','image','description','acquisition','wiki','guide_source','market')
+
+
+def guide_catalog(rows, known_revision, failed, stale):
+    # Hash what is actually displayed (including translations and market links),
+    # not file mtimes. Status is sent even if rows haven't changed. Process one
+    # row at a time rather than making another catalog-size serialized string.
+    digest = hashlib.blake2b(digest_size=16)
+    for index, row in enumerate(rows):
+        public = {field: row[field] for field in GUIDE_FIELDS if isinstance(row.get(field), str)}
+        digest.update(json.dumps(public, ensure_ascii=True, separators=(',', ':')).encode('ascii'))
+        digest.update(b'\n')
+        rows[index] = public
+    revision = digest.hexdigest()
+    result = {'revision': revision, 'failed': failed, 'stale': sorted(stale)}
+    if known_revision == revision:
+        return {**result, 'unchanged': True}
+    return {**result, 'items': rows}

@@ -35,6 +35,8 @@ class RelicBridgeTests(unittest.TestCase):
     def engine(self):
         engine = bridge.Engine.__new__(bridge.Engine)
         engine.lock = threading.RLock()
+        engine._catalog_refresh_lock = threading.Lock()
+        engine._catalog_stamp = None
         engine.stopping = threading.Event()
         engine.relic_events = queue.Queue()
         engine._init_relic_settings()

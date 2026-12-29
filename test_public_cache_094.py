@@ -53,7 +53,10 @@ class PublicCacheTests(unittest.TestCase):
              patch('electron_bridge.send') as send:
             self.engine._warm_public_cache('wfcd')
         self.assertEqual(self.engine.metadata, metadata)
-        self.assertEqual(send.call_args.args[0]['value']['inventory']['items'][0]['image'],'test.png')
+        changed = send.call_args.args[0]['value']['inventory']
+        self.assertTrue(changed['invalidated'])
+        self.assertNotIn('items', changed)  # hydration signals a fresh bounded query
+        self.assertEqual(self.engine.dispatch('inventory', {})['items'][0]['image'], 'test.png')
 
 
 if __name__ == '__main__':unittest.main()
