@@ -27,6 +27,16 @@
   ];
   const archiveIcons={'Обзор':'home','Инвентарь':'inventory','База предметов':'catalog','Мои ордера':'orders','Аналитика':'analytics','Реликвии и события':'relics','Настройки':'settings'};
   let page=$state('Обзор');
+  let planning=$state(false);
+  function switchPlanning(value) {
+    planning=value;
+    if(workspaceElement)workspaceElement.scrollTop=0;
+  }
+  function reservesChanged(){
+    closePlanner();
+    prepared=[];publishConfirmation=null;
+    notice('Резервы для крафта сохранены');
+  }
   let workspaceElement;
   let state=$state({connected:false,inventory_count:0,verified:false,cached_inventory:false,catalog_count:0,orders_count:0,username:'',auto:false});
   let health=$state({state:'Ожидание EE.log',exists:false,lines:0,wfm:0,incoming:0});
@@ -724,7 +734,7 @@
     }finally{worldRefreshing=false;}
   }
   async function copyReply(e){if(!e?.sender)return;try{await navigator.clipboard.writeText(`/w ${e.sender} Привет! Готов к обмену.`);notice('Ответ скопирован');}catch{notice('Не удалось скопировать',true);}}
-  async function choosePage(name){if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';publishConfirmation=null;
+  async function choosePage(name){planning=false;if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';publishConfirmation=null;
     // The workspace is reused across tabs; do not carry its previous scroll position into a new page.
     if(workspaceElement)workspaceElement.scrollTop=0;
     if((name==='Мои ордера'||name==='Обзор')&&state.connected)await fetchOrders();
@@ -1015,6 +1025,12 @@
           <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label="Режим торговли">
             <button class:active={!showMarket} aria-pressed={!showMarket} onclick={()=>showOrders(false)}>Мои ордера</button>
             <button class:active={showMarket} aria-pressed={showMarket} onclick={()=>showOrders(true)}>Рынок WFM</button>
+          </div>
+        {:else if page==='База предметов'||page==='Реликвии и события'}
+          {@const database=page==='База предметов'}
+          <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label={page}>
+            <button class:active={!planning} aria-pressed={!planning} onclick={()=>switchPlanning(false)}>{database?'Каталог':'События и OCR'}</button>
+            <button class:active={planning} aria-pressed={planning} onclick={()=>switchPlanning(true)}>{database?'Коллекция и крафт':'Планировщик реликвий'}</button>
           </div>
         {/if}
       </div>
@@ -1397,6 +1413,16 @@
         </section>
         {/if}
       </div>
+    {:else if planning && (page==='База предметов'||page==='Реликвии и события')}
+      {#key inventoryRevision}
+        {#await import('./features/PlanningScreen.svelte')}
+          <p role="status">Загружаю планировщик…</p>
+        {:then screen}
+          <screen.default collection={page==='База предметов'} onreserved={reservesChanged}/>
+        {:catch}
+          <p role="alert">Не удалось открыть планировщик. Перезапусти приложение.</p>
+        {/await}
+      {/key}
     {:else if page==='База предметов'}
       <ItemDatabase/>
     {:else if page==='Реликвии и события'}

@@ -2,7 +2,7 @@
   import { categoryName, collectionName, searchCollection } from './labels.mjs';
   import { planCrafts } from './planner.mjs';
 
-  let { adapter, initialTargets = [] } = $props();
+  let { adapter, initialTargets = [], ontargets, onreserve } = $props();
   const kindNames = { item: 'Предметы', blueprint: 'Чертежи', component: 'Компоненты' };
   const labels = { mastered: 'Освоено', unmastered: 'Не освоено', unknown: 'Неизвестно' };
   const number = new Intl.NumberFormat('ru-RU');
@@ -35,6 +35,7 @@
   let stock = $state('');
   let limit = $state(60);
   let request = 0;
+  let planPanel = $state();
 
   async function load(source) {
     const current = ++request;
@@ -84,6 +85,7 @@
     const next = targets.map(t => t.id === id ? {...t, quantity: t.quantity + delta} : t);
     if (!next.some(t => t.id === id) && delta > 0) next.push({id, quantity: delta});
     targets = next.filter(t => t.quantity > 0);
+    ontargets?.(targets);
   }
 
   const items = $derived(data.items);
@@ -174,6 +176,9 @@
       <span>Освоено <b>{mastered} из {equipment.length}</b></span>
       <progress aria-label="Освоено предметов" max={equipment.length || 1} value={mastered}></progress>
     </div>
+    {#if onreserve && targets.length}
+      <button class="jump-plan" onclick={()=>planPanel?.scrollIntoView({block:'end'})}>План крафта · {targets.length} ↓</button>
+    {/if}
     <button class="refresh" disabled={loading} onclick={() => load(adapter)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg>
       {loading ? 'Загрузка…' : 'Обновить'}
@@ -303,10 +308,10 @@
         {/if}
       </section>
 
-      <section class="plan" aria-label="План крафта">
+      <section class="plan" bind:this={planPanel} aria-label="План крафта">
         <div class="line">
           <h2>План крафта <small>{targets.length}</small></h2>
-          <button class="subtle" disabled={!targets.length} onclick={() => targets = []}>Очистить</button>
+          <button class="subtle" disabled={!targets.length} onclick={() => { targets = []; ontargets?.(targets); }}>Очистить</button>
         </div>
         {#if targets.length}
           <div class="plan-body">
@@ -357,7 +362,11 @@
           <div class="sum">
             <h3>Итого по плану</h3>
             {@render totals(plan)}
-            <small>Расчёт не меняет инвентарь и не создаёт резервов.</small>
+            {#if onreserve}
+              <button class="gold" disabled={!plan.roots.length} onclick={()=>onreserve(plan, byId)}>Проверить резервы</button>
+            {:else}
+              <small>Расчёт не меняет инвентарь и не создаёт резервов.</small>
+            {/if}
           </div>
         {:else}
           <div class="notice">
@@ -420,6 +429,8 @@
   progress { display: block; height: 4px; appearance: none; border: 0; width: 100%; margin-top: 7px }
   progress::-webkit-progress-bar { background-color: #07171e }
   progress::-webkit-progress-value { background: linear-gradient(90deg, #4b998d, var(--jade)) }
+  .jump-plan { display:none; color:var(--gold) }
+  @container collection (max-width:965px) { .jump-plan { display:block } }
   .refresh { display: flex; align-items: center; gap: 9px; color: #f3dbac; border-color: #a08a5e; background: #242d2b; padding: 8px 15px }
   .panes {
     display: grid; flex: 1; min-height: 0; gap: var(--gap); padding: var(--gap) calc(var(--gap) * 1.5);

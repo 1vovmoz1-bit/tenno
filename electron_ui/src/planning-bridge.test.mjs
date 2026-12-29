@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {reserveNeeds,preferences} from './features/planning-bridge.mjs';
+import {planCrafts} from './features/collection-crafting/planner.mjs';
+
+test('reserve only original stock used across nested recipes, not missing parts or produced surplus',()=>{
+  const build=(id,quantity,ingredients,output=1)=>({id,name:id,quantity,recipe:{ingredients,output}});
+  const part=(id,quantity)=>({id,quantity});
+  const items=[build('product',0,[part('alloy',2),part('alloy',1),part('lost',5),part('non-sale',1)]),
+    build('alloy',1,[part('ore',3)],2),part('ore',2),part('lost',0),part('non-sale',4)];
+  const plan=planCrafts(items,[part('product',1)]);
+  assert.deepEqual(reserveNeeds(plan,new Map(items.map(item=>[item.id,item])),
+    {alloy:'a',ore:'o',lost:'l'}),{alloy:1,ore:2});
+});
+
+test('damaged local plan is never silently overwritten',()=>{
+  let written=false,warning='';
+  const store=preferences({getItem:()=>'{',setItem:()=>{written=true;}},'key',Boolean,text=>warning=text);
+  assert.ok(warning);
+  store.save(['desired']);
+  assert.deepEqual(store.values,['desired']);
+  assert.equal(written,false);
+});
