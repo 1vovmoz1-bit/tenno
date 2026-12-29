@@ -105,6 +105,8 @@ class Snapshot:
     progress_known: bool = False
     owned_equipment: set[str] = field(default_factory=set)
     game_sync: int = 0  # LastInventorySync UTC seconds, never the full ObjectId
+    # Read-only session data, excluded from trade items, fingerprint and disk cache.
+    rivens: list[dict] = field(default_factory=list, repr=False, compare=False)
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:

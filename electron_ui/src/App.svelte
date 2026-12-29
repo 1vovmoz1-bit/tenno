@@ -8,6 +8,7 @@
   import SalesPlanner from './SalesPlanner.svelte';
   import ItemDatabase from './ItemDatabase.svelte';
   import MarketTerminal from './MarketTerminal.svelte';
+  import Rivens from './features/rivens-contracts/Rivens.svelte';
   import {variantText} from './market-terminal.mjs';
   import {tradeName, tradeMatches, publicationResult} from './trade-labels.mjs';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
@@ -76,11 +77,14 @@
   let overviewOrdersLoaded=$state(false);
   let staleOrdersWarning=$state('');
   let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false);
+  let showRivens=$state(false), importedRivens=$state.raw([]);
+  const rivenSession=$state({manual:[],edits:{},offers:[],selected:''});
   let closeSuggestion=$state(null);
   const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
     o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
   const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
-  function showOrders(market){
+  function showOrders(market,rivens=false){
+    showRivens=rivens;
     showMarket=market;confirmed='';
     if(workspaceElement)workspaceElement.scrollTop=0;
   }
@@ -375,6 +379,10 @@
   }
   function applyInventory(payload){
     if(!payload)return;
+    if(Array.isArray(payload.rivens)){
+      importedRivens=payload.rivens;
+      rivenSession.edits={};
+    }
     applyInventoryState(payload.state);
     preparedId='';prepared=[];preparedWarning='';publishConfirmation=null;
     inventoryPriceErrors={};modDescriptionStatus={};
@@ -383,6 +391,19 @@
       selected={...selected,sell:null,buy:null,price_checked:null,description:undefined,stats:undefined,ru_description_ready:false,publish_eligible:false,publish_block_reason:'Проверяем предмет после обновления…'};
       void loadSelectedDetail(selected);
     }
+  }
+  async function chooseInventoryFile(){
+    if(busy||publishing)return;
+    busy='Импорт инвентаря';
+    try{
+      const result=await window.tenno.chooseInventory();
+      if(result?.cancelled)return;
+      if(!result?.ok)throw new Error(result?.error||'Не удалось импортировать инвентарь');
+      applyInventory(result.data);
+      closePlanner();
+      notice(state.verified?'Инвентарь импортирован':'Неполный снимок. Моды Разлома не загружены.',!state.verified);
+    }catch(e){notice(e.message,true);}
+    finally{busy='';}
   }
   async function helperSync(){
     const result=await request('sync_helper',{invalidate_only:true},'Синхронизация из игры — может занять до 2 минут');
@@ -1013,8 +1034,9 @@
         <div><h1>{page==='Мои ордера'?'Торговый терминал':page}</h1></div>
         {#if page==='Мои ордера'}
           <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label="Режим торговли">
-            <button class:active={!showMarket} aria-pressed={!showMarket} onclick={()=>showOrders(false)}>Мои ордера</button>
+            <button class:active={!showMarket&&!showRivens} aria-pressed={!showMarket&&!showRivens} onclick={()=>showOrders(false)}>Мои ордера</button>
             <button class:active={showMarket} aria-pressed={showMarket} onclick={()=>showOrders(true)}>Рынок WFM</button>
+            <button class:active={showRivens} aria-pressed={showRivens} onclick={()=>showOrders(false,true)}>Моды Разлома</button>
           </div>
         {/if}
       </div>
@@ -1258,7 +1280,9 @@
       </div>
     {:else if page==='Мои ордера'}
       <div class="ux-page tt-orders" aria-label="Управление ордерами">
-        {#if showMarket}
+        {#if showRivens}
+          <Rivens session={rivenSession} imported={importedRivens} onImport={chooseInventoryFile} busy={!!busy||publishing}/>
+        {:else if showMarket}
           <MarketTerminal {state} {busy} onresult={applyMarketResult}/>
         {:else}
         <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders(true)}>+ Новый ордер</button></div>
