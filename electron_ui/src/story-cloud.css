@@ -14,8 +14,8 @@
   content:"";pointer-events:none;position:absolute;z-index:0;
   inset:0 0 auto 0;height:950px;
   background-image:
-    url('../public/wukong/story-cloud/cloud-canopy.webp'),
-    url('../public/wukong/story-cloud/cloud-depth.webp');
+    url('/wukong/story-cloud/cloud-canopy.webp'),
+    url('/wukong/story-cloud/cloud-depth.webp');
   background-repeat:no-repeat;
   background-position:center 42px,center 345px;
   background-size:105% 310px,102% 310px;
@@ -28,14 +28,14 @@
 .shell[data-wukong-scene]:not(.wukong-overview) .workspace::after {
   content:"";pointer-events:none;position:absolute;z-index:0;
   top:98px;left:0;width:min(29%,340px);height:940px;
-  background:url('../public/wukong/story-cloud/cloud-edge.webp') left center/100% 100% no-repeat;
+  background:url('/wukong/story-cloud/cloud-edge.webp') left center/100% 100% no-repeat;
   opacity:.20;filter:none;
   animation:tenno-cloud-side 38s ease-in-out infinite alternate;
 }
 
 /* Same Svelte keyed node, new look: realistic bright-gray air, no magic ribbons. */
 .shell[data-wukong-scene] .workspace > .wukong-wind-transition {
-  background:url('../public/wukong/story-cloud/cloud-arrival.webp') center center/100% 100% no-repeat;
+  background:url('/wukong/story-cloud/cloud-arrival.webp') center center/100% 100% no-repeat;
   pointer-events:none;
   top:70px;left:-12%;width:124%;height:min(49vh,430px);
   opacity:0;filter:none;
@@ -65,7 +65,7 @@
   opacity:.38;
 }
 .shell.inventory-story[data-wukong-scene="Инвентарь"] .workspace::after {
-  background:url('../public/wukong/story-cloud/cloud-edge.webp') left center/100% 100% no-repeat;
+  background:url('/wukong/story-cloud/cloud-edge.webp') left center/100% 100% no-repeat;
   top:96px;width:min(27%,340px);height:980px;
   opacity:.24;filter:none;
   animation:tenno-cloud-side 38s ease-in-out infinite alternate;
@@ -73,21 +73,21 @@
 .shell.inventory-story .pagehead::before {
   content:"";pointer-events:none;position:absolute;
   top:-34px;left:19%;right:0;width:auto;height:155px;
-  background:url('../public/wukong/story-cloud/cloud-depth.webp') center/100% 100% no-repeat;
+  background:url('/wukong/story-cloud/cloud-depth.webp') center/100% 100% no-repeat;
   opacity:.18;filter:none;
   animation:none;
 }
 .shell.inventory-story .ux-page::before {
   content:"";pointer-events:none;position:absolute;z-index:0;
   top:0;left:0;right:0;height:265px;
-  background:url('../public/wukong/story-cloud/cloud-canopy.webp') center top/100% 100% no-repeat;
+  background:url('/wukong/story-cloud/cloud-canopy.webp') center top/100% 100% no-repeat;
   opacity:.17;filter:none;
   animation:tenno-cloud-breathe 28s ease-in-out infinite alternate;
 }
 .shell.inventory-story .ux-page::after {
   content:"";pointer-events:none;position:absolute;z-index:0;
   top:9px;left:0;right:0;height:240px;
-  background:url('../public/wukong/story-cloud/cloud-arrival.webp') center center/100% 100% no-repeat;
+  background:url('/wukong/story-cloud/cloud-arrival.webp') center center/100% 100% no-repeat;
   opacity:0;filter:none;
   animation:tenno-cloud-residual 740ms ease-out both;
 }
@@ -101,7 +101,7 @@
   background-image:none;opacity:0;filter:none;
 }
 .shell.inventory-story .ux-context-panel::before {
-  background-image:url('../public/wukong/inventory/treasury-divider.svg');
+  background-image:url('/wukong/inventory/treasury-divider.svg');
   opacity:.36;filter:none;
 }
 /* No gold motes / random sparkles over the instruction text. */
@@ -159,7 +159,7 @@
   pointer-events:none;
   background:
     linear-gradient(90deg,rgba(5,13,20,.75) 0%,rgba(5,13,20,.27) 41%,rgba(5,13,20,.31) 80%,rgba(5,13,20,.66) 100%),
-    url('../public/wukong/hero/banner-atmosphere.webp') center 45%/cover no-repeat;
+    url('/wukong/hero/banner-atmosphere.webp') center 45%/cover no-repeat;
   opacity:.77;
 }
 .shell[data-wukong-scene]:not(.wukong-overview) .pagehead::after {
@@ -171,7 +171,7 @@
   height:20px;
   pointer-events:none;
   z-index:1;
-  background:url('../public/wukong/ui/hero-divider.svg') left center/contain no-repeat;
+  background:url('/wukong/ui/hero-divider.svg') left center/contain no-repeat;
   opacity:.9;
   filter:drop-shadow(0 0 4px rgba(226,172,87,.15));
 }
@@ -197,7 +197,7 @@
 .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead::before {
   background:
     linear-gradient(90deg,rgba(4,12,19,.82) 0%,rgba(4,12,19,.53) 25%,rgba(4,12,19,.16) 58%,rgba(4,12,19,.2) 78%,rgba(4,12,19,.66) 100%),
-    url('../public/wukong/section-headers/inventory-landscape-only.webp') 54% 49% / cover no-repeat;
+    url('/wukong/section-headers/inventory-landscape-only.webp') 54% 49% / cover no-repeat;
   opacity:1;
 }
 .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead h1 {
@@ -223,7 +223,7 @@
   .shell.inventory-story[data-wukong-scene='Инвентарь'] .pagehead::before {
     background:
       linear-gradient(90deg,rgba(4,12,19,.85),rgba(4,12,19,.22) 67%,rgba(4,12,19,.61)),
-      url('../public/wukong/section-headers/inventory-landscape-only.webp') center/cover no-repeat;
+      url('/wukong/section-headers/inventory-landscape-only.webp') center/cover no-repeat;
   }
 }
 

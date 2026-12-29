@@ -51,14 +51,3 @@ class GameGuideTest(unittest.TestCase):
                 self.assertEqual(load_mod_russian(['/Lotus/Braton'],file=file,cache_only=True),
                                  {'/lotus/braton':{'name_ru':'Брэйтон'}})
                 network.assert_not_called()
-
-    def test_build_cache_cannot_reuse_a_bundle_missing_the_guide(self):
-        from frontend_build_cache import renderer_outputs_exist
-        with tempfile.TemporaryDirectory() as tmp:
-            ui = Path(tmp)
-            (ui / 'dist').mkdir()
-            (ui / 'dist' / 'index.html').touch()
-            (ui / 'game-guide.html').touch()
-            self.assertFalse(renderer_outputs_exist(ui))
-            (ui / 'dist' / 'game-guide.html').touch()
-            self.assertTrue(renderer_outputs_exist(ui))

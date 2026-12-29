@@ -21,24 +21,36 @@ test('dev Vite injects CSS without disabling release CSP',()=>{
   assert.match(read('electron_ui/native/main.cjs'),/!app\.isPackaged && process\.env\.TENNO_VITE_DEV_SERVER/);
 });
 
-test('dependency setup uses npm install with clear failures, not an incompatible lockfile',()=>{
+test('source launcher handles runtime dependencies and failures',()=>{
   const dev=read('RUN_UI_DEV_WINDOWS.cmd');
-  const build=read('tenno_windows_builder.py');
   assert.match(dev,/call npm install --no-audit --no-fund --prefer-offline/);
   assert.match(dev,/if errorlevel 1 goto :error/);
-  assert.match(build,/'install', '--no-audit', '--no-fund', '--prefer-offline'/);
-  assert.doesNotMatch(build,/npm ci/);
-  assert.match(read('BUILD_ELECTRON_WINDOWS.cmd'),/set "RESULT=%ERRORLEVEL%"/);
+  assert.match(dev,/-m pip install -r requirements.txt/);
+  assert.match(dev,/pytesseract, winotify/);
+  assert.match(dev,/TENNO_PYTHON=%PY_EXE%/);
+  assert.match(dev,/node scripts\\dev-launcher\.cjs/);
+  assert.match(dev,/exit \/b 1/);
+  assert.match(read('scripts/CHECK_WINDOWS.cmd'),/scripts\\check_source\.py/);
 });
 
-test('current V4 UI assets are unchanged and NSIS installer is configured',()=>{
+test('source launch and renderer build remain available without installer machinery',()=>{
   const pkg=JSON.parse(read('electron_ui/package.json'));
   const vite=read('electron_ui/vite.config.js');
+  const main=read('electron_ui/native/main.cjs');
   assert.match(vite,/base: '\.\/'/);
   assert.match(vite,/outDir: 'dist'/);
-  assert.equal(pkg.build.compression,'maximum');
-  assert.deepEqual(pkg.build.win.target,['nsis']);
-  for(const file of ['src/App.svelte','src/theme.css']){
+  assert.match(vite,/input: \['index\.html', 'game-guide\.html'\]/);
+  assert.match(main,/mainWindow\.loadFile\(/);
+  assert.match(pkg.scripts['dev:desktop'],/dev-launcher\.cjs/);
+  assert.match(pkg.scripts.start,/npm run build && npm run electron/);
+  assert.equal(pkg.build,undefined);
+  assert.equal(pkg.devDependencies['electron-builder'],undefined);
+  assert.ok(!Object.keys(pkg.scripts).some(s=>/^(pack|dist):/.test(s)));
+  for(const removed of ['BUILD_ELECTRON_WINDOWS.cmd','RUN_PORTABLE_WINDOWS.cmd','tenno_windows_builder.py','.github/workflows/windows-installer.yml']){
+    assert.ok(!fs.existsSync(path.join(root,removed)), removed);
+  }
+  assert.deepEqual(fs.readdirSync(root).filter(name=>/\.cmd$/i.test(name)),['RUN_UI_DEV_WINDOWS.cmd']);
+  for(const file of ['src/App.svelte','src/theme.css','game-guide.html','build/tenno_trade.ico']){
     assert.ok(fs.statSync(path.join(ui,file)).size>100);
   }
 });

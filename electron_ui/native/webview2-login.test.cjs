@@ -78,13 +78,11 @@ test('only native login is interactive and cancellation produces no success',asy
 });
 
 test('native WebView2 build is optional; Electron WFM login is always retained',()=>{
-  const config=fs.readFileSync(path.resolve(__dirname,'..','electron-builder.config.cjs'),'utf8');
-  const driver=fs.readFileSync(path.resolve(__dirname,'..','..','tenno_windows_builder.py'),'utf8');
+  const driver=fs.readFileSync(path.resolve(__dirname,'..','..','build_native_webview2.py'),'utf8');
   const main=fs.readFileSync(path.resolve(__dirname,'main.cjs'),'utf8');
-  assert.match(config,/needed\.every/);
-  assert.match(config,/hasNative \? \[\{from:'\.\.\/native_webview2\/build'/);
-  assert.match(driver,/build_native_webview2.py/);
-  assert.match(driver,/required=False/);
+  assert.match(driver,/destination = destination or NATIVE \/ 'build'/);
+  assert.match(driver,/WFMLogin\.exe/);
+  assert.match(main,/if\(!availableNativeHost\(file\)\)return/);
   assert.match(main,/marketLogin\(true\)/);
   const source=fs.readFileSync(path.resolve(__dirname,'..','..','native_webview2','WFMLogin.cs'),'utf8');
   assert.match(source,/WFM_WebView2_Profile/);

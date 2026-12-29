@@ -10,6 +10,12 @@ on:
       - 'relic_scanner.py'
       - 'test_relic*.py'
       - 'test_requiem*.py'
+      - 'requirements.txt'
+      - 'RUN_UI_DEV_WINDOWS.cmd'
+      - 'scripts/CHECK_WINDOWS.cmd'
+      - 'scripts/check_source.py'
+      - 'electron_ui/package*.json'
+      - 'electron_ui/src/*.css'
       - 'electron_ui/native/main.cjs'
       - 'electron_ui/native/relic-overlay*'
       - 'electron_ui/src/App.svelte'
@@ -46,13 +52,8 @@ jobs:
       - name: Combined renderer/IPC checks (required)
         working-directory: electron_ui
         run: node --test native/relic-overlay.test.cjs src/inventory-publish-readiness.test.mjs native/ux-three-pages.test.cjs native/trade-notification.test.cjs native/log-watcher.test.cjs
-      - name: All Electron tests (informational regression)
-        working-directory: electron_ui
-        continue-on-error: true
-        run: npm test
-      - name: Build production Svelte assets
-        working-directory: electron_ui
-        run: npm run build
+      - name: Check full source checkout and production renderer (required)
+        run: cmd /c scripts\CHECK_WINDOWS.cmd --no-pause
       - name: Verify bundled WAV and merged UI assets
         shell: pwsh
         run: |

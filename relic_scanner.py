@@ -98,7 +98,7 @@ def locate_tesseract() -> str:
     for name in candidates:
         if name and Path(name).is_file():
             return str(name)
-    raise RuntimeError('Tesseract OCR не найден. Для Portable используй сборку с каталогом tools/tesseract и языками rus+eng.')
+    raise RuntimeError('Tesseract OCR не найден. Установи Tesseract с языками rus и eng или укажи путь к нему в TESSERACT_CMD.')
 
 
 @lru_cache(maxsize=4)
