@@ -12,11 +12,40 @@ function guideBounds(game) {
     width:Math.round(width), height:Math.round(height)};
 }
 
-function publicCatalog(data) {
-  return {
-    items:(data.items || []).map(row => Object.fromEntries(publicFields
-      .filter(field => typeof row[field]==='string').map(field => [field, row[field]]))),
-    failed:data.failed || [], stale:data.stale || []
+const validRevision = value => typeof value === 'string' && /^[a-f0-9]{32}$/.test(value);
+const fieldSet = new Set(publicFields);
+
+function publicCatalog(data, knownRevision='') {
+  const revision = validRevision(data.revision) ? data.revision : '';
+  const status = {revision, failed:data.failed || [], stale:data.stale || []};
+  if (data.unchanged === true && revision && revision === knownRevision) {
+    return {...status, unchanged:true};
+  }
+  if (!Array.isArray(data.items)) throw new Error('Invalid guide catalog response');
+  // Python already projects display fields. Keep this boundary defensive without
+  // creating a second dictionary per row on the normal (all-safe) path.
+  const items = data.items.map(row => Object.keys(row).every(key=>fieldSet.has(key) && typeof row[key]==='string')
+    ? row : Object.fromEntries(publicFields.filter(key=>typeof row[key]==='string').map(key=>[key,row[key]])));
+  return {...status, items};
+}
+
+function createGuideReader(engine) {
+  let pending=null;
+  return async (localOnly, candidate) => {
+    const revision = validRevision(candidate) ? candidate : '';
+    const read=()=>engine.request('item_database',
+      {local_only:localOnly===true,guide_only:true,known_revision:revision},180000)
+      .then(data=>publicCatalog(data,revision));
+    if(localOnly===true)return read();
+    // Closing and reopening the overlay can change the revision it actually owns.
+    // Share an in-flight reply only with a caller holding that exact revision.
+    while(pending) {
+      if(pending.revision===revision)return pending.promise;
+      try{await pending.promise;}catch{} // a new caller may still retry
+    }
+    const promise=read().finally(()=>{pending=null;});
+    pending={revision,promise};
+    return promise;
   };
 }
 
@@ -84,4 +113,4 @@ class GuideWindow {
   }
 }
 
-module.exports={GuideWindow,guideBounds,publicCatalog,allowedGuideLink};
+module.exports={GuideWindow,guideBounds,publicCatalog,createGuideReader,allowedGuideLink};

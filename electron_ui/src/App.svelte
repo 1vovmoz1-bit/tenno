@@ -2,6 +2,7 @@
   import {onMount,tick} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import {publishBlockReason,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
+  import {makeInventoryPager,withQuote} from './inventory-page.mjs';
   import {inventoryValuation} from './inventory-analytics.mjs';
   import ItemDatabase from './ItemDatabase.svelte';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
@@ -21,7 +22,8 @@
   let workspaceElement;
   let state=$state({connected:false,inventory_count:0,verified:false,cached_inventory:false,catalog_count:0,orders_count:0,username:'',auto:false});
   let health=$state({state:'Ожидание EE.log',exists:false,lines:0,wfm:0,incoming:0});
-  let inventory=$state([]),orders=$state([]),events=$state([]),inquiries=$state([]),history=$state([]);
+  let inventoryRows=$state.raw([]);
+  let orders=$state([]),events=$state([]),inquiries=$state([]),history=$state([]);
   let inventoryPriceErrors=$state({});
   let modRussianReady=$state(null);
   let modDescriptionStatus=$state({});
@@ -85,7 +87,7 @@
   let guideHotkey=$state('Control+Shift+G');
   let guideKeyActive=$state(true);
   const worldHotkeys=['Control+Shift+O','Control+Shift+P','Control+Shift+U','Control+Shift+Y','Control+Shift+F9','Control+Shift+F10','Control+Shift+F11','Control+Shift+F12'];
-  let inventoryStats=$derived(inventoryValuation(inventory));
+  let inventoryStats=$state.raw(inventoryValuation([]));
 
   const isDesktop=()=>typeof window!=='undefined' && !!window.tenno;
   const fmt=v=>v===null||v===undefined||v===''?'—':String(v);
@@ -130,8 +132,6 @@
     return ru && /[A-Za-z]/.test(en) && ru.toLocaleLowerCase('ru')!==en.toLocaleLowerCase('ru')
       ? `${en} (${ru})` : en;
   };
-  const hasPrice=x=>[x?.sell,x?.buy].some(v=>v!==null && v!==undefined && Number.isFinite(Number(v)));
-  const canList=x=>Boolean(x?.market_id) && Number(x?.quantity)>0 && x?.tradable!==false;
   const isMod=x=>['mods','requiem'].includes(x?.category) || String(x?.type||'').toLowerCase().includes('mod');
   let modCardLines=$derived(descriptionLines(selected, modDescriptionStatus[selected?.key]||'', modRussianReady));
   let modCardDisplayLines=$derived(sanitizeModCardLines(modCardLines));
@@ -196,20 +196,42 @@
       }
     },300);
   }
-  let inventoryCandidates=$derived(inventory.filter(x=>(category==='all'||x.category===category) &&
-    (!keyword||[x.name,x.slug,x.game_ref].some(v=>String(v||'').toLocaleLowerCase().includes(keyword.toLocaleLowerCase())))));
-  let inventoryTotalPages=$derived(Math.max(1,Math.ceil(inventoryCandidates.length/INVENTORY_PAGE_SIZE)));
-  let inventoryCurrentPage=$derived(Math.min(inventoryPage,inventoryTotalPages-1));
-  let inventoryRows=$derived.by(()=>{
-    const rows=[...inventoryCandidates];
-    rows.sort((a,b)=>inventorySort==='quantity'?Number(b.quantity||0)-Number(a.quantity||0):
-      inventorySort==='sell'?Number(b.sell??-1)-Number(a.sell??-1):
-      inventorySort==='buy'?Number(b.buy??-1)-Number(a.buy??-1):
-      readable(a).localeCompare(readable(b),'ru'));
-    const start=inventoryCurrentPage*INVENTORY_PAGE_SIZE;
-    return rows.slice(start,start+INVENTORY_PAGE_SIZE);
+  let inventoryMatchingCount=$state(0),inventoryPricedCount=$state(0),inventoryCurrentPage=$state(0);
+  let inventoryTotalPages=$derived(Math.max(1,Math.ceil(inventoryMatchingCount/INVENTORY_PAGE_SIZE)));
+  let inventoryPending=$state(false),inventoryRevision=$state(0);
+  let detailGeneration=0,pendingDetailKey=null;
+  function applyInventoryState(value){
+    // Inventory reads must not replace a more recent login or order event.
+    if(!value)return;
+    for(const key of ['inventory_count','verified','cached_inventory','synced','catalog_count'])
+      if(Object.hasOwn(value,key))state[key]=value[key];
+  }
+  const pager=makeInventoryPager({
+    call:args=>window.tenno.call('inventory',args),
+    apply:(payload,{summary})=>{
+      if(!payload)return;
+      inventoryPending=false;
+      applyInventoryState(payload.state);
+      inventoryStats=payload.valuation||inventoryStats;
+      inventoryMatchingCount=payload.total??0;
+      inventoryPricedCount=payload.priced??0;
+      if(!summary){
+        const previous=new Map(inventoryRows.map(row=>[row.key,row]));
+        inventoryRows=(payload.items||[]).map(row=>withQuote(row,previous.get(row.key)));
+        inventoryCurrentPage=payload.page||0;
+      }
+    },
+    failed:error=>{inventoryPending=false;notice(error.message,true);}
   });
-  let inventoryMatchingCount=$derived(inventoryCandidates.length);
+  $effect(()=>{
+    if(!isDesktop())return;
+    const visible=page==='Инвентарь';
+    const query={category:visible?category:'all',keyword:visible?keyword:'',sort:visible?inventorySort:'name',
+      page:visible?inventoryPage:0,page_size:INVENTORY_PAGE_SIZE,summary_only:!visible};
+    void inventoryRevision;
+    inventoryRows=[];inventoryPending=visible;
+    pager.setQuery(query);
+  });
   function inventoryNavigate(direction){
     inventoryPage=Math.max(0,Math.min(inventoryTotalPages-1,inventoryCurrentPage+direction));
     if(inventoryGridElement)inventoryGridElement.scrollTop=0;
@@ -289,17 +311,59 @@
     }catch(e){notice(e.message,true);return null;}
     finally{busy='';busyCommand='';}
   }
-  function applyInventory(payload){if(payload){inventory=payload.items||[];state={...state,...payload.state};selected=inventory.find(x=>x.key===selected?.key)||null;confirmPreparedStock=false;notice(`Инвентарь: ${inventory.length} предметов`);}}
-  async function loadInventory(){applyInventory(await request('inventory',{},'Читаю инвентарь'));}
+  function patchInventoryQuote(patch){
+    if(!patch?.key)return;
+    if(inventoryRows.some(row=>row.key===patch.key))
+      inventoryRows=inventoryRows.map(row=>withQuote(row,patch));
+    if(selected?.key===patch.key){selected=withQuote(selected,patch);syncSuggestedSalePrice(selected);}
+    pager.quotesChanged(patch);
+  }
+  function patchModText(row){
+    if(!row?.key||!row.ru_description_ready)return;
+    if(inventoryRows.some(item=>item.key===row.key))
+      inventoryRows=inventoryRows.map(item=>item.key===row.key?{...item,ru_description_ready:true}:item);
+    if(row.key===selected?.key)
+      selected={...selected,description:row.description,stats:row.stats,ru_description_ready:true};
+  }
+  async function loadSelectedDetail(item){
+    const id=++detailGeneration;
+    pendingDetailKey=item.key;
+    try{
+      const reply=await window.tenno.call('detail',{key:item.key});
+      if(id!==detailGeneration||selected?.key!==item.key)return;
+      if(!reply?.ok||reply.data?.key!==item.key)throw new Error(reply?.error||'Предмет не найден');
+      const localized=selected;
+      selected=selected.price_checked!=null?withQuote(reply.data,selected):reply.data;
+      if(!selected.ru_description_ready&&localized.description!==undefined)patchModText(localized);
+      if(selected.ru_description_ready)modDescriptionStatus={...modDescriptionStatus,[item.key]:''};
+    }catch(e){
+      if(id!==detailGeneration||selected?.key!==item.key)return;
+      selected=null;itemCardOpen=false;publishConfirmation=null;notice(e.message,true);
+    }finally{if(id===detailGeneration)pendingDetailKey=null;}
+  }
+  function applyInventory(payload){
+    if(!payload)return;
+    applyInventoryState(payload.state);
+    confirmPreparedStock=false;publishConfirmation=null;
+    inventoryPriceErrors={};modDescriptionStatus={};
+    inventoryRevision++;
+    if(selected){
+      selected={...selected,sell:null,buy:null,price_checked:null,description:undefined,stats:undefined,ru_description_ready:false,publish_eligible:false,publish_block_reason:'Проверяем предмет после обновления…'};
+      void loadSelectedDetail(selected);
+    }
+  }
   async function helperSync(){
-    const result=await request('sync_helper',{},'Синхронизация из игры — может занять до 2 минут');
+    const result=await request('sync_helper',{invalidate_only:true},'Синхронизация из игры — может занять до 2 минут');
     applyInventory(result);
-    if(result && selected)void loadInventoryPeers(selected);
+    if(result){notice(`Инвентарь: ${state.inventory_count} предметов`);if(selected)void loadInventoryPeers(selected);}
   }
   function focusItem(item){
     if(!item)return;
     publishConfirmation=null;
-    selected=item;quantity=Math.max(1,Math.min(Number(item.quantity||1),1));
+    if(selected?.key!==item.key)selected=item;
+    if(isDesktop()&&pendingDetailKey!==item.key&&selected.publish_eligible===undefined)
+      void loadSelectedDetail(item);
+    quantity=Math.max(1,Math.min(Number(item.quantity||1),1));
     salePriceEdited=false;platinum=suggestedSalePrice(item);confirmed='';
     void loadInventoryPeers(item);
     // Every click prioritizes this exact item; backend skips fresh cached prices.
@@ -332,11 +396,11 @@
     const generation=++urgentItemGeneration;
     if(isDesktop() && item.category!=='relics'){
       inventoryPriceErrors={...inventoryPriceErrors,[item.key]:false};
-      window.tenno.call('price_urgent',{key:item.key}).then(reply=>{
+      window.tenno.call('price_urgent',{key:item.key,quote_only:true}).then(reply=>{
         if(generation!==urgentItemGeneration)return;
         if(!reply?.ok || !reply.data){inventoryPriceErrors={...inventoryPriceErrors,[item.key]:reply?.error||'Нет ответа WFM'};return;}
-        inventory=inventory.map(x=>x.key===reply.data.key?reply.data:x);
-        if(selected?.key===reply.data.key){selected=reply.data;syncSuggestedSalePrice(reply.data);inventoryPriceErrors={...inventoryPriceErrors,[reply.data.key]:false};}
+        patchInventoryQuote(reply.data);
+        inventoryPriceErrors={...inventoryPriceErrors,[reply.data.key]:false};
       }).catch(e=>{if(generation===urgentItemGeneration)inventoryPriceErrors={...inventoryPriceErrors,[item.key]:String(e?.message||'Не удалось получить цену WFM').slice(0,160)};});
     }
     if(isMod(item) && isDesktop() && !item.ru_description_ready){
@@ -344,8 +408,7 @@
       modDescriptionStatus={...modDescriptionStatus,[key]:'Загружаю русское описание…'};
       window.tenno.call('mod_localization_item',{key}).then(reply=>{
         if(reply?.ok && reply.data?.item){
-          inventory=inventory.map(x=>x.key===key?reply.data.item:x);
-          if(selected?.key===key)selected=reply.data.item;
+          patchModText(reply.data.item);
         }
         if(!reply?.ok || !reply.data?.ready){
           modDescriptionStatus={...modDescriptionStatus,[key]:reply?.data?.reason||reply?.error||'Описание недоступно в русской базе WFCD'};
@@ -374,16 +437,9 @@
     if(trigger?.isConnected)trigger.focus();
   }
 
-  async function pick(item){
-    focusItem(item);
-    if(item.slug){
-      const x=await request('price',{key:item.key},'Проверяю рыночную цену');
-      if(x){inventory=inventory.map(i=>i.key===x.key?x:i);selected=x;syncSuggestedSalePrice(x);}
-    }
-  }
   async function queueInventoryPrices(force=false, keys=null, priority=false){
     if(!isDesktop())return;
-    const rows=keys ? keys.map(key=>inventory.find(x=>x.key===key)).filter(Boolean) : inventoryRows;
+    const rows=keys ? keys.map(key=>selected?.key===key?selected:inventoryRows.find(x=>x.key===key)).filter(Boolean) : inventoryRows;
     const candidates=rows.filter(x=>(x.slug&&x.market_id)||x.market_link_slug).map(x=>x.key);
     if(!candidates.length)return;
     try{
@@ -393,7 +449,7 @@
     }catch(e){if(force)notice(e.message,true);}
   }
   async function prices(){inventoryPriceErrors={};await queueInventoryPrices(true);}
-  // The inventory list is client-side; queue only the currently shown cards,
+  // Queue only the currently shown cards,
   // coalesced after filter/sort changes. Backend deduplicates and rate-limits.
   $effect(()=>{
     if(page!=='Инвентарь' || !isDesktop())return;
@@ -617,7 +673,7 @@
     const secondTicker=setInterval(()=>{clockNow=Math.floor(Date.now()/1000);},1000);
     const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
-    if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
+    if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
     window.tenno.guideHotkeyGet?.().then(r=>{if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=r.active;}}).catch(()=>{});
     window.tenno.overlayHotkeyGet().then(r=>{if(r?.ok)worldOverlayHotkey=r.hotkey;}).catch(()=>{});
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
@@ -637,11 +693,7 @@
         if(staleOrdersWarning)notice(staleOrdersWarning);
       }
       if(x.event==='public_cache'){
-        if(x.value?.inventory){
-          inventory=x.value.inventory.items||[];
-          state={...state,...x.value.inventory.state};
-          selected=inventory.find(i=>i.key===selected?.key)||null;
-        }
+        if(x.value?.inventory)applyInventory(x.value.inventory);
         if(Array.isArray(x.value?.orders)){
           orders=x.value.orders;
           selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
@@ -651,11 +703,11 @@
       }
       if(x.event==='public_cache_error')notice(x.value?.message||'Данные справочника пока недоступны',true);
       if(x.event==='auth_success')notice(x.value);
-      if(x.event==='price'){inventory=inventory.map(i=>i.key===x.value.key?x.value:i);if(selected?.key===x.value.key){selected=x.value;syncSuggestedSalePrice(x.value);}inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:false};}
-      if(x.event==='price_failed')inventoryPriceErrors={...inventoryPriceErrors,[x.value.key]:x.value?.message||'Не удалось получить цену WFM'};
+      if(x.event==='price'){patchInventoryQuote(x.value);if(inventoryPriceErrors[x.value.key])delete inventoryPriceErrors[x.value.key];}
+      if(x.event==='price_failed' && (selected?.key===x.value.key||inventoryRows.some(row=>row.key===x.value.key)))
+        inventoryPriceErrors[x.value.key]=x.value?.message||'Не удалось получить цену WFM';
       if(x.event==='mod_ru_item' && x.value?.key){
-        inventory=inventory.map(i=>i.key===x.value.key?x.value:i);
-        if(selected?.key===x.value.key)selected=x.value;
+        patchModText(x.value);
         modDescriptionStatus={...modDescriptionStatus,[x.value.key]:''};
       }
       if(x.event==='mod_ru_status')modRussianReady=x.value?.ready===true;
@@ -694,8 +746,8 @@
     unsubs.push(window.tenno.onNotice(x=>notice(x,true)));
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
-    request('status',{},'Подключение').then(async x=>{if(x){state={...state,...x};applyScanner(x.relic_auto);}await loadInventory();if(state.connected)await fetchOrders();});
-    return ()=>{dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
+    request('status',{},'Подключение').then(async x=>{if(x){state={...state,...x};applyScanner(x.relic_auto);}if(state.connected)await fetchOrders();});
+    return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
@@ -840,7 +892,7 @@
       <div class="command-stats" aria-label="Основные показатели торговли">
         <button class="command-stat stat-inventory" onclick={()=>choosePage('Инвентарь')} title="Открыть инвентарь">
           <span class="stat-icon-wrap" aria-hidden="true"><img src="./wukong/ui/stat-inventory.svg" alt=""/></span>
-          <span class="stat-copy"><span class="stat-label">ПРЕДМЕТОВ В ИНВЕНТАРЕ</span><strong>{state.inventory_count||inventory.length||0}</strong><small>Инвентарь <span aria-hidden="true">↗</span></small></span>
+          <span class="stat-copy"><span class="stat-label">ПРЕДМЕТОВ В ИНВЕНТАРЕ</span><strong>{state.inventory_count||0}</strong><small>Инвентарь <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
         <button class="command-stat stat-orders" onclick={()=>choosePage('Мои ордера')} title="Открыть мои ордера">
@@ -976,7 +1028,7 @@
               aria-label={c[1]}
               aria-pressed={category===c[0]}
               title={c[1]}
-              onclick={()=>{category=c[0];selected=null;inventoryPage=0;itemCardOpen=false;}}
+              onclick={()=>{category=c[0];detailGeneration++;pendingDetailKey=null;selected=null;inventoryPage=0;itemCardOpen=false;}}
             >
               <svg class="ux-category-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={c[2]}/></svg>
               <span class="ux-category-label"><span>{c[1]}</span></span>
@@ -984,10 +1036,10 @@
           {/each}
         </div>
         <div class="ux-mini-stats">
-          <div><span>ВСЕГО ПРЕДМЕТОВ</span><strong>{state.inventory_count||inventory.length}</strong></div>
-          <div><span>В ТЕКУЩЕЙ ВЫБОРКЕ</span><strong>{inventoryCandidates.length}</strong></div>
-          <div><span>С ДАННЫМИ ЦЕНЫ</span><strong>{inventoryCandidates.filter(hasPrice).length}</strong></div>
-          <div class="ux-stat-note"><span>ДОСТУП К ПУБЛИКАЦИИ</span><strong class:ux-positive={state.connected&&inventory.length>0}>{!state.connected?'Нужен вход WFM':!inventory.length?'Нет инвентаря':'Готов'}</strong></div>
+          <div><span>ВСЕГО ПРЕДМЕТОВ</span><strong>{state.inventory_count}</strong></div>
+          <div><span>В ТЕКУЩЕЙ ВЫБОРКЕ</span><strong>{inventoryMatchingCount}</strong></div>
+          <div><span>С ДАННЫМИ ЦЕНЫ</span><strong>{inventoryPricedCount}</strong></div>
+          <div class="ux-stat-note"><span>ДОСТУП К ПУБЛИКАЦИИ</span><strong class:ux-positive={state.connected&&state.inventory_count>0}>{!state.connected?'Нужен вход WFM':!state.inventory_count?'Нет инвентаря':'Готов'}</strong></div>
         </div>
         {#if prepared.length}
           <section class="ux-feature-panel ux-plan-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Подготовленные объявления</h2><span class="ux-counter">{prepared.length}</span></div><button class="ux-gold-button" onclick={publishPlan} disabled={!state.connected||!!busy||(state.cached_inventory&&!confirmPreparedStock)}>{confirmed==='batch'?'Подтвердить публикацию':'Опубликовать подбор'}</button></div>
@@ -1010,13 +1062,13 @@
                   <span class="ux-tile-meta">В наличии: {row.quantity}</span>
                   <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет SELL-предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
                 </button>
-              {:else}<div class="ux-empty-state">По этому фильтру предметы не найдены. Измени категорию или поиск.</div>{/each}
+              {:else}<div class="ux-empty-state">{inventoryPending?'Читаю страницу инвентаря…':'По этому фильтру предметы не найдены. Измени категорию или поиск.'}</div>{/each}
             </div>
             {#if inventoryTotalPages>1}
               <div class="ux-inventory-pagination">
-                <button class="ux-gold-button" disabled={inventoryCurrentPage===0} onclick={()=>inventoryNavigate(-1)}>← Назад</button>
+                <button class="ux-gold-button" disabled={inventoryPending||inventoryCurrentPage===0} onclick={()=>inventoryNavigate(-1)}>← Назад</button>
                 <small>Страница {inventoryCurrentPage+1} из {inventoryTotalPages}</small>
-                <button class="ux-gold-button" disabled={inventoryCurrentPage===inventoryTotalPages-1} onclick={()=>inventoryNavigate(1)}>Далее →</button>
+                <button class="ux-gold-button" disabled={inventoryPending||inventoryCurrentPage===inventoryTotalPages-1} onclick={()=>inventoryNavigate(1)}>Далее →</button>
               </div>
             {/if}
           </section>

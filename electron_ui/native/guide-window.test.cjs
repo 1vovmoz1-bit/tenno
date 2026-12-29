@@ -84,3 +84,20 @@ test('conflicts and persistence failures leave the active accelerator registered
   assert.equal(rebindHotkey({...config,value}).ok,true);
   assert.ok(!keys.has(config.old));assert.ok(keys.has('Control+Shift+T'));assert.ok(keys.has(config.other));
 });
+
+test('guide revisions share only compatible reads, failures can retry, unknown revisions cannot clear rows',async()=>{
+  const {createGuideReader}=require('./guide-window.cjs');
+  const a='a'.repeat(32), b='b'.repeat(32), requests=[];
+  const read=createGuideReader({request:(command,args)=>new Promise((resolve,reject)=>requests.push({command,args,resolve,reject}))});
+  const first=read(false,a), same=read(false,a), other=read(false,b);
+  assert.equal(requests.length,1);assert.deepEqual(requests[0].args,{local_only:false,guide_only:true,known_revision:a});
+  requests[0].resolve({revision:a,unchanged:true,stale:['Fish']});
+  assert.deepEqual(await first,{revision:a,unchanged:true,stale:['Fish'],failed:[]});await same;
+  assert.equal(requests.length,2);
+  requests[1].resolve({revision:a,unchanged:true});
+  await assert.rejects(other,/Invalid guide/);
+  const retry=read(true,'not-a-revision');
+  assert.equal(requests[2].args.known_revision,'');
+  requests[2].resolve({items:[{name:'Жезл'}],revision:a});
+  assert.deepEqual((await retry).items,[{name:'Жезл'}]);
+});

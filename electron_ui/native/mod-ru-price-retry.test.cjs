@@ -6,7 +6,7 @@ const path=require('node:path');
 const ui=fs.readFileSync(path.resolve(__dirname,'../src/App.svelte'),'utf8');
 test('double-click requests dedicated Russian description and urgent price',()=>{
   assert.match(ui,/window\.tenno\.call\('mod_localization_item',\{key\}\)/);
-  assert.match(ui,/window\.tenno\.call\('price_urgent',\{key:item\.key\}\)/);
+  assert.match(ui,/window\.tenno\.call\('price_urgent',\{key:item\.key,quote_only:true\}\)/);
 });
 test('description loading terminates even if API has no Russian translation',()=>{
   assert.match(ui,/modDescriptionStatus\[selected\?\.key\]/);

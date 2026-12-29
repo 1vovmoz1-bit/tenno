@@ -367,19 +367,33 @@ def request_json(url: str) -> Any:
         raise RuntimeError(f"Нет ответа Warframe Market: {e}") from e
 
 
-def load_catalog(cache_max_age=CATALOG_TTL) -> list[dict]:
-    """Fetch public catalog or reuse local cached copy (no private inventory)."""
-    cache = CACHE_DIR / "market_items.json"
-    schema_marker = CACHE_DIR / "market_items.schema2"
-    # v1 silently discarded WFM products that lacked gameRef. Force exactly
-    # one fresh request after an upgrade; never trust the old cache as complete.
-    if (cache.exists() and schema_marker.is_file()
-            and time.time() - cache.stat().st_mtime < cache_max_age):
-        try:
-            content = json.loads(cache.read_text(encoding="utf-8"))
-            if isinstance(content, list): return content
-        except (OSError, ValueError):
-            pass
+def read_catalog_cache(directory, known_rows=None, known_stamp=None):
+    """Read/validate an exact cache generation, or borrow the already decoded list."""
+    try:
+        with (directory / "market_items.json").open(encoding="utf-8") as file:
+            st = os.fstat(file.fileno())
+            stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
+            if known_rows and stamp == known_stamp:
+                return known_rows, stamp
+            rows = json.load(file)
+        if isinstance(rows, list) and rows and all(
+                isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k]
+                                              for k in ("id", "slug")) for row in rows):
+            return rows, stamp
+    except (OSError, ValueError, UnicodeError):
+        pass
+    return None, None
+
+
+def load_catalog(cache_max_age=CATALOG_TTL, *, directory=None, disk_cache=None) -> list[dict]:
+    """Fetch public catalog or reuse a validated local generation (no private inventory)."""
+    directory = CACHE_DIR if directory is None else directory
+    cache = directory / "market_items.json"
+    schema_marker = directory / "market_items.schema2"
+    rows, stamp = read_catalog_cache(directory) if disk_cache is None else disk_cache
+    # Legacy data may help OCR offline, but must never suppress a schema upgrade.
+    if rows and schema_marker.is_file() and time.time() - stamp[0] / 1e9 < cache_max_age:
+        return rows
     response = request_json(BASE + "/items")
     data = response.get("data", []) if isinstance(response, dict) else []
     if isinstance(data, dict): data = data.get("items", [])
@@ -391,8 +405,16 @@ def load_catalog(cache_max_age=CATALOG_TTL) -> list[dict]:
              and x["slug"] and isinstance(x.get("id"), str) and x["id"]]
     if not clean:
         raise RuntimeError("Каталог WFM не содержит товаров с ID и slug.")
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    cache.write_text(json.dumps(clean, ensure_ascii=False), encoding="utf-8")
+    from tempfile import NamedTemporaryFile
+    directory.mkdir(parents=True, exist_ok=True)
+    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False)
+    tmp = Path(stream.name)
+    try:
+        with stream:
+            json.dump(clean, stream, ensure_ascii=False, separators=(",", ":"))
+        os.replace(tmp, cache)
+    finally:
+        tmp.unlink(missing_ok=True)
     schema_marker.write_text("2", encoding="ascii")
     return clean
 

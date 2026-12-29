@@ -28,7 +28,7 @@ test('item detail has one unified price and sale section with wiki link',()=>{
 test('price refresh is queued and cache is served to currently selected item',()=>{
   assert.match(ui,/prices_start/);
   assert.match(ui,/\$effect\(\(\)=>/);
-  assert.match(ui,/if\(selected\?\.key===x\.value\.key\)selected=x\.value/);
+  assert.match(ui,/if\(selected\?\.key===patch\.key\)\{selected=withQuote\(selected,patch\)/);
 });
 
 test('mod inventory thumbnails crop full card illustrations within existing viewport',()=>{
