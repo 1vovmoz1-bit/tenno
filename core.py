@@ -21,7 +21,7 @@ from typing import Any
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from categories import is_requiem_mod
 from diagnostics import log_event, log_exception
-from item_names import apply_names
+from item_names import apply_names, localized_names
 
 KEY = b"LEO-ALEC\tEO-ALEC"
 IV = b"12FGB36-LE3-q=9\x00"
@@ -473,7 +473,7 @@ _detail_write_lock = threading.Lock()
 
 
 def load_detail_cache(*, include_stale=False) -> dict[str, dict]:
-    """Only public item capabilities. Keep a week of history for offline browsing."""
+    """Public item capabilities and labels. Keep a week of history for offline browsing."""
     try:
         cache = json.loads(_detail_cache_path().read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
@@ -519,6 +519,8 @@ def apply_item_detail(item: Item, detail: dict) -> bool:
         return False
     if isinstance(detail.get("id"), str) and item.market_id and detail["id"] != item.market_id:
         return False
+    if item.market_id and item.slug and (detail.get("id"), detail.get("slug")) == (item.market_id, item.slug):
+        apply_names(item, detail=detail)
     flag = detail.get("tradable")
     if isinstance(flag, bool):
         item.tradable = flag
@@ -569,10 +571,12 @@ def market_detail_record(item: Item, cache: dict, *, by_id=False, force=False) -
         raise RuntimeError("Несовпадение идентификатора предмета")
     if by_id and (detail.get("id"), detail.get("slug")) != (item.market_id, item.slug):
         raise RuntimeError("Ответ WFM не подтверждает ID и адрес выбранного товара")
-    # Store only structural metadata needed for tradeability and variant safety.
+    # Keep only capabilities and public labels, never the entire i18n payload.
     fields = ("slug", "id", "tradable", "bulkTradable", "setRoot", "subtypes",
               "maxCharges", "maxAmberStars", "maxCyanStars", "maxRank")
     clean = {k:detail[k] for k in fields if k in detail}
+    labels = localized_names(detail, fallback="")
+    clean.update({k: labels[k] for k in ("name_ru", "name_en", "aliases") if labels[k]})
     cache[item.slug] = {"timestamp": time.time(), "detail": clean}
     save_detail_cache({item.slug: cache[item.slug]})
     return cache[item.slug]

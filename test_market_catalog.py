@@ -42,7 +42,7 @@ class CatalogTests(unittest.TestCase):
         self.clock = 10000
         self.loader = Mock(return_value={'data': []})
         self.market = PublicOrderMarket(loader=self.loader, clock=lambda: self.clock, ttl=90)
-        self.engine = SimpleNamespace(catalog=self.rows, lock=threading.RLock(),
+        self.engine = SimpleNamespace(catalog=self.rows, metadata={}, lock=threading.RLock(),
                                       market_by_id={row['id']: row for row in self.rows},
                                       _catalog_stamp=(time.time_ns(), 1234, 1),
                                       _refresh_market_catalog=Mock(), public_order_market=self.market,
@@ -67,6 +67,53 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(detail['aliases'], row['aliases'])
         self.assertEqual(detail['subtype'], 'small')
         self.assertEqual(detail['subtype_labels']['small'], 'Малый размер')
+
+    def test_detail_names_fill_catalog_gaps_and_become_searchable_offline(self):
+        del self.mod['i18n']['ru']
+        self.mod['search_alias'] = 'Legacy Nickname'
+        self.detail['data'].update(i18n={
+            'ru': {'name': 'Мод с рынка', 'aliases': ['Народное имя']},
+            'en': {'name': 'Other Title', 'alias': 'Nickname', 'description': 'not cached'},
+        })
+        self.assertEqual(self.catalog.search({'query': 'Народное'})['total'], 0)
+        resolved = self.catalog.resolve({'item_id': 'mod'})
+        self.assertEqual((resolved['name'], resolved['name_ru'], resolved['name_en']),
+                         ('Мод с рынка', 'Мод с рынка', 'Unusual Title'))
+        self.assertCountEqual(resolved['aliases'], ['Legacy Nickname', 'Other Title', 'Народное имя', 'Nickname'])
+        cached = core.load_detail_cache()[self.mod['slug']]['detail']
+        self.assertNotIn('i18n', cached)
+        for catalog in (self.catalog, MarketCatalog(self.engine)):
+            for term in ('Мод с рынка', 'Народное', 'Other Title', 'Legacy Nickname'):
+                row, = catalog.search({'query': term})['items']
+                self.assertEqual(row['name'], resolved['name'])
+                self.assertEqual(row['aliases'], resolved['aliases'])
+            self.assertEqual(catalog.resolve({'item_id': 'mod'})['name'], resolved['name'])
+        self.assertNotIn('ru', self.mod['i18n'])
+        self.network.assert_called_once()
+
+    def test_detail_english_name_and_alias_survive_inventory_attachment(self):
+        del self.mod['i18n']['en']
+        self.mod['gameRef'] = '/Lotus/Mods/Example'
+        self.detail['data'].update(name_en='Original English', aliases=['Other Label'])
+        row = self.catalog.resolve({'item_id': 'mod'})
+        item = core.Item(key='local', source='Mods', game_ref=self.mod['gameRef'], quantity=1)
+        core.attach_catalog([item], self.rows)
+        self.assertEqual((row['name'], row['name_en']), ('Звёздный мод', 'Original English'))
+        self.assertEqual((item.name, item.name_en, item.aliases), (row['name'], row['name_en'], ['Other Label']))
+        self.network.assert_called_once()
+
+    def test_wrong_cached_identity_never_contributes_names(self):
+        del self.mod['i18n']['ru']
+        self.network.side_effect = RuntimeError('offline')
+        for item_id, slug in (('other', self.mod['slug']), ('mod', 'other_slug')):
+            with self.subTest(item_id=item_id, slug=slug):
+                detail = dict(id=item_id, slug=slug, name_ru='Чужой мод', aliases=['Unrelated'])
+                core.save_detail_cache({self.mod['slug']: {'timestamp': time.time(), 'detail': detail}})
+                catalog = MarketCatalog(self.engine)
+                self.assertEqual(catalog.search({'query': 'Unrelated'})['total'], 0)
+                row = catalog.resolve({'item_id': 'mod'})
+                self.assertTrue(row['stale'])
+                self.assertEqual((row['name'], row['aliases']), ('Unusual Title', []))
 
     def test_metadata_translation_survives_english_only_catalog_and_late_refresh(self):
         self.mod['gameRef'] = '/Lotus/StoreItems/Mods/Example'

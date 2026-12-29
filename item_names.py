@@ -63,8 +63,8 @@ def localized_names(*records, fallback=_UNKNOWN_NAME):
     return {'name': ru or en or fallback, 'name_ru': ru, 'name_en': en, 'aliases': list(alternatives)}
 
 
-def apply_names(item, *records):
-    """Update only display fields, retaining the item's existing names as fallbacks."""
-    names = localized_names(*records, item, fallback='')
+def apply_names(item, *records, detail=None):
+    """Keep existing labels ahead of supplementary full-card names in each locale."""
+    names = localized_names(*records, item, detail, fallback='')
     item.name, item.name_ru, item.name_en = names['name'], names['name_ru'], names['name_en']
     item.aliases = names['aliases']

@@ -39,10 +39,20 @@ def subtype_label(value, subtypes=()):
     return 'Другой вариант'
 
 
-def _identity(row, metadata):
+def _matching_detail(row, record):
+    detail = record.get('detail') if isinstance(record, dict) else None
+    if isinstance(detail, dict) and (detail.get('id'), detail.get('slug')) == (row['id'], row['slug']):
+        return detail
+
+
+def _labels(row, metadata, detail=None):
+    return localized_names(row, detail, metadata.get(_normalized_ref(_text(row.get('gameRef')))))
+
+
+def _identity(row, metadata, detail=None):
     ref = _text(row.get('gameRef'))
     return Item(key='', source='', game_ref=ref, quantity=0, slug=row['slug'], market_id=row['id'],
-                **localized_names(row, metadata.get(_normalized_ref(ref))))
+                **_labels(row, metadata, detail))
 
 
 def _category(item, row):
@@ -161,13 +171,15 @@ class MarketCatalog:
         with self.index_lock:
             if self.source is not rows or self.metadata_source is not metadata:
                 index = []
+                details = load_detail_cache(include_stale=True)
                 for row in rows:
                     if not all(_ID.fullmatch(_text(row.get(k))) for k in ('id', 'slug')):
                         continue
-                    item = _identity(row, metadata)
+                    detail = _matching_detail(row, details.get(row['slug']))
+                    item = _identity(row, metadata, detail)
                     category = _category(item, row)
                     names = tuple(_words(s) for s in (item.name_ru, item.name_en, *item.aliases, item.slug) if s)
-                    index.append((row, item.name.casefold(), category, names))
+                    index.append((row, item.name.casefold(), category, names, detail))
                 index.sort(key=lambda hit: (hit[1], hit[0]['slug']))
                 self.index = index
                 self.source = rows
@@ -188,18 +200,18 @@ class MarketCatalog:
         tokens = phrase.split()
         hits = []
         metadata = getattr(self.engine, 'metadata', {})
-        for row, _, cat, names in self._indexed(rows, metadata):
+        for row, _, cat, names, detail in self._indexed(rows, metadata):
             if category != 'all' and category != cat:
                 continue
             if tokens and not any(all(token in name for token in tokens) for name in names):
                 continue
             priority = 0 if not phrase or phrase in names else 1 if any(name.startswith(phrase) for name in names) else 2
-            hits.append((priority, row, cat))
+            hits.append((priority, row, cat, detail))
         if tokens:
             hits.sort(key=lambda h: h[0])  # stable within the existing localized alphabetical order
         items = []
-        for _, row, cat in hits[offset:offset + limit]:
-            item = _identity(row, metadata)
+        for _, row, cat, detail in hits[offset:offset + limit]:
+            item = _identity(row, metadata, detail)
             items.append(_project(item, cat, row))
         return {'items': items, 'total': len(hits), 'offset': offset, 'checked': checked, 'stale': stale,
                 'categories': [{'id': key, 'name': name} for key, name in CATEGORY_NAMES]}
@@ -214,9 +226,10 @@ class MarketCatalog:
         _, _, catalog_stale = self._catalog()
         with self.engine.lock:
             row = self.engine.market_by_id.get(item_id)
-        if not row or not _ID.fullmatch(_text(row.get('slug'))):
+        if not row or row.get('id') != item_id or not _ID.fullmatch(_text(row.get('slug'))):
             raise ValueError('Товар отсутствует в каталоге WFM')
-        item = _identity(row, getattr(self.engine, 'metadata', {}))
+        metadata = getattr(self.engine, 'metadata', {})
+        item = _identity(row, metadata)
         projected = _project(item, _category(item, row), row)
         # Different items may load concurrently; repeated visits share the disk record.
         with self.index_lock:
@@ -237,8 +250,12 @@ class MarketCatalog:
                 record = saved
                 stale = True
         if isinstance(record, dict):
-            detail = record.get('detail')
-            if isinstance(detail, dict) and (detail.get('id'), detail.get('slug')) == (item_id, item.slug):
+            detail = _matching_detail(row, record)
+            if detail is not None:
+                labels = _labels(row, metadata, detail)
+                if saved is not record and labels != _labels(row, metadata, _matching_detail(row, saved)):
+                    self.invalidate_names()
+                projected.update(labels)
                 stale = stale or not _well_formed(detail)
                 projected.update(_capabilities(detail))
                 projected['detail_checked'] = record['timestamp']
