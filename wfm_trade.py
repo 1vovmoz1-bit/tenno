@@ -186,21 +186,18 @@ class WFMTradeClient:
         """Authenticate without switching account during any ongoing order edit."""
         cleaned=normalized_jwt(token)
         with self._lock:
-            old=self._token
-            old_name=self.username
-            self._token=cleaned
-            try:
-                me=self._request("GET","/me")
-                if not isinstance(me,dict) or not me.get("id"):
-                    raise MarketAuthError("WFM не подтвердил вход (/v2/me)")
-                self.my_orders()
-                slug=me.get('slug')
-                self.username=slug.strip() if isinstance(slug,str) else ''
-                self.session_revision += 1
-            except Exception:
-                self._token=old
-                self.username=old_name
-                raise
+            # Status reads can run while the login requests are in flight.
+            # Only expose the new session after both checks have succeeded.
+            probe = WFMTradeClient(self._transport)
+            probe._token = cleaned
+            me = probe._request("GET", "/me")
+            if not isinstance(me, dict) or not me.get("id"):
+                raise MarketAuthError("WFM не подтвердил вход (/v2/me)")
+            probe.my_orders()
+            slug = me.get('slug')
+            self.username = slug.strip() if isinstance(slug, str) else ''
+            self._token = cleaned
+            self.session_revision += 1
 
     def order_lock(self):
         """Keep the same authenticated session through preflight, write and verification."""
