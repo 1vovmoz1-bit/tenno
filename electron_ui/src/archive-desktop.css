@@ -27,19 +27,19 @@
   background:linear-gradient(#10212788,#091820f2 26%,#0a1a21ee 55%,#10202aaa 76%,#14232a33),url('/wukong/hero/sidebar-landscape.webp') 30% bottom/auto 65% no-repeat,#102129;
   box-shadow:inset -3px 0 #03101599,inset -4px 0 #ac96592c}
 #tenno-archive .sidebar:before{content:none}
-#tenno-archive .sidebar:after{content:"";position:absolute;inset:0 1px 0 auto;width:8px;pointer-events:none;background:linear-gradient(#977b4a,#c7b486 25%,#756c54 65%,#ccb181) center/1px 100% no-repeat;border:0;z-index:-1}
+#tenno-archive .sidebar:after{content:"";position:absolute;inset:0 4px 0 auto;width:1px;pointer-events:none;background:linear-gradient(#977b4a,#c7b486 25%,#756c54 65%,#ccb181);border:0;z-index:1}
 #tenno-archive .brand{position:relative;flex:0 0 auto;height:clamp(147px,21.8vh,196px);padding:14px 0 20px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;text-align:center;
   background:url('/wukong/archive/aureole.svg') center 9px/184px auto no-repeat,radial-gradient(ellipse at 50% 30%,#06161bbf,#0e2429c7 45%,#0a161c 78%),url('/wukong/section-headers/inventory-landscape-only.webp') 37% 40%/auto 120%}
 #tenno-archive .brand-mark{width:63px;height:63px;flex:none;margin:0 0 5px;background:url('/wukong/navigation/brand.png') center/contain no-repeat;filter:none}
 #tenno-archive .brand strong{display:block;font:normal 20px var(--tt-serif);letter-spacing:.11em;color:#f3dfaf;white-space:nowrap}
 #tenno-archive .brand em{display:block;font:italic 14px var(--tt-serif);color:#cfbf9f;margin-top:3px}
 #tenno-archive .brand:after{content:"";position:absolute;bottom:2px;left:9%;width:82%;height:22px;pointer-events:none;background:url('/wukong/archive/flow.svg') center/46px auto no-repeat,linear-gradient(90deg,transparent,#ba9557 39%,transparent 41%,transparent 59%,#ba9557 61%,transparent) center/100% 1px no-repeat}
-#tenno-archive .sidebar nav{display:grid;grid-template-columns:1fr;gap:4px;margin:12px 3px 0 0;padding:0}
+#tenno-archive .sidebar nav{display:grid;grid-template-columns:1fr;gap:4px;margin:12px 5px 0 0;padding:0}
 #tenno-archive .sidebar nav button{min-width:0;height:var(--tt-nav);background:none;box-shadow:none;border:0;border-left:4px solid transparent;border-radius:0;display:flex;align-items:center;gap:15px;text-align:left;padding:0 17px;font:500 14px/1.2 var(--tt-ui);color:#dbe3df}
 #tenno-archive .tt-nav-icon{width:23px;height:23px;flex:0 0 23px;color:#d0c6a9}
 #tenno-archive .sidebar nav button:hover{background:#1d3338}
 #tenno-archive .sidebar nav button.active{background:linear-gradient(95deg,#194c4a,#1b3f42c7 62%,#122729);color:#ffe1a1;border-left-color:#e4c384;box-shadow:inset 0 1px #d1b67788,inset 0 -1px #ab8657ad;position:relative}
-#tenno-archive .sidebar nav button.active:after{content:"";position:absolute;right:-2px;top:-8%;height:116%;width:15px;background:url('/wukong/archive/clasp.svg') center/contain no-repeat;pointer-events:none}
+#tenno-archive .sidebar nav button.active:after{content:"";position:absolute;right:-5px;top:0;height:100%;width:11px;z-index:2;background:url('/wukong/archive/clasp.svg') center/contain no-repeat;pointer-events:none}
 #tenno-archive .workspace{min-height:0;min-width:0;padding:0 var(--tt-x) var(--tt-y);overflow-y:auto;scrollbar-color:#50616a #0b1821;background:linear-gradient(180deg,#07141ade,#07131aee 28%,#08171ce8 70%,#10232bd9),url('/wukong/hero/sidebar-landscape.webp') center 62%/cover no-repeat,#0c1920}
 #tenno-archive .workspace>footer{padding:10px 0;margin:0;color:#9eafb4;font-size:11px}
 #tenno-archive .workspace .pagehead{height:var(--tt-mast);min-height:var(--tt-mast);padding:0 var(--tt-x);margin:0 calc(-1 * var(--tt-x)) var(--tt-y);border:0;border-radius:0;position:relative;isolation:isolate;display:flex;align-items:center;color:var(--tt-heading);
@@ -147,7 +147,8 @@
 #tenno-archive .ux-item-tile .ux-price-label{display:none}
 #tenno-archive .ux-inventory-pagination{min-height:25px;padding:2px 6px;margin:0;flex:none}
 #tenno-archive .ux-inventory-pagination button{min-height:22px;padding:2px 6px;font-size:11px}
-#tenno-archive .tt-inventory .ux-inventory-context-compact{display:grid;grid-template-rows:minmax(0,1fr) auto;align-content:stretch;gap:0;padding:0;min-height:0;max-height:none;overflow:hidden;background:url('/wukong/archive/mantle.svg') right top/110px auto no-repeat,linear-gradient(125deg,#2c4347ee,#1a2e36f4 55%,#14242cf7),url('/wukong/hero/sidebar-landscape.webp') center/cover}
+#tenno-archive .tt-inventory .ux-inventory-context-compact{top:auto;display:grid;grid-template-rows:minmax(0,1fr) auto;align-content:stretch;gap:0;padding:0;min-height:0;max-height:none;overflow:hidden;background:linear-gradient(125deg,#2c4347ee,#1a2e36f4 55%,#14242cf7),url('/wukong/hero/sidebar-landscape.webp') center/cover}
+#tenno-archive .tt-inventory .ux-context-empty:before{content:"";position:absolute;top:0;right:0;width:85px;height:58px;background:url('/wukong/archive/mantle.svg') top left/contain no-repeat;transform:scaleX(-1);pointer-events:none}
 #tenno-archive .tt-sale-scroll{display:flex;flex-direction:column;min-height:0;overflow:auto;scrollbar-width:thin;padding:12px 14px 5px}
 #tenno-archive .tt-sale-scroll>*{flex-shrink:0}
 #tenno-archive .tt-sale-scroll .ux-section-head{padding:0 0 3px;border:0;min-height:0;margin:0}

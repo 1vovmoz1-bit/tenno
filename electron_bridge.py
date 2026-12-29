@@ -29,7 +29,7 @@ from item_metadata import apply_item_metadata, resolve_metadata, _normalized_ref
 from item_names import apply_names, localized_names
 from market_media import market_media
 from inventory_paging import inventory_names, query_inventory
-from inventory_media import build_parent_art_index, inventory_art_candidates
+from inventory_media import build_parent_art_index, inventory_art_candidates, mod_display_metadata
 from categories import item_category, is_requiem_mod
 from planner import make_draft, suggest_price, clean_export, auto_confirm_synced_mod, eligible
 from core import fetch_item_detail, load_detail_cache, apply_item_detail
@@ -349,7 +349,7 @@ class Engine:
             record = self.metadata.get(ref)
             if not record:
                 mod_ru_log('item.lookup', ref, 'missing_metadata', 'No exact WFCD ID in local catalog')
-                return {'ready': False, 'reason': 'Точного ID мода нет в справочнике WFCD. Открой «Лог описания».'}
+                return {'ready': False, 'reason': 'Для этой версии мода пока нет русского описания.'}
             if record.get('description_ru') or any(record.get('stats_ru') or []):
                 mod_ru_log('item.lookup', ref, 'local_cache_hit', 'Russian translation available')
                 return {'ready': True, 'item': self._row(item)}
@@ -450,21 +450,27 @@ class Engine:
         meta = self.metadata.get(_normalized_ref(item.game_ref)) or self.metadata.get(item.game_ref.lower())
         # Only exact matches may supply titles. A candidate slug is for reference prices/art.
         names = inventory_names(item, self.metadata, self.market_by_id.get(item.market_id))
-        if not meta:
-            from item_metadata import metadata_by_name
-            meta = metadata_by_name(self.metadata, item.name)
+        category = item_category(item)
         catalog_row = (self.market_by_id.get(item.market_id) if item.market_id else None) or self.market_by_slug.get(item.market_candidate_slug)
         # Cached once per WFCD dictionary, not once per item row.
         if self._art_index_source is not self.metadata:
             index = build_parent_art_index(self.metadata)
             self._art_index = index
             self._art_index_source = self.metadata
+        if category in ('mods', 'requiem'):
+            meta = meta or {}
+            if not meta.get('imageName') or not meta.get('rarity'):
+                visual = mod_display_metadata(item, catalog_row, self._art_index)
+                meta = {**meta, **{k: v for k, v in visual.items() if not meta.get(k)}}
+        elif not meta:
+            from item_metadata import metadata_by_name
+            meta = metadata_by_name(self.metadata, item.name)
         art = inventory_art_candidates(item, meta, catalog_row, self._art_index)
         if not details:
             # Full publication eligibility and descriptions belong to one selected
             # detail. Keep image fallbacks (especially lenses/recipe components).
             return {**names, 'source': item.source,
-                    'game_ref': item.game_ref, 'category': item_category(item), 'type': meta.get('type'),
+                    'game_ref': item.game_ref, 'category': category, 'type': meta.get('type'),
                     'quantity': item.quantity, 'slug': item.slug, 'market_id': item.market_id,
                     'market_link_slug': item.slug or item.market_candidate_slug,
                     'image': art[0] if art else None, 'images': art,
@@ -478,7 +484,7 @@ class Engine:
                 'market_link_slug': item.slug or item.market_candidate_slug,
                 'price_reference_only': bool(not item.market_id and item.market_candidate_slug),
                 'price_scope': getattr(item,'price_scope','online'), 
-                'game_ref': item.game_ref, 'source': item.source, 'category': item_category(item),
+                'game_ref': item.game_ref, 'source': item.source, 'category': category,
                 'quantity': item.quantity, 'equipped': item.equipped_quantity,
                 'rank': item.rank, 'charges': item.charges, 'slug': item.slug, 'market_id': item.market_id,
                 'sell': item.sell_unit, 'buy': item.buy_unit, 'price_checked': item.price_checked,

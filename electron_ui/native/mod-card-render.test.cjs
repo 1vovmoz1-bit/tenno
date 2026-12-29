@@ -69,6 +69,16 @@ async function installFixture(){
     const pageButton=()=>document.querySelector('.ux-inventory-pagination button:last-child');
     await waitForPage(()=>tiles().length===100 && pageButton() && !pageButton().disabled,'first page');
     if(tiles().length!==100||!pageButton())throw new Error('Missing first bounded page');
+    const side=document.querySelector('.ux-inventory-context-compact');
+    const list=document.querySelector('.tt-inventory .ux-list-panel');
+    const ornament=getComputedStyle(side.querySelector('.ux-context-empty'),'::before');
+    if(Math.abs(list.getBoundingClientRect().top-side.getBoundingClientRect().top)>1 ||
+       ornament.right!=='0px' || !ornament.transform.startsWith('matrix(-1,'))
+      throw new Error('Inventory panel or corner is misaligned');
+    const active=document.querySelector('.sidebar nav button.active');
+    const clasp=getComputedStyle(active,'::after');
+    if(parseFloat(clasp.height)>active.clientHeight || parseFloat(clasp.top)<0)
+      throw new Error('Navigation ornament extends outside the active row');
     pageButton().click();
     await waitForPage(()=>tiles().length===100 && tiles()[0].textContent.includes('100'),'second page');
     tiles()[0].click();tiles()[1].click();await later(150);

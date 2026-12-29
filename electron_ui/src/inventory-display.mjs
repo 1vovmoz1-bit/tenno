@@ -31,7 +31,10 @@ export function inventoryTypeLabel(item) {
 
 export function inventoryImageSources(item, resolveImage) {
   const keys = Array.isArray(item?.images) && item.images.length ? item.images : [item?.image];
-  const sources = keys.map(key => resolveImage(key)).filter(Boolean);
+  // Older inventory rows may still include a complete WFM card as a fallback.
+  const mod = item?.category === 'mods' || item?.category === 'requiem';
+  const sources = keys.filter(key => !mod || !/^wfm\//i.test(key))
+    .map(key => resolveImage(key)).filter(Boolean);
   if (isLensItem(item)) sources.push(LENS_PLACEHOLDER);
   return [...new Set(sources)];
 }

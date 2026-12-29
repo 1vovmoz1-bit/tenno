@@ -903,7 +903,7 @@
         </div>
       {:else if isMod(selected)}
         {#if modFrame.layout==='duo'}
-          <ModDuoCard item={selected} title={readable(selected)} image={inventoryPicture(selected.image)}
+          <ModDuoCard item={selected} title={readable(selected)} image={inventoryImageSource(selected,inventoryPicture)}
             lines={modCardDisplayLines} version={modCardVersion} presentation={modFrame}
             fusion={modCardFusion} rankFallback={modCardRankFallback} rankStage={modCardRankStage}
             polarity={modCardPolarity} drain={modCardDrain}/>
@@ -913,7 +913,7 @@
             {#if modCardPolarity}
               <span class="tenno-mod-polarity" role="img" title={`Полярность: ${modCardPolarity.name}`} aria-label={`Полярность: ${modCardPolarity.name}`}>{modCardPolarity.glyph}</span>
             {:else}
-              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else}<span class="tenno-mod-polarity tenno-mod-unknown" aria-hidden="true">—</span>{/if}
+              {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else if modCardDrain !== null}<span class="tenno-mod-polarity tenno-mod-unknown" aria-hidden="true">—</span>{/if}
             {/if}
             <span class="tenno-mod-rank-value">{selected.rank!=null?`РАНГ ${selected.rank}`:'МОД'}</span>
             {#if modCardDrain !== null}
@@ -922,8 +922,12 @@
               {#if modFrame.layout==='legacy'}<span aria-hidden="true">✦</span>{:else}<span class="tenno-mod-drain tenno-mod-unknown" aria-hidden="true">—</span>{/if}
             {/if}
           </div>
-          <div class="tenno-mod-image">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt={readable(selected)}/>{:else}<span>◇</span>{/if}
-            {#if modFrame.layout==='reference'}<span class="tenno-mod-wash" aria-hidden="true"></span><span class="tenno-mod-light" aria-hidden="true"></span>{/if}
+          <div class="tenno-mod-image">
+            <span aria-hidden="true">◇</span>
+            {#if inventoryImageSource(selected,inventoryPicture)}
+              <img src={inventoryImageSource(selected,inventoryPicture)} alt={readable(selected)}
+                onload={inventoryImageLoaded} onerror={e=>inventoryImageError(e,selected,inventoryPicture)}/>
+            {/if}
           </div>
           {#if modFrame.layout==='reference'}<div class="tenno-mod-crest" aria-hidden="true"></div>{/if}
           <div class="tenno-mod-copy">

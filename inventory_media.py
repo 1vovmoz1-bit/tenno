@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from categories import item_category
+from item_metadata import _normalized_ref
 from market_media import market_image_key
 from media_keys import validated_name
 
@@ -46,11 +48,15 @@ def build_parent_art_index(metadata):
     found = {}
     ambiguous = set()
     for record in metadata.values():
-        if record.get('category') not in _PARENT_CATEGORIES:
+        mod = record.get('category') == 'Mods'
+        if not mod and record.get('category') not in _PARENT_CATEGORIES:
             continue
         name, image = _name(record.get('name')), _key(record.get('imageName'))
         if not name or not image:
             continue
+        if mod:
+            # Separate namespace: only artwork may be shared across mod variants.
+            name = ('Mods', name)
         if name in found and found[name] != image:
             ambiguous.add(name)
         else:
@@ -58,6 +64,29 @@ def build_parent_art_index(metadata):
     for name in ambiguous:
         found.pop(name, None)
     return found
+
+
+def mod_display_metadata(item, catalog_row, art_index):
+    """Only use a bound WFM item for missing visual fields, never for stats."""
+    row = catalog_row or {}
+    ref = row.get('gameRef')
+    if (not item.market_id or item.market_id != row.get('id') or not isinstance(ref, str)
+            or not ref or _normalized_ref(ref) != _normalized_ref(item.game_ref)):
+        return {}
+    tags = row.get('tags')
+    if not isinstance(tags, list) or 'mod' not in tags:
+        return {}
+    visual = {}
+    rarities = [r for r in ('common', 'uncommon', 'rare', 'legendary') if r in tags]
+    if len(rarities) == 1:
+        visual['rarity'] = rarities[0].title()
+    if 'warframe' in tags:
+        visual['type'] = 'Warframe Mod'
+    locales = row.get('i18n')
+    en = locales.get('en') if isinstance(locales, dict) else None
+    if isinstance(en, dict):
+        visual['imageName'] = art_index.get(('Mods', _name(en.get('name'))))
+    return visual
 
 
 def inventory_art_candidates(item, metadata_record, catalog_row, parent_index):
@@ -69,6 +98,12 @@ def inventory_art_candidates(item, metadata_record, catalog_row, parent_index):
         value = _key(value)
         if value and value not in result:
             result.append(value)
+
+    # WFM mod icons are complete, localized cards with baked-in frames.
+    # Never use them as illustrations, even when the clean CDN image fails.
+    if item_category(item) in ('mods', 'requiem'):
+        image = _key(metadata_record.get('imageName'))
+        return [image] if image and not image.lower().startswith('wfm/') else []
 
     market_key = market_image_key(catalog_row)
     direct_key = metadata_record.get('imageName')
