@@ -5,6 +5,7 @@ const path = require('node:path');
 const {createHash,randomUUID} = require('node:crypto');
 
 const MAX_IMAGE_BYTES=2_500_000;
+const MAX_IMAGE_INFLIGHT=6;
 const MAX_MAIN_CACHE_BYTES=300*1024*1024;
 const MAX_DATABASE_CACHE_BYTES=50*1024*1024;
 const HASHED_IMAGE=/^[a-f0-9]{64}\.(?:png|jpe?g|webp)$/i;
@@ -78,10 +79,42 @@ async function pruneImageCache(root,maxBytes=MAX_MAIN_CACHE_BYTES){
 }
 
 // Shared guarded image fetch; transient inventory images must never reach the disk cache.
-async function fetchImage(key,{fetcher=globalThis.fetch,transient=false}={}){
+// The custom protocol can receive many requests at once (100 inventory tiles
+// and multiple windows). Bound compressed buffers across both disk/network and
+// skip requests Chromium has cancelled, without retaining any image bytes.
+function makeImageRequestGate(limit=MAX_IMAGE_INFLIGHT){
+  if(!Number.isSafeInteger(limit)||limit<1)throw new RangeError('Invalid image concurrency');
+  let active=0;
+  const waiting=[];
+  function drain(){
+    while(active<limit&&waiting.length){
+      const job=waiting.shift();
+      job.signal?.removeEventListener('abort',job.abort);
+      if(job.signal?.aborted){job.reject(job.signal.reason);continue;}
+      active++;
+      Promise.resolve().then(()=>{
+        job.signal?.throwIfAborted();
+        return job.work();
+      }).then(job.resolve,job.reject).finally(()=>{active--;drain();});
+    }
+  }
+  return (work,signal)=>new Promise((resolve,reject)=>{
+    if(signal?.aborted){reject(signal.reason);return;}
+    const job={work,signal,resolve,reject,abort:()=>{
+      const index=waiting.indexOf(job);
+      if(index!==-1){waiting.splice(index,1);reject(signal.reason);}
+    }};
+    signal?.addEventListener('abort',job.abort,{once:true});
+    waiting.push(job);drain();
+  });
+}
+
+async function fetchImage(key,{fetcher=globalThis.fetch,transient=false,signal}={}){
   const url=imageUrl(key);
   if(!url)return null;
-  const options={signal:AbortSignal.timeout(15000)};
+  signal?.throwIfAborted();
+  const timeout=AbortSignal.timeout(15000);
+  const options={signal:signal?AbortSignal.any([signal,timeout]):timeout};
   if(transient){
     options.cache='no-store';
     options.headers={'Cache-Control':'no-store'};
@@ -114,19 +147,20 @@ async function fetchImage(key,{fetcher=globalThis.fetch,transient=false}={}){
   return {bytes,type:imageType(key),cached:false};
 }
 
-async function transientImage(key,{fetcher=globalThis.fetch}={}){
-  return fetchImage(key,{fetcher,transient:true});
+async function transientImage(key,{fetcher=globalThis.fetch,signal}={}){
+  return fetchImage(key,{fetcher,transient:true,signal});
 }
 
-async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_CACHE_BYTES}={}){
+async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_CACHE_BYTES,signal}={}){
   const url=imageUrl(key);
   if(!url)return null;
   cacheLimit(maxBytes);
   const filename=imageCachePath(root,key);
+  signal?.throwIfAborted();
   try{
     const stat=await fs.stat(filename);
     if(stat.isFile() && stat.size>0 && stat.size<=MAX_IMAGE_BYTES){
-      const bytes=await fs.readFile(filename);
+      const bytes=await fs.readFile(filename,signal?{signal}:undefined);
       const used=new Date();
       await fs.utimes(filename,used,used).catch(()=>{});
       const item=states.get(root)?.files?.get(path.basename(filename));
@@ -134,10 +168,12 @@ async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_
       return {bytes,type:imageType(key),cached:true};
     }
   }catch{}
-  const downloaded=await fetchImage(key,{fetcher});
+  signal?.throwIfAborted();
+  const downloaded=await fetchImage(key,{fetcher,signal});
   if(!downloaded)return null;
   const {bytes}=downloaded;
   await withCacheLock(root,async state=>{
+    signal?.throwIfAborted();
     await loadIndex(root,state);
     await fs.mkdir(root,{recursive:true});
     const tmp=filename+'.'+randomUUID()+'.tmp';
@@ -151,4 +187,4 @@ async function cachedImage(root,key,{fetcher=globalThis.fetch,maxBytes=MAX_MAIN_
   });
   return {bytes,type:imageType(key),cached:false};
 }
-module.exports={MAX_IMAGE_BYTES,MAX_MAIN_CACHE_BYTES,MAX_DATABASE_CACHE_BYTES,imageUrl,imageType,imageCachePath,pruneImageCache,cachedImage,transientImage};
+module.exports={MAX_IMAGE_BYTES,MAX_IMAGE_INFLIGHT,makeImageRequestGate,MAX_MAIN_CACHE_BYTES,MAX_DATABASE_CACHE_BYTES,imageUrl,imageType,imageCachePath,pruneImageCache,cachedImage,transientImage};
