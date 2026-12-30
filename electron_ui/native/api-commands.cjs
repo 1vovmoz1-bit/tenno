@@ -5,7 +5,7 @@
 const API=new Set([
   'status','inventory','catalog_sync','metadata_sync','sync_helper',
   'price','price_urgent','prices','prices_start','detail','inventory_market','order_market',
-  'collection_snapshot','relic_snapshot','craft_reserve_preview','craft_reserve_confirm',
+  'farm_snapshot','collection_snapshot','relic_snapshot','craft_reserve_preview','craft_reserve_confirm',
   'relic_contents','item_database','mod_localization_start','mod_localization_item','mod_localization_log',
   'orders','market_search','market_history','market_book','market_preview','market_confirm',
   'plan','publish_prepared','stats','cost_set','market_week','world',

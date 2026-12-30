@@ -59,7 +59,7 @@ test('terminal reads, preview and ticket confirmation are explicit; direct mutat
 });
 
 test('planning integrations forward only their explicit commands and original arguments',async()=>{
-  for (const command of ['collection_snapshot','relic_snapshot','craft_reserve_preview','craft_reserve_confirm']){
+  for (const command of ['farm_snapshot','collection_snapshot','relic_snapshot','craft_reserve_preview','craft_reserve_confirm']){
     const args={ticket:'подтверждение'};
     const result=await forwardApiCall({request:async(c,a)=>[c,a]},command,args);
     assert.deepEqual(result,{ok:true,data:[command,args]});

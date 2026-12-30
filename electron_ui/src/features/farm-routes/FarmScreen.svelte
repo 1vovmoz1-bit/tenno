@@ -1,0 +1,72 @@
+<script>
+  import { untrack } from 'svelte';
+  import { call, preferences } from '../planning-bridge.mjs';
+  import FarmRoutes from './FarmRoutes.svelte';
+
+  let { inventoryRevision, world } = $props();
+  let data = $state.raw(null), warning = $state(''), error = $state(''), busy = $state(false);
+  let refresh = $state(0), serial = 0, pending = false, running = false, active = false;
+  let storage;
+  try { storage = window.localStorage; } catch { /* read-only profile */ }
+  const wishes = preferences(storage, 'tenno.farm.targets.v1',
+    row => typeof row?.id === 'string' && row.id && Number.isInteger(row.quantity) && row.quantity >= 1 && row.quantity <= 999999999,
+    text => warning = text);
+
+  async function load() {
+    pending = true;
+    if (running) return;
+    running = busy = true;
+    try {
+      while (active && pending) {
+        pending = false;
+        const id = serial;
+        try {
+          const chunks = [];
+          let cursor = null;
+          do {
+            const page = await call('farm_snapshot', cursor ? { cursor } : {});
+            if (!active || id !== serial) break;
+            chunks.push(page.text);
+            cursor = page.cursor;
+          } while (cursor);
+          if (active && id === serial) {
+            data = JSON.parse(chunks.join(''));
+            error = '';
+          }
+        } catch (e) {
+          if (active && id === serial) { data = null; error = e?.message || 'Нет данных от приложения.'; }
+        }
+      }
+    } finally { running = busy = false; }
+  }
+
+  $effect(() => {
+    void inventoryRevision; void world; void refresh;
+    serial++; active = true;
+    untrack(load);
+    return () => { active = false; serial++; };
+  });
+</script>
+
+<div class="farm-host">
+  {#if warning}<p role="status">{warning}</p>{/if}
+  {#if error}
+    <p role="alert">{error} <button onclick={() => refresh++}>Повторить</button></p>
+  {:else if data}
+    <FarmRoutes {data} initialTargets={wishes.values} ontargets={wishes.save}/>
+  {:else if busy}
+    <p role="status">Собираю маршруты из локального кэша…</p>
+  {/if}
+</div>
+
+<style>
+  .farm-host { min-width:0; height:calc(100vh - var(--tt-mast, 70px) - 83px); min-height:470px; display:flex; flex-direction:column; }
+  .farm-host :global(.farm-routes) {flex:1; --farm-background:transparent; }
+  .farm-host :global(.mast) {min-height:44px; padding:0 12px 8px; background:none}
+  .farm-host :global(.mast h1) {font-size:clamp(20px,2vw,27px)}
+  .farm-host :global(.mast::after), .farm-host :global(.mast h1::before) {display:none}
+  .farm-host :global(.panes) {padding:8px 0}
+  .farm-host>p {color:var(--tt-gold);margin:4px 0 8px}
+  .farm-host>p button {color:var(--tt-paper);border:1px solid #968359;background:#12292b;padding:5px 12px}
+  :global(.workspace:has(.farm-host)>footer) {display:none}
+</style>
