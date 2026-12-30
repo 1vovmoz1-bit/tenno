@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 from core import CACHE_DIR, EMPTY_TOP_TTL
+from categories import is_requiem_mod
 
 PRICE_TTL = 30 * 60
 MAX_STALE_AGE = 7 * 86400
@@ -37,6 +38,9 @@ class InventoryPriceCache:
         if not slug:
             return None
         source = 'verified' if item.slug and item.market_id else 'reference'
+        if is_requiem_mod(item):
+            # Legacy charges-only requests could mix several WFM ranks.
+            source += f':requiem:{item.max_rank}:{item.max_charges}'
         return f'{source}:{slug}|r:{item.rank if item.rank is not None else "-"}|c:{item.charges if item.charges is not None else "-"}'
 
     def get(self, item, *, fresh=False):

@@ -148,7 +148,8 @@ def project_routes(collection, *, rows=(), world=None, relics=None, catalog=(), 
         warnings.append('Каталог загружен частично')
     if collection.get('stale'):
         warnings.append('Часть каталога устарела')
-    return {'items': items, 'warnings': warnings}
+    return {'items': items, 'warnings': warnings,
+            'catalog_incomplete': bool(collection.get('failed') or collection.get('stale'))}
 
 
 def farm_snapshot(engine, *, world=None, rows=None, now=None):

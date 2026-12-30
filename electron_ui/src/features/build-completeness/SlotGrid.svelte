@@ -2,9 +2,9 @@
   import {catalogImage} from '../../catalog-search.mjs';
   import {modFramePresentation, modFusionPips, modPolarity} from '../../mod-card-theme.mjs';
   import {collectionName} from '../collection-crafting/labels.mjs';
-  import {polarities} from './model.mjs';
+  import {polarities,socketAt} from './model.mjs';
 
-  let {gear, part, catalog, position, labels, onselect}=$props();
+  let {gear, part, catalog, position, labels, mismatch, onmoddrop, onselect}=$props();
   const offset=$derived(position>=8?8:0);
   function stateText(row, rank) {
     if(row.status==='upgrade')return '↑ '+row.ownedRank+' → '+rank;
@@ -24,12 +24,13 @@
 {/snippet}
 
 <div class="slots" role="group" aria-label="Слоты модов">
-  {#each Array(8) as _,index}
+  {#each Array(offset?Math.max(catalog.get(gear.id)?.sockets?.length ?? 0,gear.slots.length-8):8) as _,index}
     {@const i=offset+index}
     {@const slot=gear.slots[i]}
     {@const row=part.slots[i]}
     {@const mod=catalog.get(slot?.id)}
-    {@const title=slot?.id?collectionName(mod):'Слот '+(i+1)}
+    {@const label=({aura:'Аура',stance:'Стойка',exilus:'Эксилус'})[socketAt(catalog.get(gear.id),i)] ?? 'Слот '+(i+1)}
+    {@const title=slot?.id?collectionName(mod):label}
     {@const polarity=polarities[slot?.polarity] ?? 'Полярность неизвестна'}
     {@const symbol=slot?.polarity==='none'?'○':modPolarity(slot)?.glyph ?? '?'}
     {#if slot?.id}
@@ -38,8 +39,8 @@
       {@const pips=modFusionPips(item)}
       {@const glyph=modPolarity(item)?.glyph ?? '?'}
       {@const info=title+' · ранг '+slot.rank+' · '+labels[row.status]+' · '+polarity}
-      <button class="slot" data-rarity={rarity} data-state={row.status} aria-pressed={i===position}
-        title={info} aria-label={'Слот '+(i+1)+' · '+info} onclick={()=>onselect(i)}>
+      <button class="slot" data-rarity={rarity} data-state={mismatch.includes(i)?'missing':row.status} aria-pressed={i===position}
+        title={info} aria-label={label+' · '+info} onclick={()=>onselect(i)}>
         {@render mounting(i, symbol, polarity)}
         <span class="mod-face">
           <span class="surface">
@@ -53,7 +54,7 @@
             </span>
             <span class="copy">
               <span class="slot-name" class:long={title.length>12}>{title}</span>
-              <span class="slot-state">{stateText(row,slot.rank)}</span>
+              <span class="slot-state">{mismatch.includes(i)?'Несовместим':stateText(row,slot.rank)}</span>
             </span>
           </span>
           <span class="rim" aria-hidden="true"></span>
@@ -65,7 +66,7 @@
         </span>
       </button>
     {:else}
-      <button class="slot vacant" aria-pressed={i===position} onclick={()=>onselect(i)}
+      <button class="slot vacant" ondragover={e=>e.preventDefault()} ondrop={e=>onmoddrop(e,i)} aria-pressed={i===position} onclick={()=>onselect(i)}
         aria-label={title+' · свободно · '+polarity} title={'Выбери мод слева · '+polarity}>
         {@render mounting(i, symbol, polarity)}
         <span class="placeholder">

@@ -127,13 +127,13 @@ def _listings(payload):
     return entries
 
 
-def _summarize(listings, *, variant, own_name, max_list, include_book=False):
+def _summarize(listings, *, variant, own_name, max_list, include_book=False, exact_variant=False):
     entries = {'buy': [], 'sell': []}
     own = own_name.casefold()
     for side, row in listings:
         if own and own in (row['slug'].casefold(), row['name'].casefold()):
             continue
-        if _variant_match(row, variant, exact=include_book):
+        if _variant_match(row, variant, exact=include_book or exact_variant):
             entries[side].append(row)
     sell_online = [r for r in entries['sell'] if r['status'] in _ONLINE]
     buy_online = [r for r in entries['buy'] if r['status'] in _ONLINE]
@@ -253,7 +253,7 @@ class PublicOrderMarket:
         self.snapshots = SnapshotCache(clock=clock, ttl=ttl)
 
     def fetch(self, *, item_id='', slug='', rank=None, charges=None, subtype=None, own_name='', force=False,
-              amber_stars=None, cyan_stars=None, include_book=False, allow_stale=False):
+              amber_stars=None, cyan_stars=None, include_book=False, allow_stale=False, exact_variant=False):
         if item_id and _IDENTIFIER.fullmatch(item_id):
             path = '/orders/itemId/' + quote(item_id, safe='')
         elif slug and _IDENTIFIER.fullmatch(slug):
@@ -264,7 +264,8 @@ class PublicOrderMarket:
             path, lambda: _listings(self.loader(BASE + path)), force=force, allow_stale=allow_stale)
         variant = {'rank': rank, 'charges': charges, 'subtype': subtype,
                    'amber_stars': amber_stars, 'cyan_stars': cyan_stars}
-        result = _summarize(rows, variant=variant, own_name=own_name, max_list=12, include_book=include_book)
+        result = _summarize(rows, variant=variant, own_name=own_name, max_list=12,
+                            include_book=include_book, exact_variant=exact_variant)
         result['checked'] = checked
         if include_book:
             result.update(stale=stale, ttl=self.ttl)

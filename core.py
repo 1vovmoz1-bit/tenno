@@ -400,6 +400,29 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
     return result
 
 
+class _PublicNetworkCooldown:
+    """Guard queued public reads under _api_lock, separately from HTTP 429."""
+
+    def __init__(self):
+        self.succeeded()
+
+    def succeeded(self):
+        self.last_failure = None
+        self.resume = 0.0
+
+    def failed(self, now):
+        # A single failed book request must still allow the independent history read.
+        if self.last_failure is not None and now - self.last_failure < 60:
+            self.resume = now + 15
+        self.last_failure = now
+
+    def remaining(self, now):
+        return max(0, math.ceil(self.resume - now))
+
+
+_public_network = _PublicNetworkCooldown()
+
+
 def public_cooldown():
     return max(0, math.ceil(_public_resume - time.monotonic()))
 
@@ -427,6 +450,9 @@ def request_json(url: str) -> Any:
         remaining = public_cooldown()
         if remaining:
             raise RuntimeError(f'WFM HTTP 429. Повтори через {remaining} с.')
+        remaining = _public_network.remaining(time.monotonic())
+        if remaining:
+            raise RuntimeError(f'Нет ответа Warframe Market. Повтори через {remaining} с.')
         since = time.monotonic() - _api_last_call
         if since < .40:
             time.sleep(.40 - since)
@@ -434,7 +460,10 @@ def request_json(url: str) -> Any:
     req = urllib.request.Request(url, headers=HEADERS)
     try:
         with urllib.request.urlopen(req, timeout=22) as res:
-            return json.load(res)
+            data = json.load(res)
+        with _api_lock:
+            _public_network.succeeded()
+        return data
     except urllib.error.HTTPError as e:
         if e.code == 429:
             _backoff(e.headers)
@@ -442,9 +471,11 @@ def request_json(url: str) -> Any:
         # the URL, which could contain a profile name or private query.
         log_event('app', 'wfm-public-api-http', level='WARNING', details={'code': e.code})
         raise RuntimeError(f"Warframe Market HTTP {e.code}. Попробуй позже.") from e
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        with _api_lock:
+            _public_network.failed(time.monotonic())
         log_exception('app', 'wfm-public-api-network', e)
-        raise RuntimeError(f"Нет ответа Warframe Market: {e}") from e
+        raise RuntimeError("Нет ответа Warframe Market. Проверь подключение и повтори позже.") from e
 
 
 def read_catalog_cache(directory, known_rows=None, known_stamp=None):
@@ -750,7 +781,7 @@ def attach_catalog(items: list[Item], catalog: list[dict], *, metadata=None) -> 
     return recognized, ambiguous
 
 
-def _top_price(orders: list[dict], side: str) -> tuple[float | None, int]:
+def _top_price(orders: list[dict], side: str, variant=()) -> tuple[float | None, int]:
     if not isinstance(orders, list):
         raise RuntimeError("Неверный формат топ-ордеров.")
     if not orders:
@@ -759,6 +790,12 @@ def _top_price(orders: list[dict], side: str) -> tuple[float | None, int]:
     order = orders[0]
     if not isinstance(order, dict) or order.get("type", side) != side:
         raise RuntimeError("Некорректная сторона котировки WFM.")
+    for field, expected in variant:
+        # A charges-capable /top endpoint may omit its filtered charges.
+        if field == 'charges' and order.get(field) is None:
+            continue
+        if type(order.get(field)) is not int or order[field] != expected:
+            raise RuntimeError("Вариант котировки не соответствует запросу WFM.")
     price = order.get("platinum")
     per_trade = order.get("perTrade")
     if per_trade is None:
@@ -777,13 +814,13 @@ _top_flights = {}
 _empty_top = OrderedDict()
 
 
-def _read_top_quote(uri):
+def _read_top_quote(uri, variant=()):
     response = request_json(uri)
     data = response.get("data") if isinstance(response, dict) else None
     if not isinstance(data, dict) or response.get("error") or response.get("errors"):
         raise RuntimeError("Неизвестный формат ответа по объявлениям.")
-    sell = _top_price(data.get("sell"), "sell")
-    buy = _top_price(data.get("buy"), "buy")
+    sell = _top_price(data.get("sell"), "sell", variant)
+    buy = _top_price(data.get("buy"), "buy", variant)
     return sell, buy, time.time()
 
 
@@ -812,7 +849,7 @@ def top_quote(slug, *, rank=None, charges=None, params=()):
     if not leader:
         return flight.result()
     try:
-        quote = _read_top_quote(uri)
+        quote = _read_top_quote(uri, [(k,v) for k,v in params if k in ('rank','charges')])
         if quote[0][0] is None and quote[1][0] is None:
             with _top_condition:
                 _empty_top[key] = (time.monotonic() + EMPTY_TOP_TTL, quote)
@@ -829,14 +866,27 @@ def top_quote(slug, *, rank=None, charges=None, params=()):
             _top_condition.notify_all()
 
 
+def inventory_quote_variant(item: Item, *, browsing=False) -> dict:
+    """Use only the rank and charge fields advertised by this WFM product."""
+    params = {}
+    if type(item.max_rank) is int and item.max_rank > 0 and type(item.rank) is int:
+        if not 0 <= item.rank <= item.max_rank:
+            raise ValueError('Ранг предмета не соответствует каталогу WFM')
+        params['rank'] = item.rank
+    if is_requiem_mod(item):
+        if type(getattr(item, 'max_charges', None)) is int and type(item.charges) is int:
+            if not 0 <= item.charges <= item.max_charges:
+                raise ValueError('Заряды предмета не соответствуют каталогу WFM')
+            params['charges'] = item.charges
+        if not browsing and not params:
+            raise ValueError('Для точной цены Реквиема нужен подтверждённый вариант WFM')
+    return params
+
+
 def fetch_top_orders(item: Item) -> None:
     if not item.slug:
         raise ValueError("Предмет ещё не сопоставлен с каталогом.")
-    params = {}
-    if is_requiem_mod(item) and item.charges == 3:
-        params["charges"] = 3
-    elif item.rank is not None and isinstance(item.max_rank, int) and item.max_rank > 0:
-        params["rank"] = min(max(0, item.rank), item.max_rank)
+    params = inventory_quote_variant(item)
     sell, buy, checked = top_quote(item.slug, rank=item.rank, charges=item.charges, params=params.items())
     item.best_sell, item.sell_per_trade = sell
     item.best_buy, item.buy_per_trade = buy
@@ -942,12 +992,9 @@ def fetch_item_orders(item: Item) -> list[dict]:
     top_url = path + "/top"
     # On the /top endpoint the server itself applies this exact variant filter.
     # Used/installed Requiems with unknown charges remain browse-only: show all.
-    verified_charges = is_requiem_mod(item) and item.charges == 3
-    if verified_charges:
-        top_url += "?charges=3"
-    elif (not is_requiem_mod(item) and item.rank is not None
-          and isinstance(item.max_rank, int) and item.max_rank > 0):
-        top_url += "?rank=" + str(min(max(0, item.rank), item.max_rank))
+    variant = inventory_quote_variant(item, browsing=True)
+    if variant:
+        top_url += "?" + urllib.parse.urlencode(variant)
     try:
         response = request_json(top_url)
         data = response.get("data") if isinstance(response, dict) else None
@@ -972,13 +1019,14 @@ def fetch_item_orders(item: Item) -> list[dict]:
             if o.get("type") not in (None, kind):
                 continue
             o["type"] = kind
-            if verified_charges:
-                if o.get("charges") not in (None, 3):
+            if 'charges' in variant:
+                if o.get("charges") not in (None, item.charges):
                     continue
                 o["_top_charges_verified"] = True
-                o.setdefault("charges", 3)
-            if (not is_requiem_mod(item) and item.rank is not None
-                    and isinstance(item.max_rank, int) and item.max_rank > 0):
+                o.setdefault("charges", item.charges)
+            if 'rank' in variant:
+                if is_requiem_mod(item) and o.get("rank") is None:
+                    continue
                 if o.get("rank") not in (None, item.rank):
                     continue
                 o["_top_rank_verified"] = True
@@ -1013,6 +1061,7 @@ def filter_live_orders(orders: list[dict], item: Item, kind: str = "sell") -> li
     """
     if kind not in ("sell", "buy"):
         return []
+    variant = inventory_quote_variant(item, browsing=True)
     filtered = []
     for order in orders:
         if not isinstance(order, dict) or order.get("type") != kind:
@@ -1026,11 +1075,9 @@ def filter_live_orders(orders: list[dict], item: Item, kind: str = "sell") -> li
         if is_requiem_mod(item):
             # Unknown used-mod charges are not suitable for automatically
             # posting a sale, but should not suppress browsing market orders.
-            if item.charges == 3 and not (
-                order.get("charges") == 3 or order.get("_top_charges_verified")
-            ):
+            if 'rank' in variant and order.get('rank') != item.rank:
                 continue
-            if item.charges not in (None, 3) and order.get("charges") != item.charges:
+            if ('charges' in variant or not variant) and item.charges is not None and order.get('charges') != item.charges:
                 continue
         elif isinstance(item.max_rank, int) and item.max_rank > 0 and item.rank is not None:
             if order.get("rank", 0) != item.rank and not order.get("_top_rank_verified"):

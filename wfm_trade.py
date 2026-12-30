@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Callable
-from planner import Draft, validate_batch, eligible, make_draft, MAX_PRICE_AGE
+from planner import Draft, validate_batch, eligible, make_draft, MAX_PRICE_AGE, potential_sell_duplicate
 from categories import is_requiem_mod
 import core
 from diagnostics import log_event, log_exception
@@ -352,13 +352,7 @@ class WFMTradeClient:
 
 
 def has_matching_order(orders: list[dict], draft: Draft) -> bool:
-    for o in orders:
-        if o.get('type')!='sell' or str(o.get('itemId',''))!=str(draft.market_id):continue
-        # For servers omitting optional rank/charges, block duplicates conservatively.
-        if draft.charges is not None and o.get('charges') not in (None, draft.charges):continue
-        if draft.rank is not None and o.get('rank') not in (None, draft.rank):continue
-        return True
-    return False
+    return any(potential_sell_duplicate(order, draft) for order in orders)
 
 
 def order_body(draft: Draft, item) -> dict:

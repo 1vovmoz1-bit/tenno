@@ -11,7 +11,7 @@ from core import Item
 from inventory_paging import item_name
 from item_names import localized_names
 from item_metadata import _normalized_ref
-from planner import MAX_PRICE_AGE, eligible, make_draft, suggest_price
+from planner import MAX_PRICE_AGE, eligible, make_draft, potential_sell_duplicate, suggest_price
 from snapshot_cache import _atomic_json
 from market_stock import UnverifiedStarsError, distinct_orders, inventory_variant, matches_variant, variant_capacity
 
@@ -48,6 +48,12 @@ class ReserveBook:
             pass
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
             raise ValueError('Не удалось прочитать резервы. Проверь файл ' + path.name) from error
+
+    def requested(self, it, in_sets=0):
+        rule = self.items.get(it.key, DEFAULT_RULE)
+        count = rule['manual'] + rule['craft'] + rule['mastery'] + in_sets
+        floor = int(rule['keep_last'] and not it.equipped_quantity)
+        return max(count, floor), floor
 
     def raise_craft(self, changes):
         """Apply one confirmed preview atomically. Preserve manual, mastery and set rules."""
@@ -232,12 +238,6 @@ class SaleStock:
             if group['available']:
                 self.items['set:' + group['slug']] = self.set_items[group['slug']]
 
-    @staticmethod
-    def _requested(it, rule, in_sets=0):
-        count = rule['manual'] + rule['craft'] + rule['mastery'] + in_sets
-        floor = int(rule['keep_last'] and not it.equipped_quantity)
-        return max(count, floor), floor
-
     def _allocate(self, sells, listed, held):
         direct, set_orders, set_holds = defaultdict(int), defaultdict(int), defaultdict(int)
         for mid, items in self.by_id.items():
@@ -247,8 +247,7 @@ class SaleStock:
             candidates = sorted(items, key=lambda it: (bool(unsafe_variant(it)) or not eligible(it)[0], it.key))
             remaining = {}
             for it in candidates:
-                rule = self.book.items.get(it.key, DEFAULT_RULE)
-                requested, _ = self._requested(it, rule)
+                requested, _ = self.book.requested(it)
                 remaining[it.key] = max(0, it.quantity - requested)
 
             def assign(stacks, count, ledger):
@@ -283,13 +282,16 @@ class SaleStock:
                         continue
                     if matched:
                         matches.append(it)
+                    # A missing rank may block creation for several ranks, but
+                    # the order still spends its physical quantity only once.
+                    if matched or potential_sell_duplicate(order, it):
                         self.direct.add(it.key)
                 assign(matches, order['quantity'], direct)
         return direct, set_orders, set_holds
 
     def _row(self, it, direct, in_orders, in_sets):
         rule = self.book.items.get(it.key, DEFAULT_RULE)
-        requested, floor = self._requested(it, rule, in_sets)
+        requested, floor = self.book.requested(it, in_sets)
         listed = direct + in_orders
         free = max(0, it.quantity - listed)
         reserved = min(requested, free)
@@ -301,6 +303,8 @@ class SaleStock:
             reasons.append(f'Не проверено {it.unverified_quantity}')
         if direct:
             reasons.append(f'Уже есть ордер на {direct} шт.')
+        elif it.key in self.direct:
+            reasons.append('Возможен дубликат SELL. Проверь вариант существующего ордера')
         if in_orders:
             reasons.append(f'В ордерах комплектов {in_orders} шт.')
         if requested > free or listed > it.quantity:

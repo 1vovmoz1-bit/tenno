@@ -5,6 +5,28 @@ const fs=require('node:fs');
 const path=require('node:path');
 const view=import('../src/worldstate-view.mjs');
 const component=fs.readFileSync(path.join(__dirname,'../src/App.svelte'),'utf8');
+test('long cycles tick every second until the verified deadline',async()=>{
+  const {cycleCountdown}=await view;
+  assert.equal(cycleCountdown(1798660800,1798654245),'1:49:15');
+  assert.equal(cycleCountdown(1798660800,1798654246),'1:49:14');
+  assert.equal(cycleCountdown(1798655208,1798654245),'16 мин 03 с');
+  assert.equal(cycleCountdown(1798655208,1798655208),'—');
+  assert.equal(cycleCountdown(1798655208.25,1798655208),'1 с');
+});
+test('schedule one refresh for the next future phase, ignoring expired or unknown cycles',async()=>{
+  const {nextCycleExpiry}=await view;
+  const cycles=[
+    {key:'earth',state:'День',expiry:1798660800},
+    {key:'cetus',state:'День',expiry:1798657800},
+    {key:'cambion',state:'Фэсс',expiry:1798657800},
+    {key:'vallis',state:'Холод',expiry:1798655208},
+  ];
+  assert.equal(nextCycleExpiry(cycles,1798654245),1798655208);
+  assert.equal(nextCycleExpiry(cycles,1798655208),1798657800);
+  assert.equal(nextCycleExpiry(cycles,1798657800),1798660800);
+  assert.equal(nextCycleExpiry(cycles,1798660800),null);
+  assert.equal(nextCycleExpiry([{key:'earth',state:'Нет данных',expiry:1798660800}],1798654245),null);
+});
 const exp=2000;
 const old={cycles:[{key:'earth',name:'Земля',state:'Ночь',expiry:exp},{key:'cetus',name:'Цетус',state:'Ночь',expiry:exp}],fissures:[{identity:'f1',expiry:exp,tier:'Лит',mission:'Захват',node:'Марс'}]};
 test('partial world snapshot preserves future verified values and fissures',async()=>{
@@ -89,4 +111,11 @@ test('fissure layout uses compact second line, not an extra table column',()=>{
   assert.match(component,/fissureMode\(e\.is_hard\)/);
   assert.match(css,/\.fissures \.fissure-mode/);
   assert.match(component,/<th>УРОВЕНЬ<\/th><th>МИССИЯ<\/th><th>МЕСТО<\/th><th>ДО КОНЦА<\/th>/);
+});
+
+test('a resumed renderer and a fresh IPC response synchronize the countdown clock',()=>{
+  const receive=component.slice(component.indexOf('async function fetchWorld'),component.indexOf('async function copyReply'));
+  assert.match(receive,/clockNow=Math[.]floor\(Date[.]now\(\)\/1000\);\s*world=mergeWorldSnapshots/);
+  assert.match(component,/addEventListener\('visibilitychange',resumeClocks\)/);
+  assert.match(component,/removeEventListener\('visibilitychange',resumeClocks\)/);
 });

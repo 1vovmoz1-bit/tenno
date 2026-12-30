@@ -1,5 +1,5 @@
 <script>
-  let {stats} = $props();
+  let {stats,value=stats?.value} = $props();
   const palette = new Map([
     ['mods',['Моды','#d7b979']], ['prime',['Чертежи и части','#829fb2']],
     ['arcanes',['Арканы','#829f91']], ['relics',['Реликвии','#bb8c77']],
@@ -8,7 +8,7 @@
   const number = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
   const percent = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:1,style:'percent'});
   let hovered = $state(null);
-  const totalText = $derived(number.format(stats?.value || 0));
+  const totalText = $derived(Number.isFinite(value)?number.format(value):'—');
 
   // Fractions start at noon. Two arcs per edge also cover the single-category case.
   function plate(start, end) {

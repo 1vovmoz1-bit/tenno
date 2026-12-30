@@ -72,3 +72,11 @@ export function collectionReader(send = call) {
     }
   };
 }
+
+// Keep the first render local. When the encyclopedia has never been opened,
+// share one public refresh across planning tabs without sending the whole catalog.
+let warming;
+export function warmPlanningCatalog() {
+  warming ??= call('collection_snapshot',{warm_only:true}).finally(()=>{warming=undefined;});
+  return warming;
+}

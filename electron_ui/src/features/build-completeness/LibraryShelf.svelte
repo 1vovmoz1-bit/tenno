@@ -3,9 +3,10 @@
   import {modFramePresentation} from '../../mod-card-theme.mjs';
   import {categoryName, collectionName} from '../collection-crafting/labels.mjs';
 
-  let {mode, gear, part, selected, draft, loading, options, filtered, onmode, onadd, onrefresh,
+  let ranks=$state({});
+  let {replacing, onswap, mode, gear, part, selected, draft, loading, options, filtered, onmode, onadd, onrefresh,
        query=$bindable(), limit=$bindable(), input=$bindable(), shelf=$bindable()}=$props();
-  const full=$derived(mode==='equipment' ? draft.equipment.length>=16 :
+  const full=$derived(mode==='equipment' ? !replacing && draft.equipment.length>=16 :
     gear?.slots.length>=16 && gear.slots.every(slot=>slot.id));
 
   // Follow the same copy allocation as the grid. Prefer the selected slot for duplicates.
@@ -42,6 +43,9 @@
     <button aria-pressed={mode==='equipment'} onclick={()=>onmode('equipment')}>Снаряжение</button>
     <button aria-pressed={mode==='mod'} disabled={!gear} onclick={()=>onmode('mod')}>Моды</button>
   </div>
+  {#if gear && mode==='equipment'}
+    <button class="next" aria-pressed={replacing} onclick={onswap}>{replacing?'Отменить замену':'Заменить текущее снаряжение'}</button>
+  {/if}
   <div class="search">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
     <input type="search" aria-label="Поиск RU/EN" placeholder="Поиск RU / EN" bind:this={input}
@@ -52,19 +56,24 @@
   </div>
   <div class="shelf" bind:this={shelf}>
     {#if loading}<p>Читаю локальный каталог…</p>
-    {:else if !options.length}<p>Нет локальных данных. Обнови каталог и метаданные инвентаря.</p>
+    {:else if !options.length}<p>{mode==='mod'?'Нет совместимых модов для свободного слота. Выбери другой слот.':'Нет доступного снаряжения. Обнови каталог.'}</p>
     {:else if !filtered.length}<p>Совпадений нет.</p>{/if}
     {#each filtered.slice(0,limit) as item (item.id)}
       {@const status=availability(item,assigned.get(item.id))}
       {@const rarity=item.kind==='mod'?modFramePresentation({...item,game_ref:item.id}).rarity:'equipment'}
       {@const title=collectionName(item)}
-      <button class="choice" data-rarity={rarity} data-state={status.state}
-        class:active={item.id===selected?.id} disabled={full} onclick={()=>onadd(item)}
+      {@const rank=Math.min(ranks[item.id] ?? 0,item.max_rank ?? 0)}
+      <div class="entry">
+      <button class="choice" draggable={mode==='mod'} ondragstart={event=>{
+        event.dataTransfer.setData('application/x-tenno-mod',item.id);
+        event.dataTransfer.setData('application/x-tenno-rank',String(rank));
+      }} data-rarity={rarity} data-state={status.state}
+        class:active={item.id===selected?.id} disabled={full} onclick={()=>onadd(item,rank)}
         title={[title,item.name_en!==title && item.name_en,metals[rarity],item.max_rank!=null && 'Предел ранга '+item.max_rank].filter(Boolean).join(' · ')}
-        aria-label={'Добавить '+title+' · '+status.text}>
+        aria-label={(replacing?'Заменить на ':'Добавить ')+title+' · '+status.text}>
         <span class="portrait" aria-hidden="true">
           {#if catalogImage(item.image)}
-            <img src={catalogImage(item.image)} alt="" loading="lazy" onerror={e=>e.currentTarget.hidden=true}/>
+            <img draggable="false" src={catalogImage(item.image)} alt="" loading="lazy" onerror={e=>e.currentTarget.hidden=true}/>
           {/if}
           <span>◇</span>
         </span>
@@ -78,11 +87,18 @@
                 {:else}<path d="m8 1 7 7-7 7-7-7Z M5.5 8h5"/>{/if}
               </svg>
             {/if}
-            {status.text}
+            {status.text}{item.max_rank!=null?' · до '+item.max_rank:''}
           </small>
         </span>
         <svg class="add" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
       </button>
+      {#if mode==='mod' && item.max_rank>0}
+        <select aria-label={'Ранг · '+title} title="Ранг мода" value={rank}
+          onchange={e=>ranks[item.id]=Number(e.currentTarget.value)}>
+          {#each Array(item.max_rank+1) as _,r}<option value={r}>{r}</option>{/each}
+        </select>
+      {/if}
+      </div>
     {/each}
     {#if filtered.length>limit}<button class="next" onclick={()=>limit+=40}>Показать ещё</button>{/if}
   </div>
@@ -129,6 +145,8 @@
   .shelf {flex:1;overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#826e49 transparent;
     border-block:1px solid #050f1259;box-shadow:0 1px #ae966052}
   .shelf p {font-size:12px;color:var(--dim);line-height:1.5}
+  .entry {display:flex;align-items:center}
+  .entry select {background:#102527;color:var(--gold);border:1px solid #857552;border-radius:3px;font:inherit;font-size:12px}
   .choice {--tone:#8ca9b0;position:relative;width:100%;display:flex;align-items:center;gap:10px;text-align:left;
     padding:9px 5px;min-height:66px}
   .choice::after {content:"";position:absolute;inset:auto 1px 0;height:1px;

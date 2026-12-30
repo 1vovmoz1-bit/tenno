@@ -44,6 +44,33 @@ class CollectionProjection(unittest.TestCase):
             retry = engine.collection_snapshot({'planner': True, 'known': first['version']})
             self.assertEqual(retry['items'], recovered['items'])
 
+    def test_warm_projection_preserves_compact_response_and_ordinary_reads(self):
+        engine = Engine.__new__(Engine)
+        result = dict(items=[{'id': GUN}], failed=['Secondary'], stale=['Primary'])
+        with patch('features.collection_crafting.projection.collection_snapshot',
+                   return_value=result) as projection:
+            self.assertEqual(engine.collection_snapshot({'warm_only': True}),
+                             dict(count=1, failed=['Secondary'], stale=['Primary']))
+            projection.assert_called_once_with(engine, local_only=False)
+            self.assertEqual(engine.collection_snapshot({'local_only': True}), result)
+            projection.assert_called_with(engine, local_only=True)
+
+    def test_planner_retries_stale_category_even_with_cached_recipes(self):
+        engine = Engine.__new__(Engine)
+        stale = dict(items=[{'id': GUN, 'recipe': {'ingredients': []}}],
+                     failed=[], stale=['Primary'])
+        fresh = dict(items=stale['items'], failed=[], stale=[])
+        cancelled = Event()
+        with patch('features.collection_crafting.projection.collection_snapshot',
+                   side_effect=[stale, fresh]) as projection:
+            result = engine.collection_snapshot({'planner': True}, cancelled)
+            self.assertEqual(result['stale'], [])
+            self.assertIn('version', result)
+            self.assertEqual([x.kwargs['local_only'] for x in projection.call_args_list],
+                             [True, False])
+            self.assertTrue(all(x.kwargs['cancelled'] is cancelled
+                                for x in projection.call_args_list))
+
     def test_leave_before_worker_starts_skips_projection_and_replies_small(self):
         requests = [json.dumps(dict(id=i, command='collection_snapshot',
                                     args=dict(planner=True, request='a', cancel=bool(i))))

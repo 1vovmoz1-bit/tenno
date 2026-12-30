@@ -33,6 +33,41 @@ test('single batch charge warning and dedicated publish gate are wired to UI',()
   assert.doesNotMatch(ui,/12 раз|подтверди заряды каждого/);
 });
 
+test('local reserve changes invalidate a review and reload the selected inventory row',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const app=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
+  const selected={...item,key:'mod',item_reserve_limit:2};
+  assert.equal(publishBlockReason(selected,state,8,2),'');
+  assert.match(publishBlockReason(selected,state,8,3),/резерв.*2/);
+  const requested=[];
+  const ctx={page:'Инвентарь',selected,prepared:[],salesPlan:null,
+    publishConfirmation:{ticket:'pending'}, x:{event:'inventory_changed'},
+    loadSelectedDetail:row=>requested.push(row.key)};
+  runInNewContext(app.slice(app.indexOf("      if(x.event==='ready')"),app.indexOf("      if(x.event==='public_cache')")),ctx);
+  assert.equal(ctx.publishConfirmation,null);
+  assert.deepEqual(requested,['mod']);
+  assert.equal(canPublishItem(ctx.selected,state,8,1),false);
+});
+
+test('a game sale invalidates the single-item review and blocks another until sync',async()=>{
+  const {runInNewContext}=await import('node:vm');
+  const app=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
+  const reason='После игрового обмена синхронизируй инвентарь заново.';
+  const ctx={page:'Инвентарь',state:{...state},prepared:[],salesPlan:null,
+    publishConfirmation:{ticket:'pending'},
+    x:{event:'game_trade',value:{sell_block_reason:reason}}};
+  const handler=app.slice(app.indexOf("      if(x.event==='ready')"),app.indexOf("      if(x.event==='public_cache')"));
+  runInNewContext(handler,ctx);
+  assert.equal(publishBlockReason(item,ctx.state,8,1),reason);
+  assert.equal(ctx.publishConfirmation,null);
+  ctx.state={...state};
+  ctx.publishConfirmation={ticket:'next'};
+  ctx.x={event:'orders_changed'};
+  runInNewContext(handler,ctx);
+  assert.equal(ctx.publishConfirmation,null);
+  assert.equal(publishBlockReason(item,ctx.state,8,1),'');
+});
+
 test('confirmation binds the exact listing, not the next automatic quote',()=>{
   const selected={key:'mod-1'};
   const pending=publicationPayload(selected,70,2);

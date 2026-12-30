@@ -23,7 +23,7 @@ function fixture(){
   const ctx={
     routes,mergeWorldSnapshots,worldStatus,feed,world:{},farmWorld:null,worldRefreshing:false,
     worldError:'',clockNow:1000,now:1000000,Date:{now:()=>ctx.now},navigationRevision:0,
-    state:{},orderDialog:null,workspaceElement:null,closeOverviewOrder(){},isDesktop:()=>true,notice(){},
+    state:{},route:'overview',orderDialog:null,workspaceElement:null,closeOverviewOrder(){},isDesktop:()=>true,notice(){},
     calls:0,reply:()=>({ok:true,data:feed}),
     window:{tenno:{call(name){assert.equal(name,'world');ctx.calls++;return ctx.reply();}}}
   };

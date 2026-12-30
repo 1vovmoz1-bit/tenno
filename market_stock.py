@@ -5,6 +5,7 @@ from categories import is_requiem_mod
 
 
 MAX_INVENTORY_AGE = timedelta(hours=24)
+POST_TRADE_BLOCK = 'После игрового обмена синхронизируй инвентарь заново.'
 _VARIANT_FIELDS = ('rank', 'charges', 'subtype')
 
 
@@ -33,7 +34,7 @@ def snapshot_issue(engine):
     if engine._sales_changed_at < 0:
         return 'Не удалось прочитать время последней продажи. Проверь локальные данные.'
     if engine._sales_dirty:
-        return 'После игрового обмена синхронизируй инвентарь заново.'
+        return POST_TRADE_BLOCK
     try:
         stamp = datetime.strptime(snapshot.synced_utc, '%Y-%m-%d %H:%M UTC').replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
@@ -115,14 +116,16 @@ def inventory_variant(item):
     return rank, None, None
 
 
-def variant_capacity(stock, item_id, target, slug):
+def variant_capacity(stock, item_id, target, slug, *, inventory_key=None):
     if stock.warning:
         raise ValueError(stock.warning)
     maximum = 0
     matched = False
     reasons = []
     for key, item in stock.items.items():
-        if item.market_id != item_id:
+        # An inventory click selects one physical stack. The market terminal
+        # selects a variant and can use all of its interchangeable stacks.
+        if item.market_id != item_id or (inventory_key is not None and key != inventory_key):
             continue
         try:
             physical = inventory_variant(item)
@@ -154,7 +157,8 @@ def variant_capacity(stock, item_id, target, slug):
     return maximum, f'Доступно для SELL: {maximum}. ' + ' · '.join(reasons)
 
 
-def sell_capacity(engine, item_id, variant, orders, *, exclude_id='', catalog_item=None) -> tuple[int, str]:
+def sell_capacity(engine, item_id, variant, orders, *, exclude_id='', catalog_item=None,
+                  inventory_key=None) -> tuple[int, str]:
     if not isinstance(item_id, str) or not item_id or not isinstance(variant, dict):
         return 0, 'Не выбран однозначный товар и вариант WFM.'
     if set(variant) - set(_VARIANT_FIELDS):
@@ -172,6 +176,7 @@ def sell_capacity(engine, item_id, variant, orders, *, exclude_id='', catalog_it
         with engine.lock:
             require_snapshot(engine)
             stock = engine._sale_stock(rows, market_item=catalog_item)
-            return variant_capacity(stock, item_id, target, (catalog_item or {}).get('slug'))
+            return variant_capacity(stock, item_id, target, (catalog_item or {}).get('slug'),
+                                    inventory_key=inventory_key)
     except (OSError, ValueError) as exc:
         return 0, str(exc)

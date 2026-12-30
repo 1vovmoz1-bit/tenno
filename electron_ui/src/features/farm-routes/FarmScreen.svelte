@@ -1,6 +1,6 @@
 <script>
   import { onMount, untrack } from 'svelte';
-  import { call, preferences } from '../planning-bridge.mjs';
+  import { call, preferences, warmPlanningCatalog } from '../planning-bridge.mjs';
   import FarmRoutes from './FarmRoutes.svelte';
   import { farmWorldKey } from './planner.mjs';
 
@@ -10,6 +10,7 @@
   let refresh = $state(0), serial = 0, pending = false, running = false, active = false;
   const ids = $derived(indexIds(data?.items ?? []));
   const worldKey = $derived(farmWorldKey(world));
+  let attempted=false;
   let storage;
   try { storage = window.localStorage; } catch { /* read-only profile */ }
   const wishes = preferences(storage, 'tenno.farm.targets.v1',
@@ -40,6 +41,12 @@
             if (!active || id !== serial) continue;
             data = routes;
             error = '';
+            if(routes.catalog_incomplete && !attempted) {
+              attempted=true;
+              warmPlanningCatalog().then(result=>{
+                if(active && result.count)refresh++;
+              }).catch(e=>{if(active)warning=e.message;});
+            }
           }
         } catch (e) {
           if (active && id === serial) { data = null; error = e?.message || 'Нет данных от приложения.'; }

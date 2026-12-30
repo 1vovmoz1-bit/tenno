@@ -27,7 +27,7 @@ b.Engine=lambda:e
 b.log_world_start=lambda version:None
 b.main()
 `);
-  const bridge=new PythonEngine({root,python:process.env.TENNO_PYTHON||'python3'});
+  const bridge=new PythonEngine({root});
   const events=[];
   bridge.on('event',evt=>events.push(evt));
   bridge.start();
