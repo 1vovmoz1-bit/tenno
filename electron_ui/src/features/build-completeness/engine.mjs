@@ -9,7 +9,8 @@ const validRank = (rank, item) => count(rank) && rank <= 15 &&
 const sum = (rows, key) => rows.every(row => count(row[key]))
   ? rows.reduce((total, row) => total + row[key], 0) : null;
 
-function fusion(item, from, to) {
+export function fusion(item, from, to) {
+  if (!validRank(to,item)) return { endo: null, credits: null };
   if (to === 0 || from === to) return { endo: 0, credits: 0 };
   const factor = rarityFactor[modFrameRarity(item)];
   if (from == null || !factor || to > 10 || item.max_rank == null) {
@@ -20,7 +21,7 @@ function fusion(item, from, to) {
   return { endo: steps * 10, credits: steps * 483 };
 }
 
-function quote(item, target, now, ttl) {
+export function quote(item, target, now, ttl) {
   let best = null, stale = false;
   for (const price of item.prices ?? []) {
     if (target === null ? price.rank !== null : !count(price.rank) || price.rank > target) continue;
@@ -70,7 +71,7 @@ export function specialBase(item, rank) {
 export function capacity(group, slots, catalog) {
   let bonus = 0;
   const savings = [];
-  if (!count(group.capacity) || !group.slots.some(slot => slot.id)) return { drain: null, forma: null };
+  if (!group.slots.some(slot => slot.id)) return { drain: null, forma: null };
   group.slots.forEach(({ id, rank, polarity }, index) => {
     if (!id) return;
     const item = catalog.get(id);
@@ -96,6 +97,8 @@ export function capacity(group, slots, catalog) {
     const minimum = regular.has(item.polarity) ? Math.ceil(base / 2) : base;
     if (drain > minimum) savings.push(drain - minimum);
   });
+  // A known polarity still establishes the individual cost before capacity is configured.
+  if (!count(group.capacity)) return {drain:null,forma:null,bonus};
   const drain = sum(slots.map(row=>({drain:row.drain < 0 ? 0 : row.drain})), 'drain');
   if (drain === null) return { drain, forma: null };
   let excess = drain - group.capacity - bonus, forma = 0;

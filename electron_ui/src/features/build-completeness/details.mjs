@@ -38,3 +38,11 @@ function explain(mod, target, status, count) {
     return 'Ранг выше цели. Снизить нельзя';
   return 'Нет свободной подходящей копии';
 }
+
+export function modEffects(mod,rank) {
+  const lines=mod?.stats_ru?.[rank];
+  const stats=lines?.length ? lines : mod?.stats_en?.[rank] ?? [];
+  const description=mod?.description_ru || (!lines?.length && mod?.description_en);
+  const clean=text=>text.replace(/\\n/g,'\n').replace(/<[^>]*>/g,'').trim();
+  return [...new Set([...stats,description].filter(Boolean).map(clean).filter(Boolean))];
+}

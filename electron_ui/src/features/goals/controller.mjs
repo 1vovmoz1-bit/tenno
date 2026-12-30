@@ -1,3 +1,4 @@
+import {loadout} from '../build-completeness/equipment.mjs';
 import {call} from '../planning-bridge.mjs';
 import {openLibrary} from '../build-completeness/model.mjs';
 import {createCollectionAdapter} from '../collection-crafting/adapter.mjs';
@@ -64,7 +65,7 @@ export function controller(storage,request) {
     prefs.buildId=change.buildId || prefs.buildId || saved[0]?.id || '';
     prefs.masteryId=change.masteryId || prefs.masteryId;
     const build=saved.find(r=>r.id===prefs.buildId)?.build;
-    if (build) args.build=build;
+    if (build) args.build=loadout(build);
     args.masteryId=prefs.masteryId;
     if (moneyAction) await request('goal_money',{action:moneyAction});
     if (base?.versions) args.known=base.versions;

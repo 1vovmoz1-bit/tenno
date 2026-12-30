@@ -1,13 +1,21 @@
 <script>
   import {catalogImage} from '../../catalog-search.mjs';
-  import {modFramePresentation, modFusionPips, modPolarity} from '../../mod-card-theme.mjs';
+  import {modFramePresentation, modPolarity} from '../../mod-card-theme.mjs';
   import {collectionName} from '../collection-crafting/labels.mjs';
   import {polarities,socketAt} from './model.mjs';
+  import RankPips from './RankPips.svelte';
 
   let {gear, part, catalog, position, labels, mismatch, onmoddrop, onselect}=$props();
-  const offset=$derived(position>=8?8:0);
-  function stateText(row, rank) {
-    if(row.status==='upgrade')return '↑ '+row.ownedRank+' → '+rank;
+  const equipment=$derived(catalog.get(gear.id));
+  // Keep the catalog indices even when Jade has two auras or an import has stale slots.
+  const sockets=$derived((equipment?.sockets ?? []).map((_,i)=>8+i));
+  const upper=$derived(sockets.filter(i=>['aura','stance'].includes(socketAt(equipment,i))));
+  const side=$derived(sockets.filter(i=>['normal','exilus'].includes(socketAt(equipment,i))));
+  const extras=$derived(gear.slots.map((_,i)=>i).filter(i=>i>=8 && !upper.includes(i) && !side.includes(i)));
+  const metals={common:'Обычный',uncommon:'Необычный',rare:'Редкий',legendary:'Легендарный'};
+  function stateText(row,rarity) {
+    if(row.status==='unknown')return metals[rarity] ?? '';
+    if(row.status==='upgrade')return '↑ Прокачать';
     if(row.stale)return 'Цена устарела';
     if(row.status==='missing')return row.platinum==null?'Нет в запасе':'Нет · '+row.platinum+' пл.';
     if(row.status==='ready')return '✓ Готово';
@@ -15,78 +23,161 @@
   }
 </script>
 
-{#snippet mounting(index,symbol,polarity)}
-  <span class="mount" aria-hidden="true">
-    <span class="socket-number">{String(index+1).padStart(2,'0')}</span>
-    <span class="bridge"></span>
-    <span class="socket-polarity" title={'Полярность слота · '+polarity}>{symbol}</span>
+{#snippet artwork(item)}
+  <span class="artwork">
+    {#key item.id}
+      {#if catalogImage(item.image)}
+        <img draggable="false" src={catalogImage(item.image)} alt="" onerror={e=>e.currentTarget.hidden=true}/>
+      {/if}
+      <span class="fallback">◇</span>
+    {/key}
   </span>
 {/snippet}
 
-<div class="slots" role="group" aria-label="Слоты модов">
-  {#each Array(offset?Math.max(catalog.get(gear.id)?.sockets?.length ?? 0,gear.slots.length-8):8) as _,index}
-    {@const i=offset+index}
-    {@const slot=gear.slots[i]}
-    {@const row=part.slots[i]}
-    {@const mod=catalog.get(slot?.id)}
-    {@const label=({aura:'Аура',stance:'Стойка',exilus:'Эксилус'})[socketAt(catalog.get(gear.id),i)] ?? 'Слот '+(i+1)}
-    {@const title=slot?.id?collectionName(mod):label}
-    {@const polarity=polarities[slot?.polarity] ?? 'Полярность неизвестна'}
-    {@const symbol=slot?.polarity==='none'?'○':modPolarity(slot)?.glyph ?? '?'}
-    {#if slot?.id}
-      {@const item={...mod,game_ref:slot.id,rank:slot.rank,fusion_limit:mod?.max_rank}}
-      {@const rarity=modFramePresentation(item).rarity}
-      {@const pips=modFusionPips(item)}
-      {@const glyph=modPolarity(item)?.glyph ?? '?'}
-      {@const info=title+' · ранг '+slot.rank+' · '+labels[row.status]+' · '+polarity}
-      <button class="slot" data-rarity={rarity} data-state={mismatch.includes(i)?'missing':row.status} aria-pressed={i===position}
-        title={info} aria-label={label+' · '+info} onclick={()=>onselect(i)}>
-        {@render mounting(i, symbol, polarity)}
+{#snippet cell(i,area)}
+  {@const slot=gear.slots[i]}
+  {@const row=part.slots[i]}
+  {@const mod=catalog.get(slot?.id)}
+  {@const socket=socketAt(equipment,i)}
+  {@const label=socket==='aura' ? (upper.length>1?'Аура '+(upper.indexOf(i)+1):'Аура') :
+    socket==='stance'?'Стойка':socket==='exilus'?'Эксилус':'Слот '+(i+1)}
+  {@const title=!slot?.id ? label : mod ? collectionName(mod) : slot.id.split('/').at(-1) || 'Неизвестный мод'}
+  {@const polarity=polarities[slot?.polarity] ?? 'Полярность неизвестна'}
+  {@const symbol=slot?.polarity==='none'?'○':modPolarity(slot)?.glyph ?? '?'}
+  {@const rankText=slot?.rank+'/'+(mod?.max_rank ?? '?')}
+  {@const issue=row?.invalidReason || (mismatch.includes(i)?'Несовместим':'')}
+  {@const rarity=mod && modFramePresentation({...mod,game_ref:slot.id}).rarity}
+  {@const info=slot?.id ? title+' · ранг '+rankText+' · '+(issue || labels[row.status])+' · '+polarity : 'Свободно · '+polarity}
+  <button class="slot" class:vacant={!slot?.id} class:strip={area==='upper'} class:extra={area==='extra'}
+    data-rarity={rarity}
+    data-state={issue?'missing':row?.status} aria-pressed={i===position}
+    title={info} aria-label={label+' · '+info} onclick={()=>onselect(i)}
+    draggable={!!slot?.id} ondragstart={event=>event.dataTransfer.setData('application/x-tenno-slot',String(i))}
+    ondragover={event=>event.preventDefault()} ondrop={event=>onmoddrop(event,i)}>
+    {#if area==='extra'}
+      <span class="overflow-name">{i+1} · {slot?.id ? title : 'Лишний'}</span>
+    {:else if area==='upper'}
+      {#if slot?.id}
+        <span class="portrait">
+          {@render artwork(mod ?? slot)}
+          <span class="rim" aria-hidden="true"></span>
+        </span>
+      {:else}
+        <span class="plus">＋</span>
+      {/if}
+      <span class="banner">
+        <span class="heading">
+          <span>{label}</span>
+          <span class="socket-polarity" title={'Полярность слота · '+polarity}>{symbol}</span>
+          {#if slot?.id}<span class="target">{rankText}</span>{/if}
+        </span>
+        {#if slot?.id}
+          <span class="caption">{issue ? 'Исправить · ' : ''}{title}</span>
+          <span class="strip-pips"><RankPips rank={slot.rank} limit={mod?.max_rank}/></span>
+        {:else}
+          <span class="hint">{slot?.polarity ? polarity : 'Выбрать мод'}</span>
+        {/if}
+      </span>
+    {:else}
+      <span class="mount" aria-hidden="true">
+        <span class="socket-number">{String(i+1).padStart(2,'0')}</span>
+        <span class="bridge"></span>
+        <span class="socket-polarity" title={'Полярность слота · '+polarity}>{symbol}</span>
+      </span>
+      {#if slot?.id}
         <span class="mod-face">
           <span class="surface">
-            <span class="artwork">
-              {#key slot.id}
-                {#if catalogImage(item.image)}
-                  <img src={catalogImage(item.image)} alt="" onerror={e=>e.currentTarget.hidden=true}/>
-                {/if}
-                <span class="fallback">◇</span>
-              {/key}
-            </span>
+            {@render artwork(mod ?? slot)}
             <span class="copy">
               <span class="slot-name" class:long={title.length>12}>{title}</span>
-              <span class="slot-state">{mismatch.includes(i)?'Несовместим':stateText(row,slot.rank)}</span>
+              <span class="slot-state">{row.invalidReason ? 'Исправить' : issue || stateText(row,rarity)}</span>
             </span>
           </span>
           <span class="rim" aria-hidden="true"></span>
-          <span class="rank" title="Целевой ранг">{slot.rank}/{mod?.max_rank ?? '?'}</span>
-          <span class="cost" title="Эффективная ёмкость в слоте и полярность мода">{row.drain ?? '?'} {glyph}</span>
-          <span class="pips" aria-hidden="true">
-            {#each pips as filled}<i class:filled></i>{/each}
-          </span>
+          <span class="rank">{rankText}</span>
+          {#if mod}<span class="cost" title="Эффективная ёмкость в слоте и полярность мода">{row.drain ?? '?'} {modPolarity(mod)?.glyph ?? '?'}</span>{/if}
+          <span class="pips"><RankPips rank={slot.rank} limit={mod?.max_rank}/></span>
         </span>
-      </button>
-    {:else}
-      <button class="slot vacant" ondragover={e=>e.preventDefault()} ondrop={e=>onmoddrop(e,i)} aria-pressed={i===position} onclick={()=>onselect(i)}
-        aria-label={title+' · свободно · '+polarity} title={'Выбери мод слева · '+polarity}>
-        {@render mounting(i, symbol, polarity)}
+      {:else}
         <span class="placeholder">
           <span class="plus">＋</span>
           <span>{title}</span>
           <span>{slot?.polarity?polarity:'Выбрать мод'}</span>
         </span>
-      </button>
+      {/if}
     {/if}
-  {/each}
+  </button>
+{/snippet}
+
+<div class="slots" role="group" aria-label="Слоты модов">
+  {#if upper.length}
+    <div class="upper">
+      {#each upper as i (i)}{@render cell(i,'upper')}{/each}
+    </div>
+  {/if}
+  <div class="arsenal">
+    <div class="core">
+      {#each Array(8) as _,i}{@render cell(i,'core')}{/each}
+    </div>
+    {#if side.length}
+      <div class="side">
+        {#each side as i (i)}
+          {#if socketAt(equipment,i)==='exilus' && gear.slots[i]?.id}<span class="side-label">Эксилус</span>{/if}
+          {@render cell(i,'side')}
+        {/each}
+      </div>
+    {/if}
+  </div>
+  {#if extras.length}
+    <div class="extras" role="group" aria-label="Лишние слоты из билда">
+      {#each extras as i (i)}{@render cell(i,'extra')}{/each}
+    </div>
+  {/if}
 </div>
 
 <style>
   .slots {
-    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));
+    display:flex;flex-direction:column;container-type:size;
     --gap:clamp(4px,1.1cqw,8px);
     min-height:0;min-width:0;flex:1;gap:var(--gap);padding:var(--gap);margin:0 -4px;
     background:linear-gradient(140deg,#334345,#101f22 34%,#182c2f 70%,#2f4242);
     border-radius:7px;box-shadow:inset 0 1px #b4b39b88,inset 0 -2px #030909,0 3px 6px #0007;
   }
+  .arsenal,.upper,.side {display:flex;gap:var(--gap);min-height:0;justify-content:center}
+  .arsenal {flex:1}
+  .core {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));
+    flex:1;min-width:0;gap:var(--gap);
+  }
+  .upper {flex:0 0 clamp(48px,16cqh,76px)}
+  .side {flex:0 0 calc((100% - 4 * var(--gap)) / 5);flex-direction:column;position:relative}
+  .side .slot {flex:0 1 calc((100% - var(--gap)) / 2)}
+  .side-label {
+    position:absolute;bottom:calc(75% + 6px);width:100%;text-align:center;color:#f8e3b4;
+    font:600 clamp(10px,2.7cqw,13px)/1.2 Manrope,"Segoe UI",sans-serif;
+  }
+  .extras {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--gap)}
+  .slot.extra {height:24px;padding:0 4px;color:#ffad90;border:1px solid #ae724c;font-size:11px}
+  .overflow-name,.caption,.hint {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;display:block}
+  .slot.strip {
+    display:flex;align-items:center;justify-content:center;flex:0 1 270px;gap:7px;
+    padding:2px 8px;border-color:#93805d;color:var(--gold);
+  }
+  .strip::before,.strip::after,.extra::before,.extra::after {display:none}
+  .strip .portrait {
+    height:100%;aspect-ratio:232/390;flex:none;position:relative;container-type:size;
+    border-radius:3px;background:var(--tint);
+  }
+  .strip .artwork {inset:1px;mask-image:none}
+  .strip .fallback {font-size:16px}
+  .strip .banner {display:flex;flex-direction:column;text-align:left;gap:clamp(2px,5cqh,5px);min-width:0}
+  .strip:not(.vacant) .banner {flex:1}
+  .heading {display:flex;align-items:center;gap:6px;line-height:1;font-size:clamp(11px,6cqw,13px)}
+  .target {margin-left:auto;font-variant-numeric:tabular-nums;color:#e4fcff}
+  .caption {color:var(--metal);font-size:clamp(11px,6cqw,14px)}
+  .hint {color:var(--dim);font-size:11px}
+  [data-state=missing] .caption {color:#ffb598}
+  .strip-pips {height:clamp(5px,10cqh,7px);max-width:145px;width:100%;align-self:center}
   .slot {
     --rim-url:url('/wukong/mod-frames/reference/rim-uncommon-390-top5.svg');
     --metal:#dbe5ed;--tint:#22313e;--shadow:#101b22;
@@ -131,12 +222,13 @@
   .artwork img {height:100%;width:100%;min-height:0;min-width:0;position:absolute;inset:0;object-fit:cover;object-position:50% 35%}
   .artwork img:not([hidden])+.fallback {display:none}
   .fallback {font-size:35px;opacity:.5}
-  .copy {position:absolute;inset:51% 2% 5%;display:grid;grid-template-rows:1fr auto;
+  .copy {position:absolute;inset:51% 2% 8%;display:grid;grid-template-rows:minmax(0,1fr) auto;
     align-items:center;text-shadow:0 1px 3px #000;background:linear-gradient(transparent,var(--shadow) 74%)}
   .slot-name {font-size:clamp(11px,11.3cqw,15px);line-height:1.16;font-weight:700;overflow-wrap:anywhere;
     max-height:2.32em;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;text-wrap:balance}
   .slot-name.long {font-size:clamp(10.4px,10.2cqw,13px)}
-  .slot-state {color:var(--dim);font-size:clamp(10.5px,10cqw,12px);white-space:nowrap;line-height:1.25;padding:0 0 3cqh}
+  .slot-state {color:var(--dim);font-size:clamp(10.5px,10cqw,12px);white-space:nowrap;line-height:1.25;
+    overflow:hidden;text-overflow:ellipsis}
   [data-state=ready] .slot-state {color:#9fe8cd}
   [data-state=upgrade] .slot-state {color:#ffda8a}
   [data-state=missing] .slot-state {color:#ffad90}
@@ -147,9 +239,27 @@
     font-size:clamp(10px,9.5cqw,12px);font-variant-numeric:tabular-nums;padding-inline:5px}
   .rank {left:2%;border-radius:0 4px 4px 0}
   .cost {right:2%;font-weight:800;border-block:1px solid var(--metal);border-radius:5px 0 0 5px}
-  .pips {position:absolute;bottom:2.7%;inset-inline:26%;display:flex;justify-content:center;gap:1.3cqw}
-  .pips i {width:4cqw;height:2.4cqw;max-height:4px;background:#34444d;border-radius:50%}
-  .pips .filled {background:#d4ffff;box-shadow:0 0 3px 1px #56b5fa}
+  .pips {position:absolute;bottom:2.4%;inset-inline:12%;height:clamp(5px,4.5cqh,8px)}
+  @container (max-height:125px) {
+    .copy {top:39%;bottom:10%}
+    .slot-name {font-size:11px}
+    .slot-state {font-size:10px}
+  }
+  @container (max-height:88px) {
+    .copy {top:32%;bottom:12%}
+    .slot-name,.slot-name.long {font-size:10px}
+  }
+  @container (max-width:78px) {
+    .mod-face .rank,.mod-face .cost {padding-inline:1.5px;letter-spacing:-.2px}
+    .slot-state {font-size:10px;letter-spacing:-.25px}
+    .placeholder {inset:19px 4% 4%;gap:3px}
+    .placeholder span:last-child {line-height:1.1}
+    .plus {font-size:19px}
+  }
+  @container (max-height:72px) {
+    .mod-face .copy {top:38%;bottom:14%}
+    .mod-face .slot-name {-webkit-line-clamp:1;max-height:1.16em}
+  }
   .slot:hover,.slot:focus-visible {outline:1px solid #e1c38a}
   .slot[aria-pressed=true] {border-color:#86dcbf;background:linear-gradient(#1b4d46,#102724);
     box-shadow:inset 0 0 9px #57d9ad75,0 0 7px #43cbac60,0 0 0 1px #56ad95}

@@ -2,6 +2,8 @@
   import {catalogImage} from '../../catalog-search.mjs';
   import {modFramePresentation} from '../../mod-card-theme.mjs';
   import {categoryName, collectionName} from '../collection-crafting/labels.mjs';
+  import RankPicker from './RankPicker.svelte';
+  import RankPips from './RankPips.svelte';
 
   let ranks=$state({});
   let {replacing, onswap, mode, gear, part, selected, draft, loading, options, filtered, onmode, onadd, onrefresh,
@@ -26,7 +28,7 @@
       if(row.status==='missing')return {state:'missing',text:row.platinum==null?'Нет нужной копии':'Нет · '+row.platinum+' пл.'};
       return {text:'Статус неизвестен'};
     }
-    if(!Array.isArray(item.stacks))return {text:'Нет данных'};
+    if(!Array.isArray(item.stacks))return {text:metals[modFramePresentation(item).rarity] ?? 'Нет снимка'};
     const count=item.stacks.reduce((sum,stack)=>sum+stack.quantity,0);
     if(item.stacks_complete===false)return count ? {state:'ready',text:'В наличии · ≥ '+count+' шт.'} : {text:'Нет данных'};
     return count ? {state:'ready',text:'В наличии · '+count+' шт.'} : {state:'missing',text:'Нет в запасе'};
@@ -87,16 +89,16 @@
                 {:else}<path d="m8 1 7 7-7 7-7-7Z M5.5 8h5"/>{/if}
               </svg>
             {/if}
-            {status.text}{item.max_rank!=null?' · до '+item.max_rank:''}
+            {status.text}
           </small>
         </span>
         <svg class="add" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
       </button>
       {#if mode==='mod' && item.max_rank>0}
-        <select aria-label={'Ранг · '+title} title="Ранг мода" value={rank}
-          onchange={e=>ranks[item.id]=Number(e.currentTarget.value)}>
-          {#each Array(item.max_rank+1) as _,r}<option value={r}>{r}</option>{/each}
-        </select>
+        <div class="rank-control">
+          <span class="pips"><RankPips {rank} limit={item.max_rank}/></span>
+          <RankPicker compact label={'Ранг · '+title} value={rank} max={item.max_rank} onchange={r=>ranks[item.id]=r}/>
+        </div>
       {/if}
       </div>
     {/each}
@@ -145,11 +147,12 @@
   .shelf {flex:1;overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#826e49 transparent;
     border-block:1px solid #050f1259;box-shadow:0 1px #ae966052}
   .shelf p {font-size:12px;color:var(--dim);line-height:1.5}
-  .entry {display:flex;align-items:center}
-  .entry select {background:#102527;color:var(--gold);border:1px solid #857552;border-radius:3px;font:inherit;font-size:12px}
+  .entry {position:relative}
+  .rank-control {display:grid;grid-template-columns:minmax(0,1fr) 70px;align-items:center;gap:8px;padding:0 4px 8px}
+  .pips {height:7px;max-width:125px;width:100%;justify-self:center}
   .choice {--tone:#8ca9b0;position:relative;width:100%;display:flex;align-items:center;gap:10px;text-align:left;
     padding:9px 5px;min-height:66px}
-  .choice::after {content:"";position:absolute;inset:auto 1px 0;height:1px;
+  .entry::after {content:"";position:absolute;inset:auto 1px 0;height:1px;pointer-events:none;
     background:linear-gradient(90deg,transparent,#a48a56aa 17%,#73674980 80%,transparent);box-shadow:0 1px #040d0ebf}
   .choice.active {box-shadow:inset 2px 0 var(--jade);background:linear-gradient(90deg,#498c7661,#3561532b 82%,transparent)}
   .choice:hover:not(:disabled) {background-color:#b8c2a116}

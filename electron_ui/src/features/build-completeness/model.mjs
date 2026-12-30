@@ -1,3 +1,4 @@
+import {baseCapacity} from './equipment.mjs';
 import {capacity,evaluate} from './engine.mjs';
 import {call} from '../planning-bridge.mjs';
 
@@ -98,12 +99,22 @@ function checkSlot(item,slot,i,catalog,families) {
   families.add(mod.family);
 }
 
+const nullableInteger=(n,max)=>n===null || integer(n,max);
+const validPolarity=p=>p===null || (typeof p==='string' && Object.hasOwn(polarities,p));
+function validSetup(value) {
+  return shape(value,['rank','mastery','boosted','forma']) &&
+    nullableInteger(value.rank,40) && nullableInteger(value.mastery,40) &&
+    nullableInteger(value.forma,999) && (value.boosted===null || typeof value.boosted==='boolean');
+}
+
 function checkLayout(gear,catalog) {
   const item=catalog.get(gear.id);
   if (!item.accepts?.length || !item.sockets || !integer(item.max_capacity,80))
     throw new Error('Тип снаряжения не подтверждён каталогом.');
+  if (gear.setup && (gear.capacity==null || gear.capacity!==baseCapacity(gear,item)))
+    throw new Error('Проверь ранг, мастерство и усиление в настройках ёмкости.');
   if (!integer(gear.capacity,item.max_capacity))
-    throw new Error('Укажи исходную ёмкость от 0 до '+item.max_capacity+'.');
+    throw new Error('Настрой ёмкость снаряжения.');
   if (gear.slots.length>8+item.sockets.length) throw new Error('Слишком много слотов.');
   const families=new Set();
   gear.slots.forEach((slot,i)=>{
@@ -124,15 +135,17 @@ export function validate(build, catalog) {
     throw new Error('Добавь снаряжение. В билде может быть до 16 предметов.');
   const seen=new Set();
   for (const gear of build.equipment) {
-    if (!shape(gear,['id','capacity','slots']) || !Array.isArray(gear.slots) || gear.slots.length > 16
+    if (!(shape(gear,['id','capacity','slots']) ||
+          (shape(gear,['id','capacity','slots','setup']) && validSetup(gear.setup))) || !Array.isArray(gear.slots) || gear.slots.length > 16
         || !(gear.capacity === null || integer(gear.capacity,999)))
       throw new Error('Проверь ёмкость и слоты снаряжения.');
     checkItem(gear.id,'equipment',catalog);
     if (catalog && seen.has(gear.id)) throw new Error('Снаряжение уже добавлено.');
     seen.add(gear.id);
     for (const slot of gear.slots) {
-      if (!shape(slot,['id','polarity','rank']) || !(slot.polarity === null ||
-        (typeof slot.polarity === 'string' && Object.hasOwn(polarities,slot.polarity))))
+      if (!(shape(slot,['id','polarity','rank']) ||
+            (shape(slot,['id','polarity','rank','original']) && validPolarity(slot.original))) ||
+          !validPolarity(slot.polarity))
         throw new Error('Проверь полярность и поля слота.');
       if (slot.id !== '') checkItem(slot.id,'mod',catalog,slot.rank);
       else if (slot.rank !== 0) throw new Error('У пустого слота не может быть ранга.');
@@ -176,46 +189,91 @@ export function evaluateDraft(build,snapshot,now) {
       row.slots[j]={status:'unknown',invalidReason,stale:false,platinum:null,
         ownedRank:null,purchaseRank:null,endo:null,credits:null,drain:null};
     }
-    if(rejected.size) Object.assign(row,{drain:null,bonus:null,forma:null});
+    if(rejected.size) {
+      row.drain=null;
+      row.forma=null;
+      const item=catalog.get(build.equipment[i].id);
+      if(!item || [...rejected.keys()].some(j=>['aura','stance'].includes(socketAt(item,j))))row.bonus=null;
+    }
   });
   return {...result,invalid,platinum:null,endo:null,credits:null,missing:[],needs:{}};
 }
 
-export function exportBuild(build) {
-  return JSON.stringify({version:1, build:validate(build)},null,2);
+function versionOf(build) {
+  return build.equipment.some(g=>g.setup || g.slots.some(s=>Object.hasOwn(s,'original'))) ? 2 : 1;
 }
-export function importBuild(text, catalog) {
+export function exportBuild(build) {
+  validate(build);
+  const text=JSON.stringify({version:versionOf(build),build},null,2);
+  if (new TextEncoder().encode(text).length>maxBytes) throw new Error('Билд превышает 256 КБ.');
+  return text;
+}
+
+// Only structural errors block preview. Never remove unknown entries from a draft.
+export function readDraft(text,catalog) {
   if (!(catalog instanceof Map) || typeof text !== 'string' || new TextEncoder().encode(text).length > maxBytes)
     throw new Error('Нужны каталог и файл JSON до 256 КБ.');
   let value;
   try { value=JSON.parse(text); } catch { throw new Error('Ошибка в синтаксисе JSON.'); }
-  if (!shape(value,['version','build']) || value.version !== 1)
-    throw new Error('Поддерживается только JSON Tenno Trade, версия 1.');
-  const build = resolveBuildIds(validate(value.build), indexIds(catalog.values()));
-  return validate(build,catalog);
+  if (!shape(value,['version','build']) || ![1,2].includes(value.version))
+    throw new Error('Поддерживается только JSON Tenno Trade v1 или v2.');
+  const build=validate(value.build);
+  if (value.version!==versionOf(build)) throw new Error('Поля билда не соответствуют версии JSON.');
+  return resolveBuildIds(build,indexIds(catalog.values()));
+}
+
+export function importBuild(text,catalog) {
+  return validate(readDraft(text,catalog),catalog);
+}
+
+export function copyName(name,rows) {
+  const taken=new Set(rows.map(row=>row.build.name));
+  for (let n=1;;n++) {
+    const suffix=' · копия'+(n>1?' '+n:'');
+    const candidate=name.slice(0,80-suffix.length).trimEnd()+suffix;
+    if (!taken.has(candidate)) return candidate;
+  }
 }
 
 // Re-read before writing. A corrupt library or a newer edit in another window must survive.
 export function openLibrary(storage) {
   let saved = storage.getItem(storageKey);
   let rows = saved === null ? [] : JSON.parse(saved);
-  if (!Array.isArray(rows) || !rows.every(row => shape(row,['id','build']) &&
+  if (!Array.isArray(rows) || !rows.every(row => (shape(row,['id','build']) ||
+      (shape(row,['id','build','updatedAt']) && integer(row.updatedAt,8640000000000000))) &&
       typeof row.id === 'string' && row.id && validate(row.build)) ||
       new Set(rows.map(row=>row.id)).size !== rows.length) throw new Error('Повреждён список билдов.');
+
+  function find(id) {
+    const row=rows.find(row=>row.id===id);
+    if (!row) throw new Error('Билд не найден.');
+    return row;
+  }
+  function write(id,build) {
+    if (id) find(id);
+    const next=rows.filter(row=>row.id!==id);
+    if (build) {
+      id ||= crypto.randomUUID();
+      next.unshift({id,build,updatedAt:Date.now()});
+    }
+    const raw=JSON.stringify(next);
+    if (storage.getItem(storageKey)!==saved) throw new Error('Список изменился. Открой вкладку заново.');
+    storage.setItem(storageKey,raw);
+    saved=raw;
+    rows=next;
+    return id;
+  }
   return {
     list: () => structuredClone(rows),
-    save(id, build, catalog) {
-      if (!(catalog instanceof Map)) throw new Error('Для сохранения нужен каталог.');
-      const copy=importBuild(exportBuild(build),catalog);
-      const row = {id:id || crypto.randomUUID(), build:copy};
-      if (id && !rows.some(old => old.id === id)) throw new Error('Билд не найден.');
-      const next = [row,...rows.filter(old=>old.id !== row.id)];
-      const raw = JSON.stringify(next);
-      if (storage.getItem(storageKey) !== saved) throw new Error('Список изменился. Открой вкладку заново.');
-      storage.setItem(storageKey,raw);
-      saved=raw;
-      rows=next;
-      return row.id;
+    save(id,build,catalog) {
+      return write(id,importBuild(exportBuild(build),catalog));
+    },
+    rename(id,name) {
+      write(id,validate({...find(id).build,name:name.trim()}));
+    },
+    remove(id) {
+      find(id);
+      write(id,null);
     }
   };
 }
@@ -289,4 +347,15 @@ export function reserveRows(build, report, keys, equipped={}) {
   return [...rows.values()].map(row=>({...row,
     quantity:row.quantity-(equipped[row.id]?.[row.rank] ?? 0)
   })).filter(row=>row.quantity>0);
+}
+
+export function swapMods(gear,catalog,from,to) {
+  const item=catalog.get(gear.id), source=gear.slots[from], target=gear.slots[to];
+  if (!integer(from,15) || from===to || !source?.id || !compatible(item,catalog.get(source.id),to) ||
+      (target?.id && !compatible(item,catalog.get(target.id),from))) return false;
+  while (gear.slots.length<=to) gear.slots.push(newSlot());
+  const {id,rank}=gear.slots[to];
+  Object.assign(gear.slots[to],{id:source.id,rank:source.rank});
+  Object.assign(source,{id,rank});
+  return true;
 }

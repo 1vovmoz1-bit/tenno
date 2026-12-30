@@ -52,6 +52,52 @@ class BuildSnapshot(unittest.TestCase):
     def project(self):
         return {row['id']: row for row in builds.build_snapshot(self.engine)['items']}
 
+    def test_local_mod_text_and_rank_values_without_inventory_or_market(self):
+        self.engine.snapshot = None
+        self.engine.catalog = []
+        description = 'При попадании в голову:\n' + 'Эффект действует на союзников. ' * 14 + 'Не суммируется.'
+        levels = [['+2% к урону'], [], ['+6% к урону', 'Длительность 3 с']]
+        self.locale.return_value[MOD.lower()].update(description_ru=description, stats_ru=levels)
+        rows = self.project()
+        mod = rows[MOD]
+        self.assertEqual((mod['description_ru'], mod['stats_ru']), (description, levels))
+        self.assertEqual((mod['base_drain'], mod['max_rank'], mod['rarity'], mod['polarity']),
+                         (4, 5, 'rare', 'madurai'))
+        self.assertEqual((mod['stacks'], mod['prices']), (None, []))
+        self.assertFalse(rows[VARIANT].get('description_ru'))
+        self.assertFalse(rows[VARIANT].get('stats_ru'))
+        self.assertNotIn('stats_ru', rows[FRAME])
+        self.assertTrue(self.locale.call_args.kwargs['cache_only'])
+
+    def test_prepare_mod_text_even_if_equipment_download_fails(self):
+        engine = SimpleNamespace(_metadata_refresh_lock=RLock())
+        mods = [dict(uniqueName=MOD, compatName='Warframe', levelStats=[['+2% Damage']])]
+        with patch('item_metadata._read_data', side_effect=[mods, OSError('offline')]) as read:
+            result = builds.prepare_catalog(engine, {})
+        self.assertEqual(result['missing'], [next(iter(builds.PRODUCTS))])
+        self.assertTrue(read.call_args_list[0].kwargs['upgrade_missing_descriptions'])
+        self.locale.assert_called_once_with([MOD])
+
+    def test_exact_rank_fallback_with_stale_metadata_and_partial_translation(self):
+        path = builds.DATA_DIR / 'Mods.json'
+        mods = json.loads(path.read_text(encoding='utf-8'))
+        mods[0].update(description='Boosts damage', levelStats=[
+            ['+2% Damage'], ['+4% Damage'], {'stats': ['+6% Damage']}, ['+8% Damage']])
+        path.write_text(json.dumps(mods), encoding='utf-8')
+        self.engine.metadata[MOD.lower()] = dict(
+            category='Mods', description='', levelStats=[], baseDrain=8, fusionLimit=1,
+            stats_ru=[['+1% к урону'], ['+4% к урону']])
+        self.locale.return_value[MOD.lower()].update(
+            stats_ru=[['+2% к урону'], [], None, ['+8% к урону', None]])
+        mod = self.project()[MOD]
+        self.assertEqual((mod['base_drain'], mod['max_rank']), (4, 5))
+        self.assertEqual(mod['description_en'], 'Boosts damage')
+        self.assertFalse(mod.get('description_ru'))
+        self.assertEqual(mod['stats_ru'], [['+2% к урону'], ['+4% к урону'], [], ['+8% к урону']])
+        self.assertEqual(mod['stats_en'], [[], [], ['+6% Damage'], []])
+        farm = builds.build_snapshot(self.engine, selected=[MOD], farm=True)['items'][0]
+        self.assertFalse({'description_ru', 'description_en', 'stats_ru', 'stats_en'} & farm.keys())
+
     def test_exact_id_not_mastery_or_title(self):
         self.snapshot.progress_xp[FRAME.lower()] = 1000000
         self.snapshot.progress_known = True
@@ -173,6 +219,8 @@ class BuildSnapshot(unittest.TestCase):
             builds.read_page(self.engine, {'cursor': 'foreign', 'ids': [MOD]})
 
     def test_private_expiring_cursor_and_utf8_roundtrip(self):
+        self.locale.return_value[MOD.lower()].update(
+            description_ru='Увеличивает урон.\nСрабатывает при попадании.', stats_ru=[['+5% к урону']])
         with patch.object(builds, 'PAGE_CHARS', 50):
             first = builds.read_page(self.engine, {})
             self.assertTrue(first['cursor'])
