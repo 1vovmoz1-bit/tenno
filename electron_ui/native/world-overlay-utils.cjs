@@ -50,9 +50,14 @@ function saveHotkey(dir,value,kind=false){
 function safeWorldOverlay(payload,now=Math.floor(Date.now()/1000)){
   const cycles=(Array.isArray(payload?.cycles)?payload.cycles:[])
     .filter(x=>['earth','cetus','vallis','cambion'].includes(x?.key))
-    .map(x=>({key:x.key,name:String(x.name||'').slice(0,50),
-      state:String(x.state||'').slice(0,30),
-      expiry:Number.isFinite(Number(x.expiry))&&Number(x.expiry)>now?Number(x.expiry):null}));
+    .map(x=>{
+      const expiry=Number(x.expiry);
+      const state=String(x.state||'').trim().slice(0,30);
+      const fresh=Number.isFinite(expiry)&&expiry>now&&state&&state!=='Нет данных'&&state!=='Неизвестно';
+      return {key:x.key,name:String(x.name||'').slice(0,50),
+        state:fresh?state:'Неизвестно',
+        expiry:fresh?expiry:null};
+    });
   const priority={'Реквием':0,'Омния':1};
   const fissures=(Array.isArray(payload?.fissures)?payload.fissures:[])
     .filter(x=>Object.hasOwn(priority,String(x?.tier||x?.name||'')) &&

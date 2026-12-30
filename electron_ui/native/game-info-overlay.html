@@ -14,7 +14,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:14px;bo
 .brand{font:700 14px/1 'Noto Serif Display',Georgia,serif;letter-spacing:.06em;color:var(--gold)}
 .badge{font-size:10px;color:#98e3cf;letter-spacing:.08em}
 h1{font:600 21px/1.15 'Noto Serif Display',Georgia,serif;color:#f6dfb7;margin:0;overflow-wrap:anywhere;max-height:50px;overflow:hidden}
-.summary{color:var(--muted);margin-top:-3px;font-size:12px}
+.summary{color:var(--muted);margin-top:-3px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;min-height:0;flex:1}
 .cell{border:1px solid #776749;padding:5px 9px;border-radius:2px;
   background:linear-gradient(112deg,#244440bb,#112529cc 78%);
@@ -40,7 +40,9 @@ const t=(id,value)=>{document.getElementById(id).textContent=String(value||'Не
 window.tradeOverlay.onGameInfo(data=>{
  if(data?.kind==='resource'){
    t('kind',data.category==='Fish'?'РЫБАЛКА':'ДОБЫЧА');
-   t('name',data.name);t('summary',data.category==='Fish'?'Рыба · условия ловли':'Руда и минералы · место добычи');
+   t('name',data.name);
+   const summary=data.category==='Fish'?'Рыба · условия ловли':'Руда и минералы · место добычи';
+   t('summary',[data.name_en,summary].filter(Boolean).join(' · '));
    t('label-a','ЛОКАЦИЯ');t('field-a',data.zone);
    t('label-b','МЕСТО');t('field-b',data.habitat);
    t('label-c',data.category==='Fish'?'ВРЕМЯ / ПОГОДА':'УСЛОВИЯ');t('field-c',data.phase);

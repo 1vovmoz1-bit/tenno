@@ -129,25 +129,30 @@ function element(tag,text,className){
   if(text!==null)node.textContent=text||'—';
   return node;
 }
+let clock;
 window.tradeOverlay.onGameInfo(data=>{
   if(data?.kind!=='world')return;
-  const now=Number(data.now)||Math.floor(Date.now()/1000);
+  clearTimeout(clock);
+  const timers=[];
+  function countdown(expiry,expired){
+    const node=element('time',null);
+    timers.push({node,expiry,expired});
+    return node;
+  }
   const cycles=document.getElementById('cycles');
   cycles.replaceChildren();
   for(const [key,name] of Object.entries({earth:'Земля',cetus:'Цетус',vallis:'Долина Сфер',cambion:'Деймос'})){
     const c=data.cycles?.find(v=>v.key===key);
     const cycle=element('div',null,'cycle');
-    cycle.append(element('strong',name),element('span',c?.state||'Нет данных'),element('time',time(c?.expiry,now)));
+    const state=element('span',c?.state||'Нет данных');
+    cycle.append(element('strong',name),state,countdown(c?.expiry,()=>{
+      if(c)state.textContent='Неизвестно';
+    }));
     cycles.append(cycle);
   }
   const rows=document.getElementById('fissures');
   rows.replaceChildren();
-  document.getElementById('columns').hidden=!data.fissures?.length;
-  if(!data.fissures?.length){
-    rows.append(element('div','Нет подтверждённых активных разломов','empty'));
-    return;
-  }
-  for(const f of data.fissures.slice(0,6)){
+  for(const f of (data.fissures||[]).slice(0,6)){
     const row=element('div',null,'fissure');
     const accent=f.tier==='Омния'?'omnia':'requiem';
     row.classList.add(accent);
@@ -159,9 +164,24 @@ window.tradeOverlay.onGameInfo(data=>{
     tier.prepend(icon);
     const place=element('div',null,'place');
     place.append(element('strong',f.mission),element('span',f.node));
-    row.append(tier,place,element('small',f.mode),element('time',time(f.expiry,now)));
+    row.append(tier,place,element('small',f.mode),countdown(f.expiry,()=>row.remove()));
     rows.append(row);
   }
+  function tick(){
+    const ms=Date.now(),now=Math.floor(ms/1000);
+    for(let i=timers.length-1;i>=0;i--){
+      const {node,expiry,expired}=timers[i];
+      node.textContent=time(expiry,now);
+      if(!(expiry>now)){expired();timers.splice(i,1);}
+    }
+    if(!rows.childElementCount){
+      document.getElementById('columns').hidden=true;
+      rows.append(element('div','Нет подтверждённых активных разломов','empty'));
+    }
+    if(timers.length)clock=setTimeout(tick,1000-ms%1000);
+  }
+  document.getElementById('columns').hidden=false;
+  tick();
 });
 </script>
 </body>

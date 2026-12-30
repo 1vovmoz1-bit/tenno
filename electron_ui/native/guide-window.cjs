@@ -29,6 +29,14 @@ function publicCatalog(data, knownRevision='') {
   return {...status, items};
 }
 
+async function readGuideRelic(engine,name) {
+  if(typeof name!=='string' || !/^(?:(?:Lith|Meso|Neo|Axi) [A-Z][0-9]{1,4}|Requiem (?:I{1,3}|IV|Eterna))$/.test(name))
+    throw new Error('Invalid relic');
+  const {tables}=await engine.request('item_database',{guide_only:true,guide_relic:name},15000);
+  if(!Array.isArray(tables))throw new Error('Invalid reward tables');
+  return {tables};
+}
+
 function createGuideReader(engine) {
   let pending=null;
   return async (localOnly, candidate) => {
@@ -113,4 +121,4 @@ class GuideWindow {
   }
 }
 
-module.exports={GuideWindow,guideBounds,publicCatalog,createGuideReader,allowedGuideLink};
+module.exports={readGuideRelic,GuideWindow,guideBounds,publicCatalog,createGuideReader,allowedGuideLink};
