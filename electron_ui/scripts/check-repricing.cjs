@@ -1,0 +1,92 @@
+'use strict';
+// Run with Electron after vite build. Real renderer/preload, local IPC fixtures, no WFM session.
+const {app, BrowserWindow, ipcMain} = require('electron');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
+const {setTimeout: wait} = require('node:timers/promises');
+
+app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'tenno-finance-')));
+const state = {connected: true, username: 'test_account'};
+const item = {id: 'mine', itemId: 'part', display_name: 'Деталь Прайм', type: 'sell',
+  market_slug: 'prime_part', quantity: 6, perTrade: 2, platinum: 66, visible: true};
+const personal = {revenue: 90, expenses: 33, cash_flow: 57, realized_profit: 28, cost_of_sales: 22,
+  known_sales: 1, unknown_sales: 1, sales_count: 2, purchases_count: 1, purchases: [],
+  sales: [{name: 'Деталь Прайм', count: 1, known_sales: 1, cost_of_sales: 22, realized_profit: 28},
+    {name: 'Усиление', count: 1, known_sales: 0, cost_of_sales: null, realized_profit: null}]};
+const writes = [];
+for (const channel of ['health', 'overlay-hotkey-get', 'desk-hotkey-get', 'guide-hotkey-get'])
+  ipcMain.handle(channel, () => ({}));
+ipcMain.handle('api-call', (_, command, args) => {
+  let data = {};
+  if (command === 'status') data = state;
+  if (command === 'stats') data = {personal, history: []};
+  if (command === 'market_preview') {
+    assert.deepEqual(args, {action: 'reprice', id: 'mine'});
+    data = {ticket: 'review', summary: item.display_name, advice: {side: 'sell', old_price: 66,
+      proposed_price: 40, threshold: 36, expected: 40, quantity: 6, per_trade: 2,
+      reason: 'Учтены три предложения', eligible: true, median: 18, coverage: 5, liquidity: 4}};
+  }
+  if (command === 'market_confirm') {
+    writes.push(args);
+    item.platinum = 40;
+  }
+  if (command === 'orders' || command === 'market_confirm') data = {orders: [item], state};
+  return {ok: true, data};
+});
+
+async function check(width, height) {
+  item.platinum = 66;
+  writes.length = 0;
+  const win = new BrowserWindow({width, height, useContentSize: true, frame: false, show: false,
+    webPreferences: {preload: path.resolve(__dirname, '../native/preload.cjs'), backgroundThrottling: false}});
+  const js = code => win.webContents.executeJavaScript(code);
+  const until = async code => {
+    for (let i = 0; i < 120; i++) {
+      if (await js(code)) return;
+      await wait(50);
+    }
+    assert.fail('Renderer timeout: ' + code);
+  };
+  const click = async (selector, label = '') => until(`(() => {
+    const node = [...document.querySelectorAll('${selector}')].find(el =>
+      el.offsetWidth && !el.disabled && el.textContent.includes('${label}'));
+    if (!node) return false;
+    node.click();
+    return true;
+  })()`);
+  await win.loadFile(path.resolve(__dirname, '../dist/index.html'));
+  await until("document.querySelector('.tt-account-status.online') && !document.querySelector('.tt-notice')");
+  await click('nav button', 'Мои ордера');
+  await click('.ux-selectable-order-row');
+  await click('button.reprice');
+  await until("document.querySelector('dialog.order-review[open]')?.innerText.includes('120 пл.')");
+  assert.equal(await js(`(() => {
+    const dialog = document.querySelector('dialog.order-review');
+    const rect = dialog.querySelector('.ux-gold-button').getBoundingClientRect();
+    return rect.bottom <= innerHeight && rect.right <= innerWidth && dialog.scrollWidth <= dialog.clientWidth;
+  })()`), true);
+  await click('.order-review button', 'Отмена');
+  assert.equal(writes.length, 0);
+  await click('button.reprice');
+  await click('.order-review button', 'Подтвердить цену');
+  await until("document.querySelector('.tenno-order-compact-edit input')?.value === '40'");
+  assert.deepEqual(writes, [{ticket: 'review', confirmed: true}]);
+  await click('nav button', 'Аналитика');
+  await click('button', 'История торговли');
+  await click('.ux-analytics-layout .ux-tabs button', 'Прибыль');
+  await until("document.querySelector('.tt-journal-table')?.innerText.includes('28')");
+  assert.equal(await js(`(() => {
+    const table = document.querySelector('.tt-journal-table');
+    return table.rows[2].cells[3].innerText.trim() === '—' && table.offsetWidth <= table.parentElement.clientWidth;
+  })()`), true);
+  console.log('Repricing and finance passed in Electron', process.versions.electron, process.platform, width, height);
+  win.destroy();
+}
+app.on('window-all-closed', () => {});
+app.whenReady().then(async () => {
+  await check(1080, 680);
+  await check(1480, 890);
+  app.exit(0);
+}).catch(error => { console.error(error); app.exit(1); });
