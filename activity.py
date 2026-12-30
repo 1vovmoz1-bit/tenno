@@ -251,7 +251,7 @@ class ChatLogTail:
             offset += len(row) + 1
             line = row.decode('utf-8', errors='replace').strip('\r')
             self.lines_seen += 1
-            completed = self.trade_detector.feed(line)
+            completed = self.trade_detector.feed(line, source_position=(identity, offset))
             if completed is not None:
                 # The offer token repeats for identical purchases. Anchor the
                 # primary event to the success line, even across split reads.

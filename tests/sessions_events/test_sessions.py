@@ -91,6 +91,70 @@ class Sessions(unittest.TestCase):
         self.assertIsNone(self.call()['current'])
         self.assertNotIn('MockBuyer', self.file.read_text(encoding='utf8'))
 
+    def test_identical_exchanges_are_distinct_but_replayed_primary_is_silent(self):
+        from dataclasses import replace
+        log = self.root / 'EE.log'
+        log.touch()
+        tail = ChatLogTail(log, now=lambda: self.now)
+        tail.poll()
+        self.call('start')
+        self.engine.auto = True
+        self.engine.trade = Mock(connected=True)
+        self.engine.consumed = set()
+        self.engine._order_rows = lambda: [
+            dict(id='one', type='sell', quantity=5, platinum=30)]
+        self.engine._item_names = lambda _: ['Prime Part']
+        self.engine.inquiries = [dict(sender='MockBuyer', order_id='one', stamp=time.time())]
+        offer = (b'Dialog::CreateOkCancel - You are offering: Prime Part x 1 and will receive '
+                 b'from MockBuyer the following: Platinum x 30, title=trade\n')
+        success = b'The trade was successful\n'
+        # Two complete exchanges arrive in one poll, followed by a lone repeated success line.
+        log.write_bytes((offer + success) * 2 + success)
+        _, trades = tail.poll()
+        self.assertEqual(len(trades), 2)
+        self.assertNotEqual(trades[0].event_id, trades[1].event_id)
+        for trade in trades:
+            self.engine._record_game(trade)
+        # Re-reading the same original success is a duplicate even after a new clock bucket.
+        self.engine._record_game(replace(trades[0], seen_at=trades[0].seen_at + 100))
+        self.assertEqual(self.call()['current']['revenue'], 60)
+        events = [c.args[0]['event'] for c in self.send.call_args_list]
+        self.assertEqual(events.count('game_trade'), 2)
+        self.assertEqual(events.count('order_close_suggested'), 2)
+        self.assertEqual(self.engine._invalidate_sales.call_count, 2)
+
+    def test_replayed_primary_has_no_renderer_or_stock_side_effects(self):
+        self.call('start')
+        trade = TradeExchange('token', 'Buyer', (('Part', 1),), (), 0, 3, 10, 'source-id')
+        self.engine._record_game(trade)
+        self.engine._record_game(trade)
+        self.assertEqual(self.call()['current']['trades'], 1)
+        self.assertEqual([c.args[0]['event'] for c in self.send.call_args_list], ['game_trade'])
+        self.engine._invalidate_sales.assert_called_once()
+
+    def test_failed_primary_write_does_not_consume_trade_identity(self):
+        self.call('start')
+        with patch('trade_center.os.replace', side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.trade('source', 42)
+        self.trade('source', 42)
+        self.assertEqual(self.call()['current']['revenue'], 42)
+        self.reload()
+        self.assertEqual(self.call()['current']['revenue'], 42)
+
+    def test_failed_time_checkpoint_retries_on_next_tick(self):
+        self.call('start')
+        self.now = 15
+        with patch('features.sessions_events.book._atomic_json', side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.book.tick(None)
+        self.now = 17
+        self.book.tick(None)
+        self.now = 5000
+        self.reload()
+        row = self.call()['current']
+        self.assertEqual((row['active_seconds'], row['status']), (17, 'paused'))
+
     def test_fifo_across_start_pause_and_restart(self):
         self.trade('before', 9, 'buy')
         self.call('start')

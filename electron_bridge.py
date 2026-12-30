@@ -1441,6 +1441,10 @@ class Engine:
 
     @_serial_sales
     def _record_game(self, trade):
+        # Suppress the whole replay, including inventory invalidation and any
+        # close suggestion. A new sale must still invalidate before fallible I/O.
+        if self.sessions.has_trade(trade):
+            return
         if trade.offered:
             with self.lock:
                 self._invalidate_sales()
@@ -1457,6 +1461,8 @@ class Engine:
             quantity=trade.items[0][1] if len(trade.items)==1 else None,
             price=amount, direction=trade.side, trade_token=trade.token,
             offered=list(trade.offered), received=list(trade.received), order_id=oid)
+        if saved is None:
+            return
         if saved is False:
             send({'event':'notice','value':'Обмен записан в журнал, но не удалось сохранить сессию.'})
         send({'event':'game_trade','value':{'player':trade.player,'name':name,'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,'order_id':oid}})
@@ -1466,7 +1472,7 @@ class Engine:
         now=time.time()
         matched = any(x.get('sender','').casefold()==trade.player.casefold() and x.get('order_id')==str(o['id'])
                       and 0 <= now-x.get('stamp',0) <= 3600 for x in self.inquiries)
-        token = (trade.token,int(trade.seen_at//12))
+        token = trade.event_id or (trade.token,int(trade.seen_at//12))
         if not matched or token in self.consumed:
             return
         self.consumed.add(token)

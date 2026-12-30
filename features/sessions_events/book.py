@@ -108,17 +108,25 @@ class SessionBook:
         _atomic_json(self.path, data)
         self.data, self.anchor, self.last_tick = data, clock, clock
 
-    def record_trade(self, trade, **details):
-        """Stamp the confirmed exchange at journal insertion, never from renderer input."""
+    @staticmethod
+    def _primary(trade):
+        return trade.event_id or f'{trade.token}:{trade.seen_at!r}'
+
+    def has_trade(self, trade):
         with self.lock:
-            primary = trade.event_id or f'{trade.token}:{trade.seen_at!r}'
-            if any(row.get('event_id') == primary for row in self.journal.entries):
-                return
+            primary = self._primary(trade)
+            return any(row.get('event_id') == primary for rows in
+                       (self.journal.entries, self.data['ledger']) for row in rows)
+
+    def record_trade(self, trade, **details):
+        """True if saved, False if only the journal saved, None for replay."""
+        with self.lock:
+            if self.has_trade(trade):
+                return None
+            primary = self._primary(trade)
             clock = self.clock()
             current = None if self.problem else self._current(clock)
             if current:
-                if any(row.get('event_id') == primary for row in self.data['ledger']):
-                    return
                 details.update(session_id=current['id'], session_active=current['status'] == 'running')
             row = self.journal.add('game_trade', event_id=primary, **details)
             if current:
@@ -187,8 +195,8 @@ class SessionBook:
             clock = self.clock()
             current = self._current(clock)
             if current and current['status'] == 'running' and clock - self.last_tick >= 15:
-                self.last_tick = clock
                 _atomic_json(self.checkpoint, dict(id=current['id'], seconds=current['active_seconds']))
+                self.last_tick = clock
             settings = self.data['settings']
             if not _enabled(settings):
                 return []

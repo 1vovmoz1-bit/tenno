@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 import json
 import os
 import re
@@ -128,7 +129,7 @@ class TradeDetector:
         self.began_at = 0.0
         self.seen.clear()
 
-    def feed(self, line: str) -> TradeExchange | None:
+    def feed(self, line: str, *, source_position: tuple | None = None) -> TradeExchange | None:
         now = self.clock()
         if DIALOG.casefold() in line.casefold():
             self.dialog = line[line.casefold().rfind(DIALOG.casefold()):] + '\n'
@@ -149,9 +150,12 @@ class TradeDetector:
         found = parse_trade_dialog(completed)
         if found is None:
             return None
-        if now - self.seen.get(found.token, float('-inf')) < 8:
+        # A single poll can contain several genuine identical exchanges. Prefer
+        # the physical success record; legacy callers lack its source position.
+        key = source_position if source_position is not None else found.token
+        if now - self.seen.get(key, float('-inf')) < 8:
             return None
-        self.seen[found.token] = now
+        self.seen[key] = now
         if len(self.seen) > 300:
             self.seen = {key: seen for key, seen in self.seen.items() if now-seen < 15}
         return found
@@ -196,6 +200,7 @@ class TradeJournal:
     """Atomic bounded local trade history. Does not store log lines or credentials."""
     def __init__(self, path: Path = JOURNAL_PATH):
         self.path = Path(path)
+        self._write_lock = Lock()
         self.entries = []
         try:
             entries = json.loads(self.path.read_text(encoding='utf-8'))
@@ -210,13 +215,17 @@ class TradeJournal:
                      'offered', 'received', 'event_id', 'session_id', 'session_active')
         entry = {'event': kind, 'when': time.strftime('%Y-%m-%d %H:%M:%S')}
         entry.update({key: value for key, value in details.items() if key in permitted})
-        self.entries.append(entry)
-        self.entries = self.entries[-500:]
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix('.tmp')
-        try:
-            temp.write_text(json.dumps(self.entries, ensure_ascii=False, indent=2), encoding='utf-8')
-            os.replace(temp, self.path)
-        finally:
-            temp.unlink(missing_ok=True)
+        # Inquiries and completed exchanges share this journal. Publish the
+        # new list only after the atomic write, so a failed write isn't
+        # mistaken for an already recorded primary event on the next attempt.
+        with self._write_lock:
+            entries = [*self.entries, entry][-500:]
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temp = self.path.with_suffix('.tmp')
+            try:
+                temp.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding='utf-8')
+                os.replace(temp, self.path)
+            finally:
+                temp.unlink(missing_ok=True)
+            self.entries = entries
         return entry
