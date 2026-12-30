@@ -647,7 +647,8 @@
     if(confirmedOrder?.signature!==signature)confirmed='';
     if(confirmed!==action){
       const review=await request('market_preview',args,'Сверяю ордер с WFM');
-      if(!review?.ticket || selectedOrder?.id!==id ||
+      if(action==='reprice' && (page!=='Мои ордера'||tradeMode!=='orders'||!review?.advice))return;
+      if((!review?.ticket && action!=='reprice') || selectedOrder?.id!==id ||
          (action==='update' && args.platinum!==Number(platinum)) ||
          (args.quantity!=null && args.quantity!==Number(quantity)))return;
       confirmedOrder={...review,signature,url:wfmItemUrl(selectedOrder)};
@@ -656,6 +657,7 @@
       if(confirmed===action && !orderDialog.open)orderDialog.showModal();
       return;
     }
+    if(!confirmedOrder?.ticket || !orderDialog.open)return;
     const ticket=confirmedOrder.ticket;
     cancelOrder();
     const result=await request('market_confirm',{ticket,confirmed:true},'Сверяю результат с WFM');
@@ -1358,7 +1360,10 @@
                     <label>{lotLabel(selectedOrder)}<input type="number" min="1" disabled={!!busy} bind:value={platinum} oninput={()=>{confirmed='';}}/></label>
                     <label>Количество<input type="number" min="1" disabled={!!busy} bind:value={quantity} oninput={()=>{confirmed='';}}/></label>
                   </div>
-                  <button class="ux-gold-button ux-full tenno-compact-update" onclick={()=>orderAction('update')} disabled={!!staleOrdersWarning||!!busy||!overviewOrderSaveReady}>Сохранить изменения</button>
+                  <div class="order-prices">
+                    <button class="ux-gold-button tenno-compact-update" onclick={()=>orderAction('update')} disabled={!!staleOrdersWarning||!!busy||!overviewOrderSaveReady}>Сохранить</button>
+                    <button class="reprice" onclick={()=>orderAction('reprice')} disabled={!!staleOrdersWarning||!!busy} title="Сравнить текущий ордер с рынком и историей за 7 дней">Переоценка</button>
+                  </div>
                   <div class="order-tools">
                     <button onclick={()=>orderAction('visibility')} disabled={!!staleOrdersWarning||!!busy}>{selectedOrder.visible===false?'Вернуть на рынок':'Скрыть'}</button>
                     <button onclick={()=>orderAction('close')} disabled={!!staleOrdersWarning||!!busy||!Number.isInteger(quantity)||quantity<1||quantity>selectedOrder.quantity||quantity%(selectedOrder.perTrade||1)!==0}>
@@ -1405,13 +1410,38 @@
           </div>
         {:else}
         <div class="ux-actionbar ux-analytics-toolbar"><label class="ux-period">Период <select bind:value={period} onchange={fetchStats}><option value="1d">За день</option><option value="7d">7 дней</option><option value="30d">30 дней</option><option value="all">Всё время</option></select></label><button class="ux-gold-button" onclick={fetchStats} disabled={!!busy}>↻ Обновить историю</button><button onclick={marketStats} disabled={!!busy}>Изучить 10 предметов рынка</button><span class="ux-analytics-note">Только подтверждённые игровые обмены</span></div>
-        <div class="ux-mini-stats ux-analytics-stats"><div><span>ВЫРУЧКА</span><strong><span class="plat-inline">{#if platinumText(report?.revenue)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.revenue)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>РАСХОДЫ</span><strong><span class="plat-inline">{#if platinumText(report?.expenses)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.expenses)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>ДЕНЕЖНЫЙ ПОТОК</span><strong><span class="plat-inline">{#if platinumText(report?.cash_flow)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.cash_flow)}</span>{:else}<span>—</span>{/if}</span></strong></div><div><span>ПРИБЫЛЬ С ИЗВЕСТНОЙ СЕБЕСТОИМОСТЬЮ</span><strong><span class="plat-inline">{#if platinumText(report?.known_profit)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.known_profit)}</span>{:else}<span>—</span>{/if}</span></strong><small>{report?.unknown_sales||0} продаж без себестоимости</small></div></div>
+        {#snippet journalAmount(value)}
+          {#if Number.isFinite(value)}
+            <span class="plat-inline plat-inline-compact tt-journal-amount"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="пл."/>{value.toLocaleString('ru-RU')}</span>
+          {:else}—{/if}
+        {/snippet}
+        <div class="ux-mini-stats ux-analytics-stats">
+          <div><span>ВЫРУЧКА</span><strong>{@render journalAmount(report?.revenue)}</strong><small>Продаж за период · {report?.sales_count??'—'}</small></div>
+          <div><span>РАСХОДЫ</span><strong>{@render journalAmount(report?.expenses)}</strong><small>Покупок за период · {report?.purchases_count??'—'}</small></div>
+          <div><span>ДЕНЕЖНЫЙ ПОТОК</span><strong>{@render journalAmount(report?.cash_flow)}</strong><small>Выручка за вычетом расходов</small></div>
+          <div><span>РЕАЛИЗОВАННАЯ ПРИБЫЛЬ</span><strong>{@render journalAmount(report?.realized_profit)}</strong><small>Учтено продаж · {report?.known_sales??'—'} из {report?.sales_count??'—'}</small></div>
+        </div>
         <div class="ux-dual-layout ux-analytics-layout">
-          <section class="ux-feature-panel ux-list-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">▥</span><h2>Торговая статистика</h2></div><span class="ux-head-hint">{period==='all'?'За всё время':'Выбранный период'}</span></div>
-            <div class="ux-tabs" role="group" aria-label="Разделы аналитики">{#each [['summary','Сводка'],['sales','Продажи'],['purchases','Покупки'],['profit','Прибыль']] as mode}<button class:active={analyticsMode===mode[0]} onclick={()=>analyticsMode=mode[0]}>{mode[1]}</button>{/each}</div>
+          <section class="ux-feature-panel ux-list-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">▥</span><h2>Финансовый журнал</h2></div><span class="ux-head-hint">{period==='all'?'За всё время':'Выбранный период'}</span></div>
+            <div class="ux-tabs" role="group" aria-label="Разделы аналитики">{#each [['summary','Сводка'],['sales','Продажи'],['purchases','Покупки'],['profit','Прибыль']] as mode (mode[0])}<button class:active={analyticsMode===mode[0]} aria-pressed={analyticsMode===mode[0]} onclick={()=>analyticsMode=mode[0]}>{mode[1]}</button>{/each}</div>
             {#if analyticsMode==='summary'}
-              <div class="ux-summary-grid"><div class="ux-summary-card"><span>ПРОДАЖИ</span><strong>{report?.sales?.length||0}</strong><small>Наименований с подтверждёнными продажами</small><button class="ux-text-link" onclick={()=>analyticsMode='sales'}>Подробнее →</button></div><div class="ux-summary-card"><span>ПОКУПКИ</span><strong>{report?.purchases?.length||0}</strong><small>Наименований с подтверждёнными покупками</small><button class="ux-text-link" onclick={()=>analyticsMode='purchases'}>Подробнее →</button></div></div>
-              <div class="ux-analysis-callout"><strong>{report?.unknown_sales?'Есть сделки без указанной себестоимости':'Учёт прибыли'}</strong><p>{report?.unknown_sales?`Для ${report.unknown_sales} продаж невозможно точно рассчитать прибыль. Добавь себестоимость в блоке справа.`:'Прибыль рассчитывается только по подтверждённым обменам с известной себестоимостью.'}</p><button onclick={()=>{costExpanded=true;analyticsMode='profit';}}>Себестоимость →</button></div>
+              <div class="ux-summary-grid">
+                <div class="ux-summary-card">
+                  <span>СРЕДНЯЯ ЦЕНА ПРОДАЖИ</span><strong>{@render journalAmount(report?.average_sell_price)}</strong>
+                  <small>За штуку · Позиций в отчёте {report?.sales?.length??'—'}</small>
+                  <button class="ux-text-link" onclick={()=>analyticsMode='sales'}>Все продажи →</button>
+                </div>
+                <div class="ux-summary-card">
+                  <span>СРЕДНЯЯ ЦЕНА ПОКУПКИ</span><strong>{@render journalAmount(report?.average_buy_price)}</strong>
+                  <small>За штуку · Позиций в отчёте {report?.purchases?.length??'—'}</small>
+                  <button class="ux-text-link" onclick={()=>analyticsMode='purchases'}>Все покупки →</button>
+                </div>
+              </div>
+              <div class="ux-analysis-callout">
+                <strong>Себестоимость проданных предметов · {@render journalAmount(report?.cost_of_sales)}</strong>
+                <p>В прибыль входят только продажи с известной себестоимостью.{#if report?.unknown_sales} Продаж без расчёта · {report.unknown_sales}. Они учтены в выручке.{/if}</p>
+                <button onclick={()=>analyticsMode='profit'}>Прибыль по предметам →</button>
+              </div>
               <div class="ux-summary-recent"><h3>Последние подтверждённые игровые обмены</h3>
                 {#each recentConfirmedTrades as entry}
                   <div><span>{entry.when||'—'}</span><strong>{entry.direction==='sell'?'Продажа · ':entry.direction==='buy'?'Покупка · ':'Обмен без классификации · '}{entry.name||'Предмет'}</strong><span>{#if ['sell','buy'].includes(entry.direction)&&platinumText(entry.price)}<span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(entry.price)}</span></span>{:else}—{/if}</span></div>
@@ -1423,21 +1453,66 @@
                 <small>Подтверждение берётся из EE.log. Обмены, совершённые до начала отслеживания, автоматически не импортируются.</small>
                 <button onclick={copyFinanceDiagnostics}>Скопировать диагностику учёта</button>
               </div>
-            {:else if analyticsMode==='sales'||analyticsMode==='purchases'}
-              <div class="ux-analysis-callout"><strong>{analyticsMode==='sales'?'Подтверждённые продажи':'Подтверждённые покупки'}</strong><p>Данные из игровых обменов, а не из закрытых объявлений WFM.</p></div>
-              <div class="ux-table-scroll"><table class="ux-data-table"><thead><tr><th>ПРЕДМЕТ</th><th>КОЛ-ВО</th><th>ИТОГО</th></tr></thead><tbody>{#each (analyticsMode==='sales' ? (report?.sales||[]) : (report?.purchases||[])) as entry}<tr><td>{entry.name}</td><td>{entry.qty}</td><td class="ux-price"><span class="plat-inline">{#if platinumText(entry.total)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(entry.total)}</span>{:else}<span>—</span>{/if}</span></td></tr>{:else}<tr><td class="ux-empty-cell" colspan="3">Пока нет подтверждённых операций за выбранный период.</td></tr>{/each}</tbody></table></div>
             {:else}
-              <div class="ux-profit-view"><div><span>РАССЧИТАННАЯ ПРИБЫЛЬ</span><strong><span class="plat-inline">{#if platinumText(report?.known_profit)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(report?.known_profit)}</span>{:else}<span>—</span>{/if}</span></strong><p>Это прибыль только по сделкам с известной себестоимостью; не общая прибыль по всем обменам.</p></div><div><span>ПРОДАЖИ БЕЗ СЕБЕСТОИМОСТИ</span><strong>{report?.unknown_sales||0}</strong><p>Для этих продаж прибыль не рассчитывается.</p></div></div>
-              <button class="ux-gold-button" onclick={()=>costExpanded=true}>Добавить себестоимость →</button>
+              {@const profitView=analyticsMode==='profit'}
+              {@const buying=analyticsMode==='purchases'}
+              {#if profitView}
+                <div class="ux-profit-view">
+                  <div><span>СЕБЕСТОИМОСТЬ ПРОДАЖ</span><strong>{@render journalAmount(report?.cost_of_sales)}</strong><p>Затраты на проданные предметы, включая покупки до начала периода.</p></div>
+                  <div><span>РЕАЛИЗОВАННАЯ ПРИБЫЛЬ</span><strong>{@render journalAmount(report?.realized_profit)}</strong><p>Выручка за вычетом себестоимости только по учтённым продажам.</p></div>
+                </div>
+                <p class="ux-explanation">В таблице показано, сколько продаж вошло в расчёт по каждому предмету. Без расчёта · {report?.unknown_sales??'—'}. Неизвестная себестоимость отмечена прочерком.</p>
+              {:else}
+                <div class="ux-analysis-callout">
+                  <strong>{buying?'Средняя цена покупки':'Средняя цена продажи'} за штуку · {@render journalAmount(buying?report?.average_buy_price:report?.average_sell_price)}</strong>
+                  <p>Среднюю цену считаем по количеству штук в сделках с одним видом предмета. Обмены без точного количества и цены за штуку входят только в итоговую сумму.</p>
+                </div>
+              {/if}
+              <div class="ux-table-scroll">
+                <table class="ux-data-table tt-journal-table">
+                  <thead><tr>
+                    <th>Предмет</th>
+                    {#if profitView}<th>Учтено</th><th>Себестоимость</th><th>Прибыль</th>
+                    {:else}<th>Кол-во</th><th>Средняя за шт.</th><th>Итого</th>{/if}
+                  </tr></thead>
+                  <tbody>
+                    {#each (buying?report?.purchases:report?.sales)??[] as entry (entry.name)}
+                      <tr>
+                        <td>{entry.name}</td>
+                        {#if profitView}
+                          <td>{entry.known_sales??'—'} из {entry.count}</td>
+                          <td>{@render journalAmount(entry.cost_of_sales)}</td>
+                          <td class="ux-price">{@render journalAmount(entry.realized_profit)}</td>
+                        {:else}
+                          <td>{entry.qty||'—'}</td>
+                          <td>{@render journalAmount(entry.average_price)}</td>
+                          <td class="ux-price">{@render journalAmount(entry.total)}</td>
+                        {/if}
+                      </tr>
+                    {:else}
+                      <tr><td class="ux-empty-cell" colspan="4">Пока нет подтверждённых {buying?'покупок':'продаж'} за выбранный период.</td></tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+              {#if profitView}<button class="ux-gold-button" onclick={()=>costExpanded=true}>Добавить себестоимость →</button>{/if}
             {/if}
           </section>
           <aside class="ux-feature-panel ux-context-panel ux-cost-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Себестоимость</h2></div></div>
-            <div class="ux-cost-copy"><span class="ux-cost-emblem">✦</span><strong>Точный расчёт прибыли</strong><p>Задай стоимость предмета в платине за штуку. Значения сохраняются локально.</p></div>
-            {#if costExpanded}<div class="ux-detail-body"><label class="ux-input-line">Название предмета<input placeholder="Например, название мода" bind:value={basisName}/></label><label class="ux-input-line">Себестоимость, пл. за шт.<input type="number" min="0" placeholder="0" bind:value={basisValue}/></label><button class="ux-gold-button ux-full" onclick={saveCost} disabled={!!busy||!basisName.trim()}>Сохранить себестоимость</button><button class="ux-full" onclick={()=>costExpanded=false}>Свернуть</button></div>{:else}<button class="ux-gold-button ux-full" onclick={()=>costExpanded=true}>+ Добавить себестоимость</button>{/if}
-            <p class="ux-explanation">Список сохранённых значений пока не предоставляется API — он не подменяется вымышленными данными.</p>
+            <div class="ux-cost-copy"><span class="ux-cost-emblem">✦</span><strong>Стоимость по покупкам</strong><p>Сначала списываем самые ранние покупки из журнала. Учитываем покупку того же предмета и ранга до продажи.</p></div>
+            {#if costExpanded}
+              <div class="ux-detail-body">
+                <label class="ux-input-line">Название как в журнале<input placeholder="Укажи ранг, если он есть" bind:value={basisName}/></label>
+                <label class="ux-input-line">Себестоимость, пл. за шт.<input type="number" min="0" max="900000" step="any" placeholder="Не указана" bind:value={basisValue}/></label>
+                <button class="ux-gold-button ux-full" onclick={saveCost} disabled={!!busy||!basisName.trim()||!Number.isFinite(basisValue)||basisValue<0||basisValue>900000}>Сохранить себестоимость</button>
+                <button class="ux-full" onclick={()=>costExpanded=false}>Свернуть</button>
+              </div>
+            {:else}<button class="ux-gold-button ux-full" onclick={()=>costExpanded=true}>+ Добавить себестоимость</button>{/if}
+            <p class="ux-explanation">Ручная цена сохраняется локально и имеет приоритет перед ценой покупки в журнале. Укажи 0 только для бесплатного предмета.</p>
           </aside>
         </div>
         <section class="ux-feature-panel ux-market-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">◈</span><h2>Рынок WFM · последние 7 дней</h2></div><span class="ux-head-hint">{scope||'Выборка из 10 предметов'}</span></div>
+          <p class="ux-explanation">Рыночные оценки WFM и прогнозы не входят в доходы, расходы и прибыль журнала.</p>
           <div class="ux-tabs" role="group" aria-label="Режим рыночной статистики"><button class:active={marketMode==='top'} onclick={()=>marketMode='top'}>Список предметов</button><button class:active={marketMode==='volume'} onclick={()=>marketMode='volume'}>По объёму</button></div>
           {#if market.length}
             <div class="ux-market-grid">{#each (marketMode==='volume'?[...market].sort((a,b)=>Number(b.volume||0)-Number(a.volume||0)):market) as row}<div class="ux-market-item"><strong>{row.name}</strong><span>Медиана <b><span class="plat-inline plat-inline-compact">{#if platinumText(row.median)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.median)}</span>{:else}<span>—</span>{/if}</span></b></span><span>Закрытых ордеров <b>{fmt(row.volume)}</b></span><span>Расчётный оборот <b><span class="plat-inline plat-inline-compact">{#if platinumText(row.turnover)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.turnover)}</span>{:else}<span>—</span>{/if}</span></b></span></div>{/each}</div>
@@ -1550,13 +1625,39 @@
     <dialog class="order-review" aria-label="Подтверждение операции WFM" bind:this={orderDialog}
       oncancel={e=>{e.preventDefault();cancelOrder();}}>
       {#if confirmedOrder}
-        <h2>Проверь операцию на WFM</h2>
+        {@const advice=confirmedOrder.advice}
+        {#if advice}
+          {@const selling=advice.side==='sell'}
+          {@const lots=advice.quantity/advice.per_trade}
+          <h2>Переоценка ордера</h2>
+          <section class="reprice-review">
+            <small>Цена за {advice.per_trade} шт. · {selling?'Продажа':'Покупка'}</small>
+            <strong>{advice.old_price} → {advice.proposed_price??advice.old_price} пл.</strong>
+            {#if advice.threshold!=null}
+              <span>{selling?'Нижний порог':'Предел покупки'} · {advice.threshold} пл.</span>
+            {/if}
+            {#if advice.median!=null && advice.liquidity!=null}
+              <small>За 7 дней · медиана {advice.median.toLocaleString('ru-RU')} пл./шт. · объём {advice.liquidity.toLocaleString('ru-RU')} шт./день за {advice.coverage} дн. с данными</small>
+            {/if}
+            <span>{advice.reason}</span>
+            {#if advice.eligible}
+              <b>Прогноз при полном исполнении · {selling?'выручка':'расход'} {(advice.expected*lots).toLocaleString('ru-RU')} пл.</b>
+              {#if selling && advice.expected_profit!=null}
+                <small>Прогноз прибыли по ручной себестоимости · {(advice.expected_profit*lots).toLocaleString('ru-RU')} пл.</small>
+              {/if}
+            {/if}
+          </section>
+        {:else}
+          <h2>Проверь операцию на WFM</h2>
+        {/if}
         <p>{confirmedOrder.summary}</p>
         <div><a href={confirmedOrder.url} target="_blank" rel="noopener noreferrer">Открыть WFM ↗</a>
-          <button onclick={cancelOrder}>Отмена</button>
+          <button onclick={cancelOrder}>{confirmedOrder.ticket?'Отмена':'Закрыть'}</button>
+          {#if confirmedOrder.ticket}
           <button class="ux-gold-button" disabled={!!busy||!!staleOrdersWarning} onclick={()=>orderAction(confirmed)}>
-            {confirmed==='delete'?'Подтвердить удаление':confirmed==='close'?'Подтвердить обмен':'Подтвердить изменение'}
+            {confirmed==='reprice'?'Подтвердить цену':confirmed==='delete'?'Подтвердить удаление':confirmed==='close'?'Подтвердить обмен':'Подтвердить изменение'}
           </button>
+          {/if}
         </div>
       {/if}
     </dialog>
@@ -1575,10 +1676,20 @@
 {/if}
 
 <style>
+  .tt-journal-amount{display:inline-flex;font:inherit;color:inherit;letter-spacing:inherit;font-variant-numeric:tabular-nums}
+  .tt-journal-table{min-width:0;font-variant-numeric:tabular-nums}
+  .tt-journal-table :is(th,td):not(:first-child){width:1%;white-space:nowrap;text-align:right}
+  .tt-journal-table td:first-child,.ux-summary-recent strong{overflow-wrap:anywhere}
   #tenno-archive .pagehead .order-tabs{margin:0 0 0 auto;gap:14px;border:0}
   #tenno-archive .pagehead .order-tabs button{font-size:14px}
-  #tenno-archive .order-review{margin:auto;padding:24px;width:min(540px,90vw);border:1px solid var(--tt-bronze);
+  #tenno-archive .order-review{margin:auto;padding:24px;max-height:92dvh;overflow-y:auto;width:min(540px,90vw);border:1px solid var(--tt-bronze);
     border-radius:4px;background:var(--tt-major);color:var(--tt-paper);box-shadow:var(--tt-panel-shadow)}
+  .order-prices{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .order-prices .reprice{color:var(--tt-gold);border:1px solid var(--tt-bronze);font-size:13px}
+  .reprice-review{display:grid;gap:7px;margin-top:12px;padding:12px 15px;border-left:2px solid var(--tt-bronze);background:var(--tt-panel);font-size:14px;line-height:1.35}
+  .reprice-review strong{font-size:24px;color:var(--tt-gold)}
+  .reprice-review b{color:var(--tt-jade);font-weight:500}
+  .reprice-review small{color:var(--tt-muted);font-size:13px}
   .order-review::backdrop{background:#020a11c9}
   .order-review h2{margin:0;font-size:23px}
   .order-review p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.75;font-size:14px}
