@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import math
 
 from trade_analytics import cost_key
 
@@ -13,6 +14,8 @@ COMMANDS = {
     'attribute': ('id', 'event_id', 'origin', 'revision'),
 }
 OPTIONAL = {'refinement', 'rarity', 'selected_rarity'}
+ATTRIBUTE_OPTIONAL = {'sale_id', 'quantity'}
+SALE_PAGE_SIZE = 5
 RARITIES = ('common', 'uncommon', 'rare')
 REFINEMENTS = ('Intact', 'Exceptional', 'Flawless', 'Radiant')
 MIN_SAMPLE = 20
@@ -75,18 +78,34 @@ def change(data, args, now, enrich, entries):
     current = data['current']
     if action == 'attribute':
         # A trade proves payment, not which inventory copy was exchanged.
-        # Never change the financial ledger. Only classify the unreviewed delta.
+        # Classify one actual exchange, optionally splitting its quantity.
         if (not event or event['session_id'] != sid or 'selected' not in event
-                or type(args['revision']) is not int or args['revision'] != len(event['sales'])
-                or event['sold'] <= event.get('confirmed_sold', 0)
+                or type(args['revision']) is not int or args['revision'] != _revision(event)
                 or args['origin'] not in ('loot', 'stock')):
             raise ValueError('Привязка продажи изменилась. Обнови журнал.')
-        reward = dict(event, origin=args['origin'])
-        if args['origin'] == 'loot':
-            reward.update(confirmed_sold=event['sold'], confirmed_revenue=event['sold_price'])
-        else:
-            # Keep trade IDs to prevent replay, but release the proposed units.
-            reward.update(sold=event.get('confirmed_sold', 0), sold_price=event.get('confirmed_revenue', 0))
+        proposals = _proposals(event)
+        sale_id = args.get('sale_id')
+        if sale_id is None and len(proposals) == 1:  # Older single-sale callers.
+            sale_id = proposals[0]['sale_id']
+        sale = next((p for p in proposals if p['sale_id'] == sale_id), None)
+        if sale is None:
+            raise ValueError('Выбери конкретную продажу. Обнови журнал.')
+        qty = args.get('quantity', sale['quantity'] if args['origin'] == 'loot' else 0)
+        if (type(qty) is not int or not 0 <= qty <= sale['quantity']
+                or (args['origin'] == 'stock' and qty != 0)
+                or (args['origin'] == 'loot' and qty == 0)
+                or (sale.get('legacy') and qty not in (0, sale['quantity']))):
+            raise ValueError('Некорректное количество из добычи')
+        confirmed_qty = event.get('confirmed_sold', 0) + qty
+        confirmed_revenue = event.get('confirmed_revenue', 0) + sale['payout'] * qty / sale['quantity']
+        remaining = [p for p in proposals if p['sale_id'] != sale_id]
+        reward = dict(event, origin=args['origin'], revision=_revision(event) + 1,
+                      pending_sales=remaining, confirmed_sold=confirmed_qty,
+                      confirmed_revenue=confirmed_revenue,
+                      sold=confirmed_qty + sum(p['quantity'] for p in remaining),
+                      sold_price=confirmed_revenue + sum(p['payout'] for p in remaining))
+        # If a review frees reserved units, offer the next previously deferred sale.
+        _resolve(data, key, reward)
         data['drops'] = {**drops, key: reward}
         return
     if action == 'manual':
@@ -147,13 +166,40 @@ def _matches(item, slot):
     return any(item == cost_key(slot[field]) for field in ('name', 'name_ru', 'name_en'))
 
 
+def _revision(event):
+    return event.get('revision', len(event['sales']))
+
+
+def _proposals(event):
+    if 'pending_sales' in event:
+        return event['pending_sales']
+    # Preserve pre-release aggregate data without inventing transaction splits.
+    qty = event['sold'] - event.get('confirmed_sold', 0)
+    if qty:
+        return [dict(sale_id='__legacy_aggregate__', quantity=qty,
+                     payout=event['sold_price'] - event.get('confirmed_revenue', 0),
+                     legacy=True)]
+    return []
+
+
 def _allocate(reward, sale):
     units = min(sale['left'], reward['quantity'] - reward['sold'])
     if units:
         reward.pop('origin', None)
+        payout = sale['unit_price'] * units
+        proposals = _proposals(reward)
+        prior = next((p for p in proposals if p['sale_id'] == sale['key'] and not p.get('legacy')), None)
+        if prior:
+            reward['pending_sales'] = [dict(p, quantity=p['quantity'] + units, payout=p['payout'] + payout)
+                                       if p is prior else p for p in proposals]
+        else:
+            reward['pending_sales'] = [*proposals, dict(
+                sale_id=sale['key'], quantity=units, payout=payout, when=sale.get('when', ''))]
+        reward['revision'] = _revision(reward) + 1
         reward['sold'] += units
-        reward['sold_price'] += sale['unit_price'] * units
-        reward['sales'] = [*reward['sales'], sale['key']]
+        reward['sold_price'] += payout
+        if sale['key'] not in reward['sales']:
+            reward['sales'] = [*reward['sales'], sale['key']]
         sale['left'] -= units
 
 
@@ -162,9 +208,12 @@ def _resolve(data, key, reward):
     held = []
     for sale in data.get('held_sales', ()):
         if key in sale['pending']:
-            sale = dict(sale, pending=[p for p in sale['pending'] if p != key])
-            if reward and _matches(sale['item'], _picked(reward)):
+            sale = dict(sale)
+            if (reward and _matches(sale['item'], _picked(reward))
+                    and reward.get('confirmed_sold', 0) < reward['quantity']):
                 _allocate(reward, sale)
+            else:
+                sale['pending'] = [p for p in sale['pending'] if p != key]
         if sale['left'] and sale['pending']:
             held.append(sale)
     data['held_sales'] = held
@@ -205,13 +254,19 @@ def match_sale(data, row):
         if key in reward.get('sales', ()):
             return False
         if 'selected' in reward:
-            if reward['sold'] < reward['quantity'] and _matches(item, _picked(reward)):
-                matches.append(reward)
+            if _matches(item, _picked(reward)) and reward.get('confirmed_sold', 0) < reward['quantity']:
+                # Unreviewed allocations reserve capacity but do not prove which
+                # copy sold. Retain the exchange for later review if all units
+                # are temporarily reserved by another tentative allocation.
+                pending.append(reward['event_id'])
+                if reward['sold'] < reward['quantity']:
+                    matches.append(reward)
         elif any(_matches(item, slot) for slot in reward.get('slots', ())):
             pending.append(reward['event_id'])
     if not matches and not pending:
         return False
-    sale = dict(key=key, item=item, left=qty, unit_price=price / qty, pending=pending)
+    sale = dict(key=key, item=item, left=qty, unit_price=price / qty, pending=pending,
+                when=str(row.get('when') or '')[:32])
     if matches:
         updated = drops.copy()
         for reward in matches:
@@ -361,11 +416,13 @@ def page(data, args):
         index = result[count]
         result[count] += 1
         if offset <= index < offset + PAGE_SIZE:
-            row = {k: v for k, v in event.items() if k != 'sales'}
+            row = {k: v for k, v in event.items() if k not in ('sales', 'pending_sales')}
             if selected:
                 row.setdefault('confirmed_sold', 0)
                 row.setdefault('confirmed_revenue', 0)
-                row.update(revision=len(event['sales']), verified=row['sold'] == row['confirmed_sold'])
+                proposals = _proposals(event)
+                row.update(revision=_revision(event), verified=not proposals,
+                           pending_sales=proposals[:SALE_PAGE_SIZE], pending_sale_count=len(proposals))
             result[rows].append(row)
     return result
 
@@ -424,6 +481,19 @@ def restore(data, entries):
                     or not 0 <= event['sold_price'] < float('inf')
                     or not isinstance(event['sales'], list) or not isinstance(event['method'], str)):
                 raise ValueError('Повреждена запись о продаже награды')
+            proposals = _proposals(event)
+            if (not isinstance(proposals, list) or type(_revision(event)) is not int
+                    or any(not isinstance(p, dict) or type(p.get('quantity')) is not int
+                           or p['quantity'] <= 0 or not isinstance(p.get('sale_id'), str)
+                           or type(p.get('payout')) not in (int, float)
+                           or not 0 <= p['payout'] < float('inf')
+                           or (not p.get('legacy') and p['sale_id'] not in event['sales'])
+                           for p in proposals)
+                    or len({p['sale_id'] for p in proposals}) != len(proposals)
+                    or sum(p['quantity'] for p in proposals) != event['sold'] - event.get('confirmed_sold', 0)
+                    or not math.isclose(sum(p['payout'] for p in proposals) + event.get('confirmed_revenue', 0),
+                                        event['sold_price'], rel_tol=1e-12, abs_tol=1e-6)):
+                raise ValueError('Повреждена запись ожидающей привязки продажи')
     for sale in data.get('held_sales', ()):
         if (not isinstance(sale['pending'], list) or type(sale['left']) is not int or sale['left'] <= 0
                 or not isinstance(sale['item'], str) or not isinstance(sale['key'], str)

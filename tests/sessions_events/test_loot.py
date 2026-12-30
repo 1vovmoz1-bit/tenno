@@ -76,9 +76,12 @@ class Loot(unittest.TestCase):
         for session in self.snapshot()['history']:
             page = self.book.handle(dict(action='journal_page', id=session['id'], offset=0, pending_offset=0))
             for row in page['rewards']:
-                if not row['verified']:
+                while row['pending_sales']:
                     self.book.handle(dict(action='attribute', id=session['id'], event_id=row['event_id'],
-                                          revision=row['revision'], origin='loot'))
+                                          revision=row['revision'], origin='loot',
+                                          sale_id=row['pending_sales'][0]['sale_id']))
+                    latest = self.book.handle(dict(action='journal_page', id=session['id'], offset=0, pending_offset=0))
+                    row = next(r for r in latest['rewards'] if r['event_id'] == row['event_id'])
 
     def test_fifo_across_sessions_and_sale_outside_session(self):
         self.trade('old', 100)

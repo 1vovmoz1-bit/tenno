@@ -166,7 +166,8 @@ class SessionBook:
     def handle(self, args, world=None, *, enrich=None):
         with self.lock:
             action = args.get('action')
-            keys = set(args) - loot.OPTIONAL if action == 'confirm' else set(args)
+            optional = loot.OPTIONAL if action == 'confirm' else loot.ATTRIBUTE_OPTIONAL if action == 'attribute' else set()
+            keys = set(args) - optional
             if not isinstance(action, str) or action not in _COMMANDS or keys != {'action', *_COMMANDS[action]}:
                 raise ValueError('Некорректная команда сессии')
             if self.problem:

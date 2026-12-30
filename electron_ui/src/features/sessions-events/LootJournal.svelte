@@ -308,17 +308,35 @@
                 </div>
                 <div>{@render money(slot.price == null ? null : slot.price * reward.quantity)}
                   {#if reward.confirmed_sold}<small class="jade">Продано {reward.confirmed_sold} шт. · {@render money(reward.confirmed_revenue)}</small>{/if}
-                  {#if reward.origin === 'stock'}<small>Продажа из старых запасов</small>{/if}
+                  {#if reward.origin === 'stock'}<small>Последняя привязка: старые запасы</small>{/if}
                 </div>
               </div>
-              {#if reward.sold > reward.confirmed_sold}
+              {#each (reward.pending_sales ?? []) as sale (sale.sale_id)}
                 <div class="match">
-                  <small>Возможная продажа · {reward.sold - reward.confirmed_sold} шт. за {@render money(reward.sold_price - reward.confirmed_revenue)}. Откуда предмет?</small>
-                  <div class="row">
-                    <button disabled={saving} onclick={() => send('attribute', { id: session.id, event_id: reward.event_id, revision: reward.revision, origin: 'loot' })}>Из добычи</button>
-                    <button disabled={saving} onclick={() => send('attribute', { id: session.id, event_id: reward.event_id, revision: reward.revision, origin: 'stock' })}>Из старых запасов</button>
-                  </div>
+                  <small>{sale.legacy ? 'Старая группа продаж: точные сделки не сохранены' : sale.when || 'Возможная продажа'} · {sale.quantity} шт. за {@render money(sale.payout)}. Откуда предмет?</small>
+                  <form class="row" onsubmit={e => {
+                    e.preventDefault();
+                    const qty = sale.legacy || sale.quantity === 1 ? sale.quantity : Number(new FormData(e.currentTarget).get('quantity'));
+                    if (Number.isInteger(qty) && qty >= 1 && qty <= sale.quantity) void send('attribute', {
+                      id: session.id, event_id: reward.event_id, revision: reward.revision,
+                      sale_id: sale.sale_id, origin: 'loot', quantity: qty
+                    });
+                  }}>
+                    {#if sale.quantity > 1 && !sale.legacy}
+                      <label>Штук из добычи<input name="quantity" type="number" min="1" max={sale.quantity} step="1" value={sale.quantity} required disabled={saving}/></label>
+                    {/if}
+                    <button type="submit" disabled={saving}>Из добычи</button>
+                    <button type="button" disabled={saving} onclick={() => send('attribute', {
+                      id: session.id, event_id: reward.event_id, revision: reward.revision,
+                      sale_id: sale.sale_id, origin: 'stock', quantity: 0
+                    })}>Из старых запасов</button>
+                  </form>
+                  {#if sale.quantity > 1 && !sale.legacy}<small>Остальные экземпляры будут учтены как старые запасы.</small>{/if}
+                  {#if sale.legacy}<small>Подтверждай только если вся группа одного происхождения.</small>{/if}
                 </div>
+              {/each}
+              {#if reward.pending_sale_count > reward.pending_sales?.length}
+                <small>Ещё {reward.pending_sale_count - reward.pending_sales.length} продаж после разбора этих.</small>
               {/if}
             {:else}{#if page}<p>Подтверждённых записей пока нет.</p>{/if}{/each}
             <small>Оценка по ценам на момент открытия или подтверждения. В выручку входят только подтверждённые продажи добычи.</small>

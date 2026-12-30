@@ -84,3 +84,49 @@ class Review(TestCase):
             f.call('attribute', event_id='new', revision=revision, origin='loot')
         for method in f.snapshot()['methods']:
             self.assertIsNone(method['actual_per_hour'])
+
+
+    def test_mixed_old_new_per_exchange_partial_and_replay(self):
+        f = self.f
+        f.manual('new', 3)
+        f.now += 3600
+        f.trade('prior-stock', 90)
+        f.trade('new-sale', 12)
+        def pending():
+            return f.call('journal_page', offset=0, pending_offset=0)['rewards'][0]
+        row = pending()
+        self.assertEqual([(p['sale_id'], p['quantity'], p['payout']) for p in row['pending_sales']],
+                         [('prior-stock', 1, 90), ('new-sale', 1, 12)])
+        args = dict(event_id='new', revision=row['revision'], origin='stock', sale_id='prior-stock', quantity=0)
+        f.call('attribute', **args)
+        with self.assertRaises(ValueError):
+            f.call('attribute', **args)
+        row = pending()
+        f.call('attribute', event_id='new', revision=row['revision'], origin='loot', sale_id='new-sale', quantity=1)
+        f.trade('mixed-batch', 50, qty=2)
+        row = pending()
+        self.assertEqual(row['pending_sales'][0]['quantity'], 2)
+        f.call('attribute', event_id='new', revision=row['revision'], origin='loot', sale_id='mixed-batch', quantity=1)
+        self.assertIsNone(f.trade('mixed-batch', 50, qty=2))
+        f.reload()
+        row = pending()
+        self.assertEqual(row['pending_sales'], [])
+        s = f.snapshot()['current']['stats']
+        self.assertEqual((s['confirmed_sold'], s['confirmed_revenue'], s['unsold'], s['actual_per_hour']), (2, 37, 5, 37))
+
+
+    def test_deferred_sale_survives_reserved_capacity_and_restart(self):
+        f = self.f
+        f.manual('one', 1)
+        f.trade('prior-stock', 90)
+        f.trade('real-new', 12)
+        f.reload()
+        row = f.call('journal_page', offset=0, pending_offset=0)['rewards'][0]
+        self.assertEqual([p['sale_id'] for p in row['pending_sales']], ['prior-stock'])
+        f.call('attribute', event_id='one', revision=row['revision'], origin='stock', sale_id='prior-stock')
+        row = f.call('journal_page', offset=0, pending_offset=0)['rewards'][0]
+        self.assertEqual([p['sale_id'] for p in row['pending_sales']], ['real-new'])
+        f.call('attribute', event_id='one', revision=row['revision'], origin='loot', sale_id='real-new')
+        f.reload()
+        s = f.snapshot()['current']['stats']
+        self.assertEqual((s['confirmed_sold'], s['confirmed_revenue'], s['unsold']), (1, 12, 0))
