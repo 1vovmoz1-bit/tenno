@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime, timezone
 import re
 import time
 
@@ -12,7 +13,7 @@ from features.farm_routes import project_routes
 from item_database import CACHE_DIR, _cached_category
 from item_metadata import _normalized_ref
 from item_names import localized_names
-from market_stock import distinct_orders, snapshot_issue
+from market_stock import MAX_INVENTORY_AGE, distinct_orders, snapshot_issue
 from planner import MAX_PRICE_AGE
 from relic_planner_v2.bridge import relic_snapshot
 
@@ -110,11 +111,37 @@ def _sales(stock, token, warnings):
     if not stock or stock.warning:
         return []
     drafts = stock.recommend(token)
-    bundled = {part['key'] for group in stock.groups if group['choice'] for part in group['parts']}
+    grouped = {}
+    for group in stock.groups:
+        if group['choice'] == 'set':
+            grouped[stock.set_items[group['slug']].key] = group
+        elif group['choice'] == 'parts':
+            grouped.update((part['key'], group) for part in group['parts'])
+    emitted = set()
     result = []
     for draft in drafts:
-        # Goals allocate individual assets. Never partially consume a set option.
-        if draft.item_key in bundled or draft.item_key not in stock.rows:
+        group = grouped.get(draft.item_key)
+        if group:
+            if group['slug'] in emitted:
+                continue
+            emitted.add(group['slug'])
+            # Keep either choice from the existing sale planner indivisible. A
+            # set has no extra physical copy: its components are its entire cost.
+            parts = []
+            stamps = [stock.set_items[group['slug']].price_checked]
+            for part in group['parts']:
+                item = stock.items[part['key']]
+                if not item.game_ref.startswith('/Lotus/'):
+                    break
+                parts.append(dict(id=item.game_ref, **localized_names(item), quantity=part['required']))
+                stamps.append(item.price_checked)
+            else:
+                if len({_normalized_ref(p['id']) for p in parts}) == len(parts):
+                    result.append(dict(**localized_names(group), choice=group['choice'], parts=parts,
+                                       price=group['price'] if group['choice']=='set' else group['parts_price'],
+                                       stale=False, expires=min(stamps)+MAX_PRICE_AGE))
+            continue
+        if draft.item_key not in stock.rows:
             continue
         item = stock.items[draft.item_key]
         row = stock.rows[draft.item_key]
@@ -220,7 +247,7 @@ def snapshot(bridge, args):
             if row['listed'] is not None and (not item.market_id or item.game_tradable is False or item.tradable is False):
                 free = max(0, item.quantity - row['listed'] - row['reserved'])
             indexed[_normalized_ref(item.game_ref)].append(dict(row, free=free))
-    for sale in sales:
+    for sale in (part for row in sales for part in row.get('parts', [row])):
         key = _normalized_ref(sale['id'])
         records.setdefault(key, dict(sale, quantity=sum(row['total'] for row in indexed[key]),
                                      kind='item', category=''))
@@ -242,6 +269,11 @@ def snapshot(bridge, args):
                 stack['quantity'] = limit or 0
 
     items = []
+    deadlines = []
+    if not issue:
+        # Use the same timestamp and age policy as the stock verifier.
+        synced_at = datetime.strptime(inventory.synced_utc, '%Y-%m-%d %H:%M UTC').replace(tzinfo=timezone.utc)
+        deadlines.append((synced_at + MAX_INVENTORY_AGE).timestamp())
     for key, record in records.items():
         masteryable = record['kind'] == 'item' and record['category'] in _MASTERY_CATEGORIES
         if key not in needed and not masteryable:
@@ -254,7 +286,10 @@ def snapshot(bridge, args):
         quote = path.get('price') or {}
         stale = bool(quote.get('stale'))
         mastery_status = None if issue else (record.get('mastery') or {}).get('status')
-        sources, relics = _paths(path.get('sources') or record.get('sources') or ())
+        origins = path.get('sources') or record.get('sources') or ()
+        sources, relics = _paths(origins)
+        deadlines.extend(s['expires'] for s in origins if s.get('kind') == 'relic' and s.get('available') is True
+                         and type(s.get('expires')) in (int, float))
         items.append(dict(id=record['id'], kind=kind, **localized_names(record), owned=owned,
                           **_availability(indexed[key], owned, kind, not issue),
                           masteryable=masteryable,
@@ -270,5 +305,6 @@ def snapshot(bridge, args):
     order_expiry = order_record[2] + 300 if order_record and _orders_valid(bridge, order_record) else None
     return dict(items=items, sales=sales, ordersExpire=order_expiry, build=dict(items=list(gear.values()), price_ttl=build['price_ttl']),
                 platinum=None, buyCommitment=commitment, verified=not issue, warnings=warnings,
+                sourceExpires=min(deadlines, default=None),
                 defaultMasteryId=records[mastery]['id'] if mastery in candidates else '',
                 synced=collection['synced'], wispId=records[wisp_key]['id'] if wisp_key else '')

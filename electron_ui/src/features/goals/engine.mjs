@@ -131,6 +131,23 @@ export function plan(data, prefs, build) {
       if (net>=500) { add('info','Цель выполнена','Подтверждённый итог достиг 500 пл.'); return; }
       let gap=500-net;
       for (const row of data.sales) {
+        if (row.parts) {
+          if (!data.verified || expired(row) || !count(row.price) || !row.price || !row.parts.length) continue;
+          const parts=row.parts.map(p=>({item:items.get(p.id),qty:p.quantity}));
+          const short=parts.filter(({item,qty})=>!item || !count(qty) || !qty ||
+            !count(stock.get(item.id)) || stock.get(item.id)<qty);
+          if (short.length) {
+            for (const {item} of short) if (item) conflict(item);
+            continue; // Never debit even one part of a plan that cannot be completed.
+          }
+          for (const {item,qty} of parts) take(item,qty);
+          const scope=row.choice==='set'?'Продать комплект · ':'Продать по частям · ';
+          const detail=parts.map(({item,qty})=>label(item)+' × '+qty).join('; ');
+          add('sell',scope+label(row),detail+'. Возможная выручка '+row.price+' пл.',row);
+          gap-=row.price;
+          if (gap<=0) break;
+          continue;
+        }
         const item=items.get(row.id);
         if (!item || !data.verified || !count(row.quantity) || !row.quantity) continue;
         if (expired(row) || !count(row.price) || !row.price) {

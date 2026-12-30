@@ -79,7 +79,9 @@ export function controller(storage,request) {
     for (const item of data.build?.items || [])
       for (const quote of item.prices || []) if (!quote.stale) expiry.push(quote.at+data.build.price_ttl);
     const now=Date.now()/1000;
-    result.expires=Math.min(...expiry.filter(t=>Number.isFinite(t) && t>now));
+    result.expires=Math.min(...expiry.filter(t=>Number.isFinite(t) && t>now),
+      // Re-read even if a fissure or the inventory expired while IPC was in flight.
+      Number.isFinite(data.sourceExpires)?Math.max(now,data.sourceExpires):Infinity);
     prefs.masteryId=result.masteryId;
     if (storage.getItem(key)!==raw) throw new Error('Цели изменились. Пересчитай план.');
     const next=JSON.stringify(prefs);
