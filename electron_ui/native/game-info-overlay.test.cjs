@@ -21,7 +21,7 @@ test('deprecated order overlay is rejected',()=>{
  assert.equal(gameInfoPayload({kind:'order',name:'Джаху',type:'sell',price:8,quantity:4}),null);
 });
 
-test('game overlay uses trusted textContent and icon path, never order POSTs',()=>{
+function renderOverlay(){
  const html=fs.readFileSync(path.join(__dirname,'game-info-overlay.html'),'utf8');
  const callback={};const elements=new Map();
  function element(id){
@@ -31,6 +31,29 @@ test('game overlay uses trusted textContent and icon path, never order POSTs',()
  const script=html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
  assert.ok(script);
  vm.runInNewContext(script,{window:{tradeOverlay:{onGameInfo(fn){callback.receive=fn;}}},document:{getElementById:element}});
+ return {html,callback,element};
+}
+
+test('resource preview keeps the catalog title and shows the original name only once',()=>{
+ const {callback,element}=renderOverlay();
+ const db=fs.readFileSync(path.join(__dirname,'..','src','ItemDatabase.svelte'),'utf8');
+ const title=db.match(/const title=([^;]+);/)?.[1];
+ const payload=db.match(/showGameInfo\((\{[^}]+\})\)/)?.[1];
+ assert.ok(title && payload);
+ for(const [selected,expected] of [
+   [{category:'Fish',name:'Norg',name_ru:'Норг',search_alias:'Другой вариант'},'Норг'],
+   [{category:'Ores',name:'Pyrol',search_alias:'Пирол'},'Пирол'],
+   [{category:'Gems',name:'Amarast'},'Amarast']
+ ]){
+   const data=vm.runInNewContext(`const title=${title};(${payload})`,{selected});
+   callback.receive(gameInfoPayload(data));
+   assert.equal(element('name').textContent,expected);
+   assert.equal(element('summary').textContent.includes(selected.name),expected!==selected.name);
+ }
+});
+
+test('game overlay uses trusted textContent and icon path, never order POSTs',()=>{
+ const {html,callback,element}=renderOverlay();
  callback.receive(gameInfoPayload({kind:'resource',category:'Fish',name:'<script>alert(1)</script>',zone:'Цетус',habitat:'Море',bait:'',equipment:'Копьё'}));
  assert.match(element('name').textContent,/script/);
  assert.equal(element('money').hidden,true);

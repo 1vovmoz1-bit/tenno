@@ -60,3 +60,104 @@ class GameGuideTest(unittest.TestCase):
                 self.assertEqual(load_mod_russian(['/Lotus/Braton'],file=file,cache_only=True),
                                  {'/lotus/braton':{'name_ru':'Брэйтон'}})
                 network.assert_not_called()
+
+
+class GuideRelicTest(unittest.TestCase):
+    def setUp(self):
+        import threading
+        from electron_bridge import Engine
+        from unittest.mock import Mock
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch('relic_contents.CACHE_DIR', self.root))
+        self.enterContext(patch('electron_bridge.CACHE_DIR', self.root))
+        self.enterContext(patch('relic_planner_v2.bridge.CACHE_DIR', self.root))
+        self.network = self.enterContext(patch('relic_contents.urlopen', side_effect=AssertionError('WFCD')))
+        self.enterContext(patch('core.request_json', side_effect=AssertionError('WFM')))
+        self.database = self.enterContext(patch('item_database.load_database', return_value=([], [])))
+        self.engine = Engine.__new__(Engine)
+        self.engine.lock = threading.RLock()
+        self.engine.catalog = []
+        self.engine.relic_prices = Mock(ttl=100)
+        self.engine.relic_prices.snapshot.return_value = {}
+        self.engine.price_cache = Mock()
+        self.engine.price_cache.get.return_value = None
+
+    def guide(self, **args):
+        return self.engine.item_database(dict(guide_only=True, **args))
+
+    def test_public_relic_catalog_merges_disk_market_cache_and_bundled_requiem(self):
+        rows = [dict(id='1', slug='lith_a1_relic'), dict(id='2', slug='other'),
+                dict(id='3', slug='other_relic', i18n={'en': {'name':'Meso B2 Relic'}})]
+        (self.root / 'market_items.json').write_text(json.dumps(rows))
+        for filename in ('Lith_A1', 'Axi_Z12', 'Neo_Eterna', 'Requiem_V', 'bad'):
+            (self.root / (filename + '.json')).touch()
+        result = self.guide(local_only=True)
+        items = result['items']
+        self.assertEqual(len(items), 8)
+        self.assertEqual(len({r['ref'] for r in items}), 8)
+        self.assertEqual({r['name'] for r in items}, {'Lith A1', 'Meso B2', 'Axi Z12', 'Requiem I',
+                         'Requiem II', 'Requiem III', 'Requiem IV', 'Requiem Eterna'})
+        self.assertTrue(all(r['category'] == 'Relics' and r['search_alias'] and r['name_ru'] for r in items))
+        self.assertTrue(self.guide(known_revision=result['revision'])['unchanged'])
+        (self.root / 'Neo_C3.json').touch()
+        self.assertNotEqual(self.guide(known_revision=result['revision'])['revision'], result['revision'])
+        self.network.assert_not_called()
+        self.engine.snapshot = None
+        self.assertEqual(self.engine.item_database({'local_only':True})['items'], [])
+
+    def test_requiem_tables_use_only_public_fields_without_inventory_or_network(self):
+        eterna = self.guide(guide_relic='Requiem Eterna')
+        self.assertEqual(set(eterna), {'tables'})
+        table, = eterna['tables']
+        self.assertEqual(set(table), {'state', 'rewards'})
+        self.assertEqual(table['state'], 'Unrefinable')
+        self.assertEqual([r['chance'] for r in table['rewards']], [12.5] * 8)
+        self.assertEqual(table['rewards'][0], dict(name_ru='Лок', name_en='Lohk', chance=12.5,
+                                                   price=None, expires=None))
+        legacy = self.guide(guide_relic='Requiem I')['tables']
+        self.assertEqual([row['rewards'][1]['chance'] for row in legacy], [11, 13, 17, 20])
+        self.database.assert_not_called()
+        self.network.assert_not_called()
+        self.engine.relic_prices.schedule.assert_not_called()
+
+    def test_exact_requiem_link_only_and_explicitly_stale_price_is_hidden(self):
+        self.engine.catalog = [dict(id='1', slug='lohk'), dict(id='2', slug='xata', gameRef='/Lotus/Other')]
+        self.engine.relic_prices.snapshot.return_value = dict(sell=7, checked=990, status='stale')
+        with patch('relic_planner_v2.time.time', return_value=1000):
+            rewards = self.guide(guide_relic='Requiem Eterna')['tables'][0]['rewards']
+        self.engine.relic_prices.snapshot.assert_called_once_with('lohk')
+        self.assertTrue(all(row['price'] is None and row['expires'] is None for row in rewards))
+
+    def test_rejects_noncanonical_detail_before_database_or_network(self):
+        for name in (None, 42, [], '../Lith A1', 'Lith A1 Radiant', 'Requiem IIII', 'Neo Eterna', 'Lith A1 '):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.guide(guide_relic=name)
+        self.database.assert_not_called()
+        self.network.assert_not_called()
+
+    def test_one_wfcd_fetch_and_only_current_verified_unit_prices(self):
+        import io
+        self.engine.catalog = [dict(id='1', slug='lex_prime_barrel',
+                                    i18n={'en': {'name':'Lex Prime Barrel'}, 'ru': {'name':'Лекс Прайм: Ствол'}})]
+        self.engine.relic_prices.snapshot.return_value = dict(sell=7, checked=980)
+        self.engine.price_cache.get.return_value = dict(sell=9, timestamp=990)
+        lookup = dict(guide_relic='Lith A1')
+        self.assertEqual(self.guide(**lookup, local_only=True), {'tables': []})
+        drops = {state: [dict(itemName='Lex Prime Barrel', chance=chance)] for
+                 state, chance in [('Intact', 2), ('Radiant', 10)]}
+        self.network.side_effect = [io.BytesIO(json.dumps(dict(tier='Lith', relicName='A1', rewards=drops)).encode())]
+        with patch('relic_planner_v2.time.time', return_value=1000):
+            tables = self.guide(**lookup)['tables']
+            self.assertEqual([t['state'] for t in tables], ['Intact', 'Radiant'])
+            self.assertEqual(tables[1]['rewards'], [dict(name_ru='Лекс Прайм: Ствол', name_en='Lex Prime Barrel',
+                                                         price=9, expires=1090, chance=10)])
+            self.engine.relic_prices.snapshot.assert_called_once_with('lex_prime_barrel')
+            self.engine.price_cache.get.return_value = None
+            for stamp in (900, None, 1001):
+                self.engine.relic_prices.snapshot.return_value = dict(sell=7, checked=stamp)
+                reward = self.guide(**lookup, local_only=True)['tables'][0]['rewards'][0]
+                self.assertIsNone(reward['price'])
+                self.assertIsNone(reward['expires'])
+        self.database.assert_not_called()
+        self.network.assert_called_once()
+        self.engine.relic_prices.schedule.assert_not_called()

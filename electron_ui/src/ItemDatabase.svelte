@@ -173,7 +173,14 @@
         {/if}
         {#if ['Fish','Ores','Gems'].includes(selected.category)}
           <div class="db-overlay-actions">
-            <button onclick={async()=>{const r=await window.tenno.showGameInfo({kind:'resource',category:selected.category,name:selected.name,zone:selected.zone,habitat:selected.habitat,phase:selected.phase,bait:selected.bait,equipment:selected.equipment,rarity:selected.rarity});if(!r?.ok)error=r?.error||'Не удалось открыть оверлей';}}>◇ Открыть справку поверх игры</button>
+            <button onclick={async()=>{
+              const r=await window.tenno.showGameInfo({
+                kind:'resource',category:selected.category,name:title(selected),name_en:selected.name,
+                zone:selected.zone,habitat:selected.habitat,phase:selected.phase,
+                bait:selected.bait,equipment:selected.equipment,rarity:selected.rarity
+              });
+              if(!r?.ok)error=r?.error||'Не удалось открыть оверлей';
+            }}>◇ Открыть справку поверх игры</button>
             <button onclick={()=>window.tenno.closeGameInfo()}>Скрыть</button>
           </div>
         {/if}

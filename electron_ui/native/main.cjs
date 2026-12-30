@@ -7,7 +7,7 @@ const {currencyIconUrls}=require('./relic-currency-assets.cjs');
 const {relicLayout,relicSession}=require('./relic-layout.cjs');
 const rewardSession=relicSession();
 const {gameInfoPayload}=require('./game-info-payload.cjs');
-const {GuideWindow,createGuideReader}=require('./guide-window.cjs');
+const {GuideWindow,createGuideReader,readGuideRelic}=require('./guide-window.cjs');
 const {DEFAULT,GUIDE_DEFAULT,DESK_DEFAULT,rebindHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
@@ -24,7 +24,7 @@ let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOve
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
 let tradeSoundActive=false;
-let worldOverlayWindow=null,worldOverlayTimer=null,worldOverlayBusy=false;
+let worldOverlayWindow=null,worldOverlayTimer=null,worldFocusTimer=null,worldOverlayBusy=false;
 let lastWorldState=null,lastWorldReceived=0;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
 function legacyAllowed(){return !fs.existsSync(legacyProfileBlock());}
@@ -94,28 +94,54 @@ let logHealth={state:'Ожидание EE.log'};
 const engine=new PythonEngine({binary:app.isPackaged?path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe'):null});
 const readGuide=createGuideReader(engine);
 function emit(channel,payload){if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,payload);}
+async function activeGameBounds(){
+  try{
+    const client=await engine.request('game_bounds',{},1000);
+    if(!client)return null;
+    const bounds=screen.screenToDipRect(null,client);
+    if(['x','y','width','height'].every(key=>Number.isFinite(bounds[key])) &&
+        bounds.width>0 && bounds.height>0)return bounds;
+  }catch{ /* A stopped engine or closed game has no verified foreground. */ }
+  return null;
+}
+function hideTradeOverlay(){
+  if(overlayTimer){clearTimeout(overlayTimer);overlayTimer=null;}
+  const win=overlay;overlay=null;
+  if(win&&!win.isDestroyed())win.close();
+}
 function overlayMessage(payload){
   try{
-    if(overlay&&!overlay.isDestroyed())overlay.close();
-    const dims=screen.getPrimaryDisplay().workArea;
-    const win=new BrowserWindow({width:444,height:150,x:dims.x+dims.width-464,y:dims.y+dims.height-178,
+    hideTradeOverlay();
+    const win=new BrowserWindow({width:444,height:150,show:false,transparent:true,hasShadow:false,
+      backgroundColor:'#00000000',
       frame:false,resizable:false,skipTaskbar:true,alwaysOnTop:true,focusable:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'overlay-preload.cjs')}});
     overlay=win;
+    win.setIgnoreMouseEvents(true,{forward:true});
     win.setAlwaysOnTop(true,'screen-saver');
     win.webContents.once('did-finish-load',()=>{
       // One visual banner and one WAV. Ignore late events from replaced windows.
       if(overlay!==win||win.isDestroyed())return;
       win.webContents.send('trade',{...payload,currencyIcons:currencyIconUrls(__dirname,app.isPackaged)});
     });
+    win.once('ready-to-show',async()=>{
+      if(overlay!==win||win.isDestroyed())return;
+      const game=await activeGameBounds();
+      if(overlay!==win||win.isDestroyed())return;
+      try{
+        const dims=(game?screen.getDisplayMatching(game):screen.getPrimaryDisplay()).workArea;
+        win.setPosition(dims.x+dims.width-464,dims.y+dims.height-178);
+        win.showInactive();
+        overlayTimer=setTimeout(()=>{if(overlay===win)hideTradeOverlay();},8500);
+      }catch(err){hideTradeOverlay();emit('health',{state:'Ошибка баннера: '+err.message});}
+    });
     win.loadFile(path.join(__dirname,'overlay.html')).catch(err=>{
+      if(overlay!==win)return;
+      hideTradeOverlay();
       diag.append('trade_audio',{result:'failed',error_type:'overlay_load'});
       emit('notice','Не удалось открыть торговое уведомление: '+err.message);
     });
-    win.showInactive();
-    if(overlayTimer)clearTimeout(overlayTimer);
-    overlayTimer=setTimeout(()=>{if(!win.isDestroyed())win.close();},8500);
-  }catch(err){emit('health',{state:'Ошибка баннера: '+err.message});}
+  }catch(err){hideTradeOverlay();emit('health',{state:'Ошибка баннера: '+err.message});}
 }
 function hideGameInfoOverlay(){
   if(gameInfoTimer){clearTimeout(gameInfoTimer);gameInfoTimer=null;}
@@ -155,14 +181,23 @@ function showGameInfoOverlay(input){
 }
 function hideWorldOverlay(){
   if(worldOverlayTimer){clearTimeout(worldOverlayTimer);worldOverlayTimer=null;}
+  if(worldFocusTimer){clearTimeout(worldFocusTimer);worldFocusTimer=null;}
   const win=worldOverlayWindow;worldOverlayWindow=null;
   if(win&&!win.isDestroyed())win.close();
 }
-async function triggerWorldOverlay(){
+function worldPosition(bounds){
+  if(!bounds||bounds.width<=22||bounds.height<=22)return null;
+  const width=Math.min(610,bounds.width-22),height=Math.min(450,bounds.height-22);
+  return {x:bounds.x+bounds.width-width-12,y:bounds.y+Math.min(70,bounds.height-height),width,height};
+}
+async function triggerWorldOverlay({preview=false}={}){
   if(desk.win||desk.opening)return {ok:false,error:'Открыт торговый стол'};
   if(worldOverlayBusy)return {ok:false,error:'События уже загружаются'};
   worldOverlayBusy=true;
   try{
+    let position=worldPosition(preview?screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea:
+      await activeGameBounds());
+    if(!position)return {ok:false,error:'Warframe не активен'};
     // Worldstate is refreshed by the app already. Reuse that verified snapshot
     // on a hotkey, instead of delaying the game overlay behind an HTTP request.
     let reply={ok:false,data:null};
@@ -173,13 +208,9 @@ async function triggerWorldOverlay(){
       catch(err){diag.append('world_overlay',{result:'unavailable',error_type:String(err?.name||'Error').slice(0,35)});}
       if(reply.ok){lastWorldState=reply.data;lastWorldReceived=Date.now();}
     }
-    const data=safeWorldOverlay(reply.ok?reply.data:{});
     hideWorldOverlay();
-    const bounds=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
-    const width=Math.min(610,bounds.width-22),height=Math.min(450,bounds.height-22);
     const win=new BrowserWindow({
-      x:bounds.x+bounds.width-width-12,y:bounds.y+Math.min(70,Math.max(0,bounds.height-height)),
-      width,height,frame:false,transparent:true,show:false,focusable:false,
+      ...position,frame:false,transparent:true,show:false,focusable:false,
       resizable:false,skipTaskbar:true,alwaysOnTop:true,hasShadow:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,
         preload:path.join(__dirname,'overlay-preload.cjs')}
@@ -188,19 +219,40 @@ async function triggerWorldOverlay(){
     win.setIgnoreMouseEvents(true,{forward:true});
     win.setAlwaysOnTop(true,'screen-saver');
     win.webContents.once('did-finish-load',()=>{
-      if(worldOverlayWindow===win&&!win.isDestroyed())win.webContents.send('game-info',{kind:'world',...data});
+      if(worldOverlayWindow===win&&!win.isDestroyed())
+        win.webContents.send('game-info',{kind:'world',...safeWorldOverlay(reply.ok?reply.data:{})});
     });
-    win.once('ready-to-show',()=>{
+    // Recheck after network/renderer delays and while visible. This window
+    // never takes focus itself, so its blur event cannot detect Alt+Tab.
+    async function updateVisibility(){
+      const current=preview?position:worldPosition(await activeGameBounds());
       if(worldOverlayWindow!==win||win.isDestroyed())return;
-      win.showInactive();
-      // Exactly five seconds from actual visibility, not from file loading.
-      worldOverlayTimer=setTimeout(()=>{if(worldOverlayWindow===win)hideWorldOverlay();},5000);
-    });
+      if(!current){hideWorldOverlay();return;}
+      try{
+        if(Object.keys(current).some(key=>current[key]!==position[key])){
+          win.setBounds(current);
+          position=current;
+        }
+        if(!worldOverlayTimer){
+          win.showInactive();
+          // Exactly five seconds from actual visibility, not from file loading.
+          worldOverlayTimer=setTimeout(()=>{if(worldOverlayWindow===win)hideWorldOverlay();},5000);
+        }
+        if(!preview)worldFocusTimer=setTimeout(updateVisibility,250);
+      }catch(err){
+        hideWorldOverlay();
+        diag.append('world_overlay',{result:'failed',error_type:String(err?.name||'Error').slice(0,40)});
+      }
+    }
+    win.once('ready-to-show',updateVisibility);
     void win.loadFile(path.join(__dirname,'world-overlay.html')).catch(err=>{
       diag.append('world_overlay',{result:'failed',reason:String(err?.name||'Error').slice(0,40)});
       if(worldOverlayWindow===win)hideWorldOverlay();
     });
     return {ok:true,hotkey:shortcuts.world.key,source:reply.ok?'live':'unavailable'};
+  }catch(err){
+    hideWorldOverlay();
+    return {ok:false,error:'Не удалось открыть оверлей циклов'};
   }finally{worldOverlayBusy=false;}
 }
 const guide=new GuideWindow({BrowserWindow,
@@ -217,7 +269,7 @@ const desk=createDesk({BrowserWindow,engine,screen,
   beforeShow:()=>{
     hideWorldOverlay();
     hideGameInfoOverlay();
-    if(overlay&&!overlay.isDestroyed())overlay.close();
+    hideTradeOverlay();
   },
   blocked:()=>!!(guide.opening||guide.win||relicOverlay||relicHotkeyBusy||worldOverlayBusy),
   onError:error=>emit('notice','Торговый стол: '+error.message)
@@ -567,9 +619,14 @@ app.whenReady().then(()=>{
     try{return {ok:true,data:await readGuide(localOnly,revision)};}
     catch{return {ok:false,error:'Не удалось прочитать справочник. Проверь подключение к движку.'};}
   });
+  ipcMain.handle('guide-relic',async(event,name)=>{
+    if(!guide.owns(event.sender))return {ok:false,error:'Нет доступа'};
+    try{return {ok:true,data:await readGuideRelic(engine,name)};}
+    catch{return {ok:false,error:'Таблица наград недоступна'};}
+  });
   ipcMain.handle('guide-close',event=>{if(guide.owns(event.sender))guide.close();});
   ipcMain.handle('world-overlay-show',event=>event.sender===mainWindow?.webContents?
-    triggerWorldOverlay():{ok:false,error:'Нет доступа'});
+    triggerWorldOverlay({preview:true}):{ok:false,error:'Нет доступа'});
   ipcMain.handle('game-info-show',(event,data)=>event.sender===mainWindow?.webContents?
     showGameInfoOverlay(data):{ok:false,error:'Оверлей недоступен'});
   ipcMain.handle('game-info-close',event=>{
@@ -705,7 +762,7 @@ app.on('before-quit',()=>{
   guide.close();
   hideWorldOverlay();
   desk.close();engine.stop();
-  if(overlayTimer)clearTimeout(overlayTimer);
+  hideTradeOverlay();
   hideRelicOverlay();
 });
 app.on('window-all-closed',()=>app.quit());

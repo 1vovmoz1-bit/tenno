@@ -101,3 +101,21 @@ test('guide revisions share only compatible reads, failures can retry, unknown r
   requests[2].resolve({items:[{name:'Жезл'}],revision:a});
   assert.deepEqual((await retry).items,[{name:'Жезл'}]);
 });
+test('guide-only relic search and bounded read-only reward request',async()=>{
+  const {guideCategories,categories,searchCatalog}=await import('../src/catalog-search.mjs');
+  assert.ok(guideCategories.some(([key])=>key==='Relics'));
+  assert.ok(!categories.some(([key])=>key==='Relics'));
+  const relic={category:'Relics',name:'Requiem Eterna',name_ru:'Реквием Этерна',
+    search_alias:'Реликвия Реквием Этерна Requiem Eterna Relic'};
+  const lith={category:'Relics',name:'Lith A1',name_ru:'Лит A1'};
+  assert.deepEqual(searchCatalog([lith,relic],'Лит А1','all'),[lith]);
+  for(const term of ['Этерна','requiem','Requiem Eterna Relic','Реликвия Реквием Этерна'])
+    assert.deepEqual(searchCatalog([relic],term,'Relics'),[relic]);
+  const {readGuideRelic}=require('./guide-window.cjs');
+  const calls=[];
+  const engine={request:async(cmd,args)=>{calls.push([cmd,args]);return {tables:[],owned:3};}};
+  for(const name of ['../Lith A1','Requiem IX',null, ['Lith A1']])
+    await assert.rejects(readGuideRelic(engine,name));
+  assert.deepEqual(await readGuideRelic(engine,relic.name),{tables:[]});
+  assert.deepEqual(calls,[['item_database',{guide_only:true,guide_relic:relic.name}]]);
+});

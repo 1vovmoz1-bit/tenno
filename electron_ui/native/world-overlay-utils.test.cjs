@@ -42,3 +42,42 @@ test('five-second overlay presents only server deadlines and prioritized fissure
  assert.match(main,/setIgnoreMouseEvents\(true,\{forward:true\}\)/);
  assert.doesNotMatch(html,/fetch\(|\.play\(/);
 });
+test('expired or missing deadlines never preserve a claimed current phase',()=>{
+  const now=1900000000;
+  for(const expiry of [now-1,now,null,undefined,'broken',Infinity]){
+    const [cycle]=safeWorldOverlay({cycles:[{key:'earth',state:'День',expiry}]},now).cycles;
+    assert.equal(cycle.expiry,null);
+    assert.equal(cycle.state,'Неизвестно');
+  }
+  const [fresh]=safeWorldOverlay({cycles:[{key:'earth',state:'Ночь',expiry:now+5}]},now).cycles;
+  assert.equal(fresh.state,'Ночь');
+  const [unverified]=safeWorldOverlay({cycles:[{key:'cambion',state:'Нет данных',expiry:now+5}]},now).cycles;
+  assert.equal(unverified.expiry,null);
+});
+test('a cycle and fissure expiring while visible lose their phase and row',()=>{
+ const script=fs.readFileSync(path.join(__dirname,'world-overlay.html'),'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+ let receive,tick,ms=1900000000250;
+ function node(){
+   return {children:[],classList:{add(){}},get childElementCount(){return this.children.length;},
+     append(...items){this.children.push(...items);for(const item of items)item.parent=this;},
+     prepend(item){this.children.unshift(item);},replaceChildren(){this.children=[];},
+     remove(){this.parent.children.splice(this.parent.children.indexOf(this),1);}};
+ }
+ const nodes={cycles:node(),fissures:node(),columns:node()};
+ require('node:vm').runInNewContext(script,{
+   Date:{now:()=>ms},window:{tradeOverlay:{onGameInfo:fn=>{receive=fn;}}},
+   document:{getElementById:id=>nodes[id],createElement:node},
+   setTimeout(fn,delay){tick=()=>{ms+=delay;fn();};},clearTimeout(){}
+ });
+ const expiry=Math.floor(ms/1000)+1;
+ receive({kind:'world',...safeWorldOverlay({cycles:[{key:'earth',state:'День',expiry}],
+   fissures:[{tier:'Омния',expiry}]},expiry-1)});
+ const [,phase,time]=nodes.cycles.children[0].children;
+ assert.equal(phase.textContent,'День');
+ assert.equal(nodes.fissures.children[0].className,'fissure');
+ tick();
+ assert.equal(phase.textContent,'Неизвестно');
+ assert.equal(time.textContent,'—');
+ assert.equal(nodes.fissures.children[0].className,'empty');
+ assert.equal(nodes.columns.hidden,true);
+});

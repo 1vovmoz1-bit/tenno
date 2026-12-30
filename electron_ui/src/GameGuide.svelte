@@ -2,7 +2,9 @@
   import RelicSources from './RelicSources.svelte';
   import {onMount, tick} from 'svelte';
   import {sanitizeModCardText} from './mod-card-theme.mjs';
-  import {categories, catalogImage, searchCatalog} from './catalog-search.mjs';
+  import GuideRewards from './GuideRewards.svelte';
+  import {relicArt} from './relic-art.mjs';
+  import {guideCategories as categories, catalogImage, searchCatalog} from './catalog-search.mjs';
 
   let query=$state(''), category=$state('all'), items=$state.raw([]), position=$state(0);
   let missing=$state([]), revision='';
@@ -23,6 +25,20 @@
     ['Переработка',item.refinement]
   ].filter(([,value])=>value) : []);
   function reset(){position=0;expanded=false;if(list)list.scrollTop=0;}
+  function page(direction){
+    const next=start+direction*8;
+    if(next<0 || next>=results.length)return;
+    position=next;expanded=false;list.scrollTop=0;search.focus();
+  }
+  let lastWheel=-Infinity;
+  function wheel(event){
+    if(event.ctrlKey || !event.deltaY)return;
+    const down=event.deltaY>0;
+    if(down ? list.scrollTop+list.clientHeight<list.scrollHeight-1 : list.scrollTop>1)return;
+    if(event.timeStamp-lastWheel<200)return;
+    lastWheel=event.timeStamp;
+    page(down?1:-1);
+  }
   function applyCatalog(data){
     missing=data.failed;
     if(data.unchanged && data.revision===revision)return;
@@ -64,14 +80,14 @@
     return ()=>{disposed=true;};
   });
   async function openDetails(index){
-    position=index;expanded=true;
+    position=index;expanded=true;details.scrollTop=0;
     await tick();details?.focus();
   }
   async function keydown(event){
     if(event.key==='Escape'){event.preventDefault();window.gameGuide.close();return;}
     if(event.altKey || event.ctrlKey || event.metaKey || event.isComposing)return;
     const target=event.target;
-    if(target!==search && !list?.contains(target))return;
+    if(target!==search && target!==details && !list?.contains(target))return;
     if(!shown.length)return;
     const move=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0;
     if(move){
@@ -106,8 +122,12 @@
  </div>
  <div class="columns">
   <section class="matches">
-   <div class="section-title">Предметы <span>{results.length>8?(start+1)+'–'+(start+shown.length)+' / '+results.length:results.length}</span></div>
-   <div id="matches" role="listbox" aria-label="Результаты поиска" bind:this={list}>
+   <div class="section-title">
+    {#if results.length>8}<button aria-label="Предыдущая страница" disabled={!start} onclick={()=>page(-1)}>‹</button>{:else}Предметы{/if}
+    <span>{results.length>8?(start+1)+'–'+(start+shown.length)+' / '+results.length:results.length}</span>
+    {#if results.length>8}<button aria-label="Следующая страница" disabled={start+8>=results.length} onclick={()=>page(1)}>›</button>{/if}
+   </div>
+   <div id="matches" onwheel={wheel} role="listbox" aria-label="Результаты поиска" bind:this={list}>
     {#each shown as row,index (row.ref)}
      <button role="option" aria-selected={row===item} id={'match-'+(start+index)} tabindex="-1" class:current={row===item} onclick={()=>openDetails(start+index)}>
       <i class="mark" aria-hidden="true"></i>
@@ -126,14 +146,22 @@
      {#key item.ref}
       <div class="artwell" class:wide={item.category==='Primary'||item.category==='Melee'||item.category==='Secondary'} data-cat={item.category}>
        <div class="itemhead"><small>{labels.get(item.category)}</small><h1>{title}</h1>{#if title!==item.name}<span>{item.name}</span>{/if}</div>
-       {#if catalogImage(item.image)}
+       {#if item.category==='Relics'}
+        <div class="specimen"><img src={relicArt(item)} alt=""/></div>
+       {:else if catalogImage(item.image)}
         {#key item.image}
          <div class="specimen"><img decoding="async" src={catalogImage(item.image)} alt="" onerror={e=>e.currentTarget.hidden=true}/></div>
         {/key}
        {/if}
       </div>
       <div class="copy">
-       {#if fields.length}
+       {#if item.category==='Relics'}
+        {#if expanded}
+         <GuideRewards name={item.name}/>
+        {:else}
+         <button class="show-rewards" onclick={()=>openDetails(position)}>Показать награды <kbd>Enter</kbd></button>
+        {/if}
+       {:else if fields.length}
         <dl>{#each fields as [label,value] (label)}
          <div><dt><i class="glyph" data-icon={label} aria-hidden="true"></i>{label}</dt><dd>{value}</dd></div>
         {/each}</dl>

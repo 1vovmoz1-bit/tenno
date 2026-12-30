@@ -623,6 +623,10 @@ class Engine:
         from item_database import guide_catalog, load_database, market_links, with_progress
         # Public WFCD read-only catalog; never modify trading inventory.
         local_only = args.get('local_only') is True
+        guide = args.get('guide_only') is True
+        if guide and 'guide_relic' in args:
+            from relic_planner_v2.bridge import guide_relic_tables
+            return guide_relic_tables(self, args['guide_relic'], local_only=local_only)
         stale = []
         rows, failed = load_database(refresh=args.get('refresh') is True, local_only=local_only, stale=stale)
         # Reuse the existing WFCD Russian locale pack, keyed by canonical asset ID.
@@ -638,12 +642,14 @@ class Engine:
                 row['description_ru'] = localized.get('description_ru') or ''
         with self.lock:
             market = self.catalog  # installed as a whole; never mutated in place
-            snapshot = self.snapshot
+            snapshot = None if guide else self.snapshot
         # Reuse public WFM disk cache if the asynchronous warmup is pending.
         if not market:
             market = read_catalog_cache(CACHE_DIR)[0] or []
         rows = market_links(rows, market)
-        if args.get('guide_only') is True:
+        if guide:
+            from relic_planner_v2.bridge import guide_relic_rows
+            rows.extend(guide_relic_rows(market))
             return guide_catalog(rows, args.get('known_revision'), failed, stale)
         rows, known = with_progress(rows, snapshot)
         return {'items': rows, 'failed': failed, 'stale': sorted(stale), 'progress_known': known,
