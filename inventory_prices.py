@@ -6,6 +6,7 @@ only validated WFM slugs and pricing variants (rank / requiem charges).
 from __future__ import annotations
 
 import json
+from math import isfinite
 import os
 import threading
 import time
@@ -19,7 +20,8 @@ MAX_STALE_AGE = 7 * 86400
 
 
 class InventoryPriceCache:
-    def __init__(self, path: Path | None = None, now=time.time):
+    def __init__(self, path: Path | None = None, now=time.time, *, on_update=None):
+        self.on_update = on_update
         self.path = path or (CACHE_DIR / 'inventory_prices_v1.json')
         self.now = now
         self.lock = threading.RLock()
@@ -44,7 +46,9 @@ class InventoryPriceCache:
         return f'{source}:{slug}|r:{item.rank if item.rank is not None else "-"}|c:{item.charges if item.charges is not None else "-"}'
 
     def get(self, item, *, fresh=False):
-        key = self.key(item)
+        return self.get_key(self.key(item), fresh=fresh)
+
+    def get_key(self, key, *, fresh=False):
         if key is None:
             return None
         with self.lock:
@@ -52,7 +56,7 @@ class InventoryPriceCache:
             if not isinstance(row, dict):
                 return None
             timestamp = row.get('timestamp')
-            if type(timestamp) not in (int, float) or timestamp > self.now() + 120:
+            if type(timestamp) not in (int, float) or not isfinite(timestamp) or timestamp > self.now() + 120:
                 return None
             age = self.now() - timestamp
             empty = row.get('sell') is None and row.get('buy') is None
@@ -64,7 +68,10 @@ class InventoryPriceCache:
                 return None
             for field in ('sell', 'buy'):
                 price = row.get(field)
-                if price is not None and (type(price) not in (int,float) or price < 0):
+                if price is not None and (type(price) not in (int,float) or not isfinite(price) or price < 0):
+                    return None
+                size = row.get(field + '_per_trade', 1)
+                if type(size) is not int or size <= 0:
                     return None
             return dict(row)
 
@@ -100,3 +107,5 @@ class InventoryPriceCache:
                 os.replace(tmp,self.path)
             finally:
                 tmp.unlink(missing_ok=True)
+        if self.on_update:
+            self.on_update()

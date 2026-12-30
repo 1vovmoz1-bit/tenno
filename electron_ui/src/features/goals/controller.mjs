@@ -1,5 +1,6 @@
+import {loadout} from '../build-completeness/equipment.mjs';
 import {call} from '../planning-bridge.mjs';
-import {openLibrary} from '../build-completeness/model.mjs';
+import {indexIds,openLibrary,resolveBuildIds,validate} from '../build-completeness/model.mjs';
 import {createCollectionAdapter} from '../collection-crafting/adapter.mjs';
 import {ids,plan,sessionAction} from './engine.mjs';
 
@@ -64,7 +65,7 @@ export function controller(storage,request) {
     prefs.buildId=change.buildId || prefs.buildId || saved[0]?.id || '';
     prefs.masteryId=change.masteryId || prefs.masteryId;
     const build=saved.find(r=>r.id===prefs.buildId)?.build;
-    if (build) args.build=build;
+    if (build) args.build=loadout(build);
     args.masteryId=prefs.masteryId;
     if (moneyAction) await request('goal_money',{action:moneyAction});
     if (base?.versions) args.known=base.versions;
@@ -83,7 +84,7 @@ export function controller(storage,request) {
     const local=JSON.stringify([prefs,saved,libraryIssue,storage.getItem('tenno.collection.mastery.v1.desktop')]);
     const nextSignature=reply.versions && JSON.stringify([local,reply.versions,reply.finance,
       reply.warnings,reply.buyCommitment,reply.verified,reply.ordersExpire,reply.sourceExpires,reply.synced,
-      reply.defaultMasteryId,reply.wispId]);
+      reply.defaultMasteryId,reply.wispId,reply.buildInvalid]);
     if (!Object.keys(change).length && nextSignature && signature===nextSignature && last.expires>Date.now()/1000
         && storage.getItem(key)===raw) {
       if (base.hourly!==reply.hourly) {
@@ -100,7 +101,21 @@ export function controller(storage,request) {
     else if (!build && prefs.buildId) data.warnings.push('Выбранный билд удалён. Выбери другой.');
     await applyMarks(data,storage);
     prefs.masteryId ||= data.defaultMasteryId || '';
-    const result=plan(data,prefs,reply.buildInvalid ? undefined : build);
+    let checkedBuild=reply.buildInvalid ? undefined : build;
+    if (checkedBuild?.equipment.some(gear=>gear.setup || gear.slots.some(slot=>Object.hasOwn(slot,'original')))) {
+      // IPC still sends v1 gameplay fields. Recheck the full saved v2 setup
+      // against the returned catalog; never silently strip rank/forma rules.
+      const rows=data.build?.items ?? [];
+      try {
+        checkedBuild=resolveBuildIds(structuredClone(checkedBuild),indexIds(rows));
+        validate(checkedBuild,new Map(rows.map(item=>[item.id,item])));
+      } catch {
+        checkedBuild=undefined;
+      }
+    }
+    if (build && !checkedBuild)
+      data.warnings.push('Выбранный билд не прошёл проверку актуального каталога. Исправь его в разделе «Билды».');
+    const result=plan(data,prefs,checkedBuild);
     // Recalculate from local data only when a previously usable quote or order expires.
     const expiry=[];
     for (const row of [...data.sales,...data.items]) {

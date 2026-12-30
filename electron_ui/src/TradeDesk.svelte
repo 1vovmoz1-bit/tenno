@@ -112,7 +112,7 @@
 <div id="guide">
  <main class="desk">
   <header>
-    <div class="identity"><i class="regalia"></i>
+    <div class="identity" title="Перетащите за шапку, чтобы переместить окно"><i class="regalia"></i>
       <div><small>Tenno Trade <i></i> Warframe Market</small><h1 class="archive">Торговый стол</h1></div>
     </div>
     <div class="tools"><button disabled={busy} onclick={toggle}>{settings?'Назад':'Звук и ответы'}</button>

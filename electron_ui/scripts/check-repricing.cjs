@@ -1,6 +1,6 @@
 'use strict';
 // Run with Electron after vite build. Real renderer/preload, local IPC fixtures, no WFM session.
-const {app, BrowserWindow, ipcMain} = require('electron');
+const {app, BrowserWindow, ipcMain, session} = require('electron');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -16,25 +16,47 @@ const personal = {revenue: 90, expenses: 33, cash_flow: 57, realized_profit: 28,
   sales: [{name: 'Деталь Прайм', count: 1, known_sales: 1, cost_of_sales: 22, realized_profit: 28},
     {name: 'Усиление', count: 1, known_sales: 0, cost_of_sales: null, realized_profit: null}]};
 const writes = [];
-for (const channel of ['health', 'overlay-hotkey-get', 'desk-hotkey-get', 'guide-hotkey-get'])
-  ipcMain.handle(channel, () => ({}));
+let unexpected;
+ipcMain.handle('health', () => ({}));
+ipcMain.handle('ocr-hotkey-get', () => ({ok:true,active:true,hotkey:'Control+Shift+R'}));
 ipcMain.handle('api-call', (_, command, args) => {
-  let data = {};
-  if (command === 'status') data = state;
-  if (command === 'stats') data = {personal, history: []};
-  // Торговля opens the public market first; give that landing screen its own empty catalog.
-  if (command === 'market_search') data = {items: [], categories: [], total: 0, offset: 0, stale: false};
-  if (command === 'market_preview') {
-    assert.deepEqual(args, {action: 'reprice', id: 'mine'});
-    data = {ticket: 'review', summary: item.display_name, advice: {side: 'sell', old_price: 66,
-      proposed_price: 40, threshold: 36, expected: 40, quantity: 6, per_trade: 2,
-      reason: 'Учтены три предложения', eligible: true, median: 18, coverage: 5, liquidity: 4}};
+  let data;
+  try {
+    if (command === 'status') { assert.deepEqual(args, {}); data = state; }
+    else if (command === 'world') { assert.deepEqual(args, {}); data = {cycles:[],fissures:[]}; }
+    else if (command === 'inventory') {
+      assert.deepEqual(args, {summary_only:true,valuation_only:true});
+      data = {valuation:{totalItems:0,totalUnits:0,pricedItems:0,unpricedItems:0,value:0,top:[],byCategory:[],
+        freshItems:0,staleItems:0,coverage:null,oldestPrice:null,newestPrice:null,freshMinutes:30,nextChange:null},
+        state:{inventory_count:0,verified:false,cached_inventory:false}};
+    }
+    else if (command === 'stats') {
+      assert.deepEqual(args, {period:'30d'}); data = {personal, history: []};
+    }
+    // Торговля opens the public market first; give that landing screen its own empty catalog.
+    else if (command === 'market_search') {
+      assert.deepEqual(args,{query:'',category:'all',offset:0,limit:32,force:false});
+      data = {items: [], categories: [], total: 0, offset: 0, stale: false};
+    }
+    else if (command === 'orders') { assert.deepEqual(args, {}); data={orders:[item],state}; }
+    else if (command === 'order_market') {
+      assert.deepEqual(args,{id:'mine'}); data={sell_orders:[],buy_orders:[]};
+    }
+    else if (command === 'market_preview') {
+      assert.deepEqual(args, {action: 'reprice', id: 'mine'});
+      data = {ticket: 'review', summary: item.display_name, advice: {side: 'sell', old_price: 66,
+        proposed_price: 40, threshold: 36, expected: 40, quantity: 6, per_trade: 2,
+        reason: 'Учтены три предложения', eligible: true, median: 18, coverage: 5, liquidity: 4}};
+    }
+    else if (command === 'market_confirm') {
+      assert.deepEqual(args,{ticket:'review',confirmed:true});
+      assert.equal(writes.length,0);
+      writes.push(args); item.platinum=40; data={orders:[item],state};
+    }
+    else throw Error('Unexpected request: '+command);
+  } catch (error) {
+    unexpected={command,args}; throw error;
   }
-  if (command === 'market_confirm') {
-    writes.push(args);
-    item.platinum = 40;
-  }
-  if (command === 'orders' || command === 'market_confirm') data = {orders: [item], state};
   return {ok: true, data};
 });
 
@@ -84,11 +106,13 @@ async function check(width, height) {
     const table = document.querySelector('.tt-journal-table');
     return table.rows[2].cells[3].innerText.trim() === '—' && table.offsetWidth <= table.parentElement.clientWidth;
   })()`), true);
+  assert.equal(unexpected,undefined);
   console.log('Repricing and finance passed in Electron', process.versions.electron, process.platform, width, height);
   win.destroy();
 }
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
+  session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_,done)=>done({cancel:true}));
   await check(1080, 680);
   await check(1480, 890);
   app.exit(0);

@@ -30,7 +30,7 @@ from snapshot_cache import save_last_snapshot, load_last_snapshot, last_sale_tim
 from item_metadata import apply_item_metadata, resolve_metadata, _normalized_ref
 from item_names import apply_names, localized_names
 from market_media import market_media
-from inventory_paging import inventory_names, query_inventory
+from inventory_paging import InventoryValuation, inventory_names, query_inventory
 from riven_instances import display_rivens
 from inventory_media import build_parent_art_index, inventory_art_candidates, mod_display_metadata
 from categories import item_category, is_requiem_mod
@@ -150,7 +150,8 @@ class Engine:
         self._mod_ru_next_retry = 0
         self._mod_ru_catalog_ready = False
         self.items = []
-        self.price_cache = InventoryPriceCache()
+        self.price_cache = InventoryPriceCache(on_update=lambda: send({'event': 'valuation_changed'}))
+        self.valuation = InventoryValuation(CACHE_DIR / 'inventory_valuation_v1.json')
         self.public_order_market = PublicOrderMarket()
         self._price_queue = queue.Queue()
         self._price_priority = queue.Queue()
@@ -556,6 +557,17 @@ class Engine:
 
     def inventory(self, args=None):
         with self.lock:
+            if args and args.get('valuation_only') is True:
+                items, catalog = self.items, self.catalog
+                if not catalog and items:
+                    # Startup may race the background catalog warmup. Keep this read local.
+                    catalog, _ = read_catalog_cache(CACHE_DIR)
+                    if catalog:
+                        items = [copy(item) for item in items]
+                        attach_catalog(items, catalog, metadata=self.metadata)
+                stats = self.valuation.calculate(items, self.metadata, self.price_cache,
+                                                 bound=bool(catalog))
+                return {'valuation': stats, 'state': self.state()}
             result = query_inventory(self.items, args or {}, lambda item: self._row(item, details=False),
                                      metadata=self.metadata)
             return {**result, 'state': self.state()}
@@ -728,9 +740,20 @@ class Engine:
                 revision = self._database_revision = getattr(self, '_database_revision', 0) + 1
         stale = []
         rows, failed = load_database(refresh=args.get('refresh') is True, local_only=local_only, stale=stale)
+        with self.lock:
+            market = self.catalog  # installed as a whole; never mutated in place
+            snapshot = None if guide else self.snapshot
+        # Reuse public WFM disk cache if the asynchronous warmup is pending.
+        if not market:
+            market = read_catalog_cache(CACHE_DIR)[0] or []
         # Reuse the existing WFCD Russian locale pack, keyed by canonical asset ID.
         from mod_localization import load_mod_russian
         refs = [_normalized_ref(row['ref']) for row in rows if row['ref'].startswith('/Lotus/')]
+        translations = {}
+        if guide:
+            refs.extend(_normalized_ref(entry['gameRef']) for entry in market
+                        if isinstance(entry, dict) and isinstance(entry.get('gameRef'), str)
+                        and entry['gameRef'].startswith('/Lotus/'))
         if refs:
             translations = load_mod_russian(refs, cache_only=local_only or bool(failed) or bool(stale))
             for row in rows:
@@ -739,16 +762,12 @@ class Engine:
                     row['name_ru'] = localized['name_ru']
                 # Exact game ID only. Keep the original name for EN search and WFM.
                 row['description_ru'] = localized.get('description_ru') or ''
-        with self.lock:
-            market = self.catalog  # installed as a whole; never mutated in place
-            snapshot = None if guide else self.snapshot
-        # Reuse public WFM disk cache if the asynchronous warmup is pending.
-        if not market:
-            market = read_catalog_cache(CACHE_DIR)[0] or []
         rows = market_links(rows, market)
         if guide:
+            from item_database import extend_guide_market
             from relic_planner_v2.bridge import guide_relic_rows
             rows.extend(guide_relic_rows(market))
+            extend_guide_market(rows, market, translations)
             return guide_catalog(rows, args.get('known_revision'), failed, stale)
         view = DatabaseView(revision, rows, failed, stale, snapshot)
         with self.lock:
@@ -778,18 +797,25 @@ class Engine:
         # Import time, file mtime, and a changed digest are not evidence of
         # new stock. Retain the cutoff even after a newer sync (rollback).
         with self._sales_lock, self.lock:
+            cutoff = self._sales_changed_at
+            dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
+                     or cutoff < 0 or (cutoff > 0 and not cutoff < snapshot.game_sync <= time.time()))
+            previous = (self.items, self.snapshot, getattr(self, '_restored_inventory', False),
+                        getattr(self, '_sales_dirty', False))
+            self.items = snapshot.items
             self.snapshot = snapshot
             self._restored_inventory = False
+            self._sales_dirty = dirty
+            try:
+                self._bind_catalog()
+                result = self._inventory_result(args)
+                result['rivens'] = display_rivens(snapshot.rivens, self.metadata) if snapshot.verified_for_trading else []
+                if snapshot.verified_for_trading:
+                    save_last_snapshot(snapshot)
+            except Exception:
+                self.items, self.snapshot, self._restored_inventory, self._sales_dirty = previous
+                raise
             self._clear_plan()
-            cutoff = self._sales_changed_at
-            self._sales_dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
-                                 or cutoff < 0 or (cutoff > 0 and not cutoff < snapshot.game_sync <= time.time()))
-            self.items = snapshot.items
-            self._bind_catalog()
-            if snapshot.verified_for_trading:
-                save_last_snapshot(snapshot)
-        result = self._inventory_result(args)
-        result['rivens'] = display_rivens(snapshot.rivens, self.metadata) if snapshot.verified_for_trading else []
         # Both helper sync and file import replace stock. The desk re-reads its selected request.
         send({'event': 'inventory_changed'})
         return result
@@ -1465,7 +1491,7 @@ class Engine:
         if platform.system() != 'Windows':
             raise ValueError('Сканирование экрана работает только на Windows')
         if not is_warframe_foreground():
-            raise ValueError('Для сканирования открой Warframe и нажми Ctrl+Shift+R')
+            raise ValueError('Для сканирования открой Warframe и нажми сочетание для OCR наград')
         verify_ocr_runtime()
         with self._relic_lock:
             if self.relic_monitor is None and self._manual_monitor is None:

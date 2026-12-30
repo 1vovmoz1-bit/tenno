@@ -21,9 +21,10 @@ export function makeInventoryPager({call,apply,failed,queue=setTimeout,cancel=cl
   }
   return {
     setQuery(next){
-      const debounce=!!query && query.keyword!==next.keyword;
+      const debounce=!!query && !!next && query.keyword!==next.keyword;
       query=next;revision++;pendingPage=true;pendingQuotes.clear();
       cancel(timer);cancel(quoteTimer);quoteTimer=null;
+      if(!next){pendingPage=false;return;}
       timer=queue(()=>{timer=null;void fetchPage();},debounce?100:0);
     },
     quotesChanged(patch){

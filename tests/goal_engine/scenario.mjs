@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {controller} from '../../electron_ui/src/features/goals/controller.mjs';
 import {plan,ids} from '../../electron_ui/src/features/goals/engine.mjs';
-import {openLibrary} from '../../electron_ui/src/features/build-completeness/model.mjs';
+import {indexIds,openLibrary,resolveBuildIds,validate} from '../../electron_ui/src/features/build-completeness/model.mjs';
+import {loadout} from '../../electron_ui/src/features/build-completeness/equipment.mjs';
 import api from '../../electron_ui/native/api-commands.cjs';
 
 const [first,second]=JSON.parse(readFileSync(0,'utf8'));
@@ -91,3 +92,41 @@ model=await explicit({startMoney:true});
 assert.ok(!goal('money').notStarted);
 await explicit();
 assert.deepEqual(order,['goal_snapshot','goal_money','goal_snapshot','goal_snapshot']);
+
+// The v1 IPC projection cannot validate a v2 rank/setup after catalog changes.
+const oldGear={id:'/Lotus/StoreItems/Weapons/Ranked',kind:'equipment',group:'Primary',
+  tags:[],accepts:['rifle'],sockets:[],max_capacity:80,free:1,
+  stacks:[{rank:null,quantity:1}]};
+const ranked={name:'Ранговый билд',equipment:[{id:oldGear.id,capacity:40,slots:[],
+  setup:{rank:40,mastery:0,boosted:false,forma:5}}]};
+const isolated=new Map();
+const localStorage={getItem:k=>isolated.get(k)??null,setItem:(k,v)=>isolated.set(k,v)};
+const savedRanked=openLibrary(localStorage).save('',ranked,new Map([[oldGear.id,oldGear]]));
+const savedBytes=localStorage.getItem('tenno.builds.v1');
+const rankedData=structuredClone(second);
+rankedData.items.push(oldGear);
+rankedData.build={items:[oldGear]};
+rankedData.buildInvalid=false;
+let currentRanked=rankedData;
+const rankedController=controller(localStorage,async (cmd,args)=>{
+  assert.equal(cmd,'goal_snapshot');
+  assert.deepEqual(args.build,loadout(ranked));
+  return structuredClone(currentRanked);
+});
+const ready=await rankedController({buildId:savedRanked});
+assert.equal(ready.goals.find(g=>g.id==='build').done,1);
+const newGear={...oldGear,id:'/Lotus/Weapons/Ranked',max_capacity:60};
+const newCatalog=new Map([[newGear.id,newGear]]);
+const normalized=resolveBuildIds(structuredClone(ranked),indexIds([newGear]));
+assert.doesNotThrow(()=>validate(loadout(normalized),newCatalog));
+assert.throws(()=>validate(normalized,newCatalog));
+currentRanked={...rankedData,items:rankedData.items.map(row=>row.id===oldGear.id?newGear:row),
+  build:{items:[newGear]}};
+const rejected=await rankedController();
+const rejectedBuild=rejected.goals.find(g=>g.id==='build');
+assert.equal(rejectedBuild.done,null);
+assert.equal(rejectedBuild.total,null);
+assert.ok(rejectedBuild.actions.every(row=>row.kind==='info'));
+assert.ok(rejected.warnings.some(w=>w.includes('Выбранный билд не прошёл проверку')));
+assert.equal(rejected.buildId,savedRanked);
+assert.equal(localStorage.getItem('tenno.builds.v1'),savedBytes);

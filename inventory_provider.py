@@ -30,16 +30,18 @@ class InventorySourceError(RuntimeError):
     pass
 
 
-# A helper exit code alone does not prove that the user is on a mission;
-# this is the tested recovery path for a missing snapshot.
-ORBITER_MODS_HINT = (
-    'Не удалось получить инвентарь. Вернись на Орбитер, открой «Моды», '
-    'дождись появления списка модов и повтори синхронизацию.'
-)
+# Upstream main.cpp (1.1.2 and 1.1.3). No helper output is safe to log.
+HELPER_ERRORS = {
+    1: 'Helper не нашёл игру.',
+    2: 'Helper не смог открыть процесс игры.',
+    3: 'Helper не получил данные авторизации сессии. Запрос инвентаря не отправлен.',
+    5: 'Не удалось выполнить запрос инвентаря.',
+    6: 'Helper получил некорректный ответ на запрос инвентаря.',
+}
 
 
 class InventoryNotReadyError(InventorySourceError):
-    """The helper exited without exporting an inventory; suggest the usual in-game fix."""
+    """The helper could not obtain session authorization before the request."""
     pass
 
 
@@ -66,7 +68,7 @@ def _extract_root(value: object) -> dict:
     raise InventorySourceError('Ответ не содержит подтверждённой структуры инвентаря. Продажи не разрешены.')
 
 
-def load_inventory_file(path: str | os.PathLike) -> Snapshot:
+def load_inventory_file(path: str | os.PathLike, *, require_verified: bool = False) -> Snapshot:
     """Parse a local helper export, retaining only sanitized trade data in RAM."""
     p = Path(path)
     try:
@@ -81,6 +83,20 @@ def load_inventory_file(path: str | os.PathLike) -> Snapshot:
         raise InventorySourceError('Файл inventory.json не содержит корректный JSON.') from exc
     root = _extract_root(decoded)
     complete = verified_inventory_shape(root) is not None
+    if require_verified:
+        if not complete:
+            raise InventorySourceError('Неполный снимок helper. Инвентарь не обновлён.')
+        # Only a complete, well-formed helper export may replace the last
+        # verified stock. Individual Upgrades legitimately have no ItemCount.
+        for section in ('MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades'):
+            for row in root[section]:
+                ref = row.get('ItemType')
+                count = row.get('ItemCount', 1 if section == 'Upgrades' else None)
+                if (not isinstance(ref, str) or not ref.startswith('/Lotus/')
+                        or not 7 < len(ref) <= 512 or not ref[7:].strip()
+                        or type(count) is not int
+                        or not 0 <= count <= 10**9):
+                    raise InventorySourceError('Некорректная запись в снимке helper. Инвентарь не обновлён.')
     try:
         sn = snapshot_from_root(root, require_complete=complete)
     except (ValueError, TypeError, AttributeError) as exc:
@@ -195,32 +211,35 @@ def acquire_with_helper(helper: str | os.PathLike, *,
         try:
             progress('Получаю инвентарь через helper…')
             end = time.monotonic() + timeout
+            file = folder / 'inventory.json'
             last_problem = None
             while time.monotonic() < end:
                 if cancel is not None and cancel.is_set():
                     raise InventorySourceError('Получение инвентаря отменено.')
-                file = folder / 'inventory.json'
+                code = proc.poll()
+                if code not in (None, 0):
+                    error = InventoryNotReadyError if code == 3 else InventorySourceError
+                    reason = HELPER_ERRORS.get(code, 'Helper завершился с ошибкой.')
+                    raise error(f'{reason} Инвентарь не обновлён (код helper: {code}).')
                 if file.is_file():
                     try:
-                        sn = load_inventory_file(file)
-                        progress('Инвентарь получен. Проверяю предметы…')
-                        return sn
+                        sn = load_inventory_file(file, require_verified=True)
                     except InventorySourceError as exc:
                         # The output file may still be in the middle of a write.
                         last_problem = exc
-                code = proc.poll()
-                if code is not None:
+                    else:
+                        if not sn.verified_for_trading:
+                            raise InventorySourceError('Неполный снимок helper. Инвентарь не обновлён.')
+                        progress('Инвентарь получен. Проверяю предметы…')
+                        return sn
+                if code == 0:
                     if last_problem:
                         raise last_problem
-                    if code == 3:
-                        raise InventoryNotReadyError(f'{ORBITER_MODS_HINT} (Код helper: {code}).')
-                    raise InventorySourceError(
-                        f'Helper завершился без inventory.json (код {code}). '
-                        'Убедись, что Warframe запущен и аккаунт авторизован. '
-                        'Если игра находится в миссии, вернись на Орбитер, '
-                        'открой «Моды» и повтори синхронизацию.')
+                    raise InventorySourceError('Helper завершился без inventory.json (код 0).')
                 time.sleep(.2)
-            raise InventorySourceError('Helper не завершил получение инвентаря за 120 секунд.')
+            if last_problem:
+                raise last_problem
+            raise InventorySourceError(f'Helper не завершил получение инвентаря за {timeout:g} секунд.')
         finally:
             if proc.poll() is None:
                 proc.terminate()

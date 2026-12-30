@@ -5,16 +5,20 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {DEFAULT,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
-test('overlay hotkey is configurable and persists, reserved scan remains untouched',()=>{
+test('overlay hotkey is configurable and persists, scan key can be reassigned independently',()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tenno-hotkey-'));
  try{
   assert.equal(loadHotkey(dir),DEFAULT);
-  for(const invalid of ['Control+Shift+R','F8','Alt+F4','Control+O','',null,'Control+Shift+1'])assert.equal(validHotkey(invalid),false);
+  for(const invalid of ['F8','Alt+F4','Control+O','',null,'Control+Shift+1'])assert.equal(validHotkey(invalid),false);
   assert.equal(validHotkey('Control+Shift+O'),true);
   assert.equal(validHotkey('Control+Shift+F10'),true);
   saveHotkey(dir,'Control+Shift+F10');
   assert.equal(loadHotkey(dir),'Control+Shift+F10');
-  assert.throws(()=>saveHotkey(dir,'Control+Shift+R'));
+  assert.equal(loadHotkey(dir,'ocr'),'Control+Shift+R');
+  saveHotkey(dir,'Control+Shift+Y','ocr');
+  saveHotkey(dir,'Control+Shift+R');
+  assert.equal(loadHotkey(dir,'ocr'),'Control+Shift+Y');
+  assert.equal(loadHotkey(dir),'Control+Shift+R');
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 test('five-second overlay presents only server deadlines and prioritized fissures',()=>{

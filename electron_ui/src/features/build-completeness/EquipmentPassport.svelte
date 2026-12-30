@@ -2,16 +2,21 @@
   import {catalogImage} from '../../catalog-search.mjs';
   import {collectionName} from '../collection-crafting/labels.mjs';
 
-  let {gear, part, catalog, group, labels, equipment, onselect, onadd, onremove, oncapacity}=$props();
+  import EquipmentSettings from './EquipmentSettings.svelte';
+  import {formaPlan} from './equipment.mjs';
+  let settings;
+  let {gear, part, catalog, group, labels, equipment, onselect, onadd, onremove, onsetup, onpolarity}=$props();
   const item=$derived(catalog.get(gear.id));
-  const title=$derived(collectionName(item));
+  const title=$derived(item?collectionName(item):gear.id.split('/').at(-1));
+  const forms=$derived(formaPlan(gear));
   const image=$derived(catalogImage(item?.image));
-  const known=$derived(Number.isInteger(gear.capacity) && gear.capacity>=0 && part.drain!=null);
+  const drain=$derived(gear.slots.some(s=>s.id)?part.drain:0);
+  const known=$derived(Number.isInteger(gear.capacity) && gear.capacity>=0 && drain!=null);
   const total=$derived(gear.capacity+(part.bonus ?? 0));
-  const over=$derived(known && part.drain>total);
-  const fill=$derived(!known ? 0 : total===0 ? (over?100:0) : Math.min(100,100*part.drain/total));
+  const over=$derived(known && drain>total);
+  const fill=$derived(!known ? 0 : total===0 ? (over?100:0) : Math.min(100,100*drain/total));
   const hint=$derived(!known?'Для расчёта укажи исходную ёмкость и полярности занятых слотов.'
-    :over?'Не хватает ёмкости · '+(part.drain-total):'Свободно · '+(total-part.drain));
+    :over?'Не хватает ёмкости · '+(drain-total):'Свободно · '+(total-drain));
 </script>
 
 <section class="passport" aria-label="Снаряжение и ёмкость">
@@ -36,7 +41,7 @@
       <div class="picker" title={title+' · Выбрать снаряжение'}>
         <select aria-label="Снаряжение билда" value={group} onchange={e=>onselect(e.currentTarget.selectedIndex)}>
           {#each equipment as row,i}
-            <option value={i}>{collectionName(catalog.get(row.id))}</option>
+            <option value={i}>{catalog.has(row.id)?collectionName(catalog.get(row.id)):'Исправить · '+row.id.split('/').at(-1)}</option>
           {/each}
         </select>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m2 5 6 6 6-6"/></svg>
@@ -59,24 +64,23 @@
       <span aria-hidden="true" class="engraving"></span>
     </div>
     <div class="capacity" class:over>
-      <label title="Занято / исходная ёмкость. Измени значение справа, чтобы пересчитать билд.">
-        Ёмкость <strong>{part.drain ?? '?'}</strong><span class="slash">/</span>
-        <input type="number" aria-label="Исходная ёмкость" min="0" max={catalog.get(gear.id)?.max_capacity ?? 60} placeholder="?"
-          value={gear.capacity ?? ''} oninput={e=>oncapacity(e.currentTarget.value===''?null:e.currentTarget.valueAsNumber)}/>
-        {#if part.bonus}<span>+{part.bonus}</span>{/if}
-      </label>
-      <span class="meter" class:unknown={!known} role="img" aria-label={known?'Занято '+part.drain+' из '+total:'Ёмкость неизвестна'} title={hint}>
+      <button class="adjust" aria-label="Настроить ёмкость" title={hint} onclick={()=>settings.show(false)}>
+        Ёмкость <strong>{drain ?? '?'}</strong> /
+        <b>{gear.capacity==null || (part.bonus==null && gear.slots.some(s=>s.id))?'?':total}</b>
+      </button>
+      <span class="meter" class:unknown={!known} role="img" aria-label={known?'Занято '+drain+' из '+total:'Ёмкость неизвестна'} title={hint}>
         <span class="charge" style:width={fill+'%'}></span>
       </span>
-      <span class="forma" title="Минимум обычных Форм при фиксированных слотах">
+      <button class="forma adjust" aria-label="Настроить формы" title="Сравнить полярности и рассчитать Формы" onclick={()=>settings.show(true)}>
         <svg viewBox="0 0 20 20" aria-hidden="true">
           <path d="m10 1 8 4.5v9L10 19l-8-4.5v-9Z M2 5.5l8 4.6 8-4.6M10 10v9M6 3.3l8 4.6"/>
         </svg>
-        Формы <b>{part.forma ?? '?'}</b>
-      </span>
+        Формы <b>{forms.total ?? '?'}</b>
+      </button>
     </div>
   </div>
 </section>
+<EquipmentSettings bind:this={settings} {gear} {item} {part} {catalog} {onsetup} {onpolarity}/>
 
 <style>
   .passport {
@@ -110,11 +114,11 @@
   .portrait::after {content:"";position:absolute;inset:0;box-shadow:inset 0 0 9px #000b,inset 0 0 0 2px #091212ab}
   .frame svg {position:absolute;inset:0;width:100%;height:100%;stroke:#ead296;stroke-width:.8;fill:none}
   .profile {display:grid;grid-template-rows:32px 19px 27px;align-content:center;min-width:0}
-  .top,.condition,.capacity,label,.forma,button,.picker {display:flex;align-items:center}
+  .top,.condition,.capacity,.adjust,.forma,button,.picker {display:flex;align-items:center}
   .profile svg {width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
   .top {gap:8px;min-width:0}
   .picker {max-width:100%;min-width:0;position:relative;gap:8px;margin-right:auto;color:#f2d394}
-  .picker select,.profile button,.capacity input {
+  .picker select,.profile button {
     border:0;background:transparent;box-shadow:none;padding:0;margin:0;
     font:inherit;min-width:0;min-height:0;color:inherit;border-radius:0;
   }
@@ -140,13 +144,11 @@
   .engraving::after {content:"";position:absolute;right:0;top:-2px;width:5px;height:5px;transform:rotate(45deg);
     box-shadow:0 0 0 1px #b69a60;background:#21483e}
   .capacity {gap:11px;white-space:nowrap;color:var(--dim);font-size:12px;font-variant-numeric:tabular-nums}
-  label,.forma {gap:5px}
+  .adjust,.forma {gap:5px}
   strong {color:var(--jade);font-size:14px}
-  .slash {color:#ae9871}
-  .capacity input {width:40px;height:22px;box-sizing:border-box;color:var(--paper);text-align:center;font-weight:600;
-    background:#061214a8;border-bottom:1px solid #998865;box-shadow:inset 0 1px 3px #0009}
-  .capacity input:hover {border-color:var(--jade)}
-  .capacity input::-webkit-inner-spin-button {margin:0;width:10px}
+  .capacity .adjust {color:var(--paper);font:inherit;white-space:nowrap;border:1px solid #a48d5d69;border-radius:3px 6px;
+    background:#091b1e;padding:2px 6px;min-height:23px;cursor:pointer}
+  .capacity .adjust:hover {border-color:var(--jade)}
   .meter {position:relative;height:9px;min-width:12px;flex:1;box-sizing:border-box;
     padding:1px;border-radius:2px;background:#030a0c;box-shadow:0 1px #d2bf8555,0 -1px #030709,inset 0 0 0 1px #182f30}
   .charge {display:block;height:100%;background:linear-gradient(#99e6cc,#53b699 45%,#328677);box-shadow:0 0 6px #55c5a955}
@@ -172,8 +174,8 @@
     .profile .picker select {padding-right:18px;font-size:19px}
     .picker svg {width:13px}
     .capacity {font-size:11.5px}
-    label,.forma {gap:4px}
-    .capacity input {width:37px}
+    .adjust,.forma {gap:4px}
+    .capacity .adjust {padding:1px 3px}
     .forma svg {width:14px}
   }
 </style>

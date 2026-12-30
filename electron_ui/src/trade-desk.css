@@ -1,4 +1,5 @@
 #guide main.desk{--column:222px;--mast:57px;grid-template-rows:var(--mast) minmax(0,1fr) 34px}
+#guide .desk header .tools{-webkit-app-region:no-drag}
 #guide .desk .columns{margin-top:10px}
 #guide .desk .section-title{font-size:17px;padding-inline:10px}
 #guide .desk .section-title span{font-size:11px}

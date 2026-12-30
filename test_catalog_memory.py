@@ -145,6 +145,8 @@ class CatalogLifecycleTests(unittest.TestCase):
              patch.object(item_database, 'with_progress',side_effect=AssertionError('private progress')):
             first=self.engine.item_database(args)
             self.assertIn('market',first['items'][0])
+            # Cold guide now borrows the exact WFM Russian name.
+            self.assertEqual(first['items'][0]['name_ru'],'Жезл')
             self.assertNotIn('owned',first['items'][0])
             self.assertNotIn('xp',first['items'][0])
             args.update(local_only=False,known_revision=first['revision'])
@@ -157,8 +159,14 @@ class CatalogLifecycleTests(unittest.TestCase):
                 self.assertEqual(fallback['failed'],['Melee'])
                 self.assertTrue(locale.call_args.kwargs['cache_only'])
             locale.return_value={'/lotus/a':{'name_ru':'Жезл'}}
+            same_label=self.engine.item_database(args)
+            self.assertTrue(same_label['unchanged'])
+            self.assertNotIn('items',same_label)
+            self.assertEqual(first['revision'],same_label['revision'])
+            # Revision tracks public values, not the source of an identical label.
+            locale.return_value={'/lotus/a':{'name_ru':'Посох'}}
             third=self.engine.item_database(args)
-            self.assertEqual(third['items'][0]['name_ru'],'Жезл')
+            self.assertEqual(third['items'][0]['name_ru'],'Посох')
             self.assertNotEqual(first['revision'],third['revision'])
             self.engine.catalog=[]
             args.update(known_revision=third['revision'])

@@ -9,7 +9,7 @@ const {relicLayout,relicSession}=require('./relic-layout.cjs');
 const rewardSession=relicSession();
 const {gameInfoPayload}=require('./game-info-payload.cjs');
 const {GuideWindow,createGuideReader,readGuideRelic}=require('./guide-window.cjs');
-const {DEFAULT,GUIDE_DEFAULT,DESK_DEFAULT,rebindHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
+const {DEFAULT,GUIDE_DEFAULT,DESK_DEFAULT,OCR_DEFAULT,rebindHotkey,loadHotkey,saveHotkey,safeWorldOverlay}=require('./world-overlay-utils.cjs');
 const {PythonEngine}=require('./backend.cjs');
 const {forwardApiCall}=require('./api-commands.cjs');
 const {WFM_PARTITION,isTrustedLoginUrl,isWfmCookie,readWfmCookies,WfmAuthSession}=require('./wfm-auth.cjs');
@@ -257,7 +257,9 @@ async function triggerWorldOverlay({preview=false}={}){
     return {ok:false,error:'Не удалось открыть оверлей циклов'};
   }finally{worldOverlayBusy=false;}
 }
-const guide=new GuideWindow({BrowserWindow,
+const {createOverlayPosition}=require('./overlay-position.cjs');
+const positionFor=key=>createOverlayPosition({screen,dir:()=>app.getPath('userData'),key});
+const guide=new GuideWindow({BrowserWindow,position:positionFor('guide'),
   foreground:()=>engine.request('game_bounds',{},3000),
   toDip:bounds=>screen.screenToDipRect(null,bounds),
   load:win=>!app.isPackaged && process.env.TENNO_VITE_DEV_SERVER==='http://127.0.0.1:5173'
@@ -266,7 +268,7 @@ const guide=new GuideWindow({BrowserWindow,
   openLink:url=>shell.openExternal(url),
   onError:error=>emit('notice','Справочник: '+error.message)
 });
-const desk=createDesk({BrowserWindow,engine,screen,
+const desk=createDesk({BrowserWindow,engine,screen,position:positionFor('desk'),
   dev:!app.isPackaged && process.env.TENNO_VITE_DEV_SERVER==='http://127.0.0.1:5173',
   beforeShow:()=>{
     hideWorldOverlay();
@@ -283,33 +285,81 @@ function toggleDesk(){
 function toggleGuide(){
   if(!desk.win && !desk.opening)void guide.toggle();
 }
+function triggerOcr(){
+  if(relicHotkeyBusy||desk.win||desk.opening)return;
+  relicHotkeyBusy=true;
+  void forwardApiCall(engine,'relic_scan',{game_only:true})
+    .then(result=>{
+      if(!result.ok)emit('notice','Сканирование реликвий: '+result.error);
+    })
+    .finally(()=>{relicHotkeyBusy=false;});
+}
+let recording=false;
 const shortcuts={
   world:{key:DEFAULT,kind:false,run:()=>void triggerWorldOverlay(),label:'циклов'},
   guide:{key:GUIDE_DEFAULT,kind:true,run:toggleGuide,label:'справочника'},
-  desk:{key:DESK_DEFAULT,kind:'desk',run:toggleDesk,label:'торгового стола'}
+  desk:{key:DESK_DEFAULT,kind:'desk',run:toggleDesk,label:'торгового стола'},
+  ocr:{key:OCR_DEFAULT,kind:'ocr',run:triggerOcr,label:'OCR наград'}
 };
-function setOverlayKey(value,name){
+function captureShortcut(value){
+  if(!recording)return false;
+  if(mainWindow?.isFocused())mainWindow.webContents.send('hotkey-candidate',value);
+  return true;
+}
+function watchRecording(win){
+  const stop=()=>{recording=false;};
+  win.on('blur',stop);
+  win.on('closed',stop);
+  win.webContents.on('did-start-loading',stop);
+  win.webContents.on('render-process-gone',stop);
+  win.webContents.on('before-input-event',(event,input)=>{
+    if(!recording || input.type!=='keyDown' || !win.isFocused())return;
+    if(['Control','Shift','Alt','Meta','Tab','Enter',' '].includes(input.key))return;
+    event.preventDefault();
+    if(input.isAutoRepeat)return;
+    if(input.key==='Escape'){captureShortcut(null);stop();return;}
+    const match=/^(?:Key([A-Z])|(F[1-9]|F1[0-2]))$/.exec(input.code);
+    captureShortcut(input.control && input.shift && !input.meta && match
+      ? 'Control+'+(input.alt?'Alt+':'')+'Shift+'+(match[1]||match[2]) : '');
+  });
+}
+function setOverlayKey(value,name,startup=false){
   const slot=shortcuts[name];
+  const other=Object.values(shortcuts).filter(s=>s!==slot && (!startup||s.active));
   const reply=rebindHotkey({
-    value,old:slot.key,other:Object.values(shortcuts).filter(s=>s!==slot).map(s=>s.key),
-    active:slot.active,register:key=>globalShortcut.register(key,slot.run),
-    save:key=>saveHotkey(app.getPath('userData'),key,slot.kind),
+    value,old:slot.key,other,active:slot.active,
+    // Keep ownership during recording. Windows routes registered keys here
+    // instead of delivering them to the focused renderer.
+    register:key=>globalShortcut.register(key,()=>{if(!captureShortcut(key))slot.run();}),
+    save:key=>{if(!startup)saveHotkey(app.getPath('userData'),key,slot.kind);},
     unregister:key=>globalShortcut.unregister(key)
   });
-  if(reply.ok){slot.key=reply.hotkey;slot.active=true;}
+  if(reply.ok){slot.key=reply.hotkey;slot.active=true;slot.error='';}
   return reply;
 }
 function registerOverlayKeys(){
-  const used=new Set();
+  ipcMain.handle('overlay-position-reset',(event,name)=>{
+    if(event.sender!==mainWindow?.webContents || !['guide','desk'].includes(name))return {ok:false,error:'Нет доступа'};
+    try{
+      (name==='guide'?guide:desk).position.reset();
+      return {ok:true};
+    }catch{return {ok:false,error:'Не удалось сбросить позицию окна'};}
+  });
+  ipcMain.handle('hotkey-record',(event,enabled)=>{
+    if(event.sender!==mainWindow?.webContents)return false;
+    recording=enabled===true && mainWindow.isFocused();
+    return recording;
+  });
   for(const [name,slot] of Object.entries(shortcuts)){
+    slot.defaultKey=slot.key;
     if(process.platform==='win32'){
       slot.key=loadHotkey(app.getPath('userData'),slot.kind);
-      slot.active=!used.has(slot.key) && globalShortcut.register(slot.key,slot.run);
-      used.add(slot.key);
-      if(!slot.active)emit('notice',slot.key+' занят — выбери другую клавишу '+slot.label+' в настройках');
+      const reply=setOverlayKey(slot.key,name,true);
+      if(!reply.ok){slot.error=reply.error;emit('notice',slot.error);}
     }
     const prefix=name==='world'?'overlay':name;
-    ipcMain.handle(prefix+'-hotkey-get',()=>({ok:true,hotkey:slot.key,active:!!slot.active}));
+    ipcMain.handle(prefix+'-hotkey-get',()=>({ok:true,hotkey:slot.key,active:!!slot.active,
+      defaultKey:slot.defaultKey,error:slot.error}));
     ipcMain.handle(prefix+'-hotkey-set',(event,value)=>event.sender===mainWindow?.webContents?
       setOverlayKey(value,name):{ok:false,error:'Нет доступа'});
   }
@@ -406,6 +456,7 @@ function openWindow(){
     titleBarStyle:'hidden',
     titleBarOverlay:{color:'#08121b',symbolColor:'#dfba7c',height:38},
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  watchRecording(mainWindow);
   // Temporary diagnostic: count wheel events seen by Chromium/Electron.
   let nativeWheelCount = 0;
   mainWindow.webContents.on('input-event', (_event, input) => {
@@ -714,6 +765,9 @@ app.whenReady().then(()=>{
     if(['wfm_whisper','game_trade','orders_changed','inventory_changed'].includes(event.event)
        && desk.win && !desk.win.isDestroyed())desk.win.webContents.send('desk-change',event.event);
     if(event.event==='wfm_whisper')return;
+    // Invalidate only. The backend payload can contain private inventory data.
+    if(['public_cache','relic_tables_changed','relic_catalog_ready'].includes(event.event)
+       && guide.win && !guide.win.isDestroyed())guide.win.webContents.send('guide-refresh');
     emit('backend',event);
     if(event.event==='relic' && Array.isArray(event.value?.matches)){
       void desk.dismiss();
@@ -753,26 +807,10 @@ app.whenReady().then(()=>{
   });
   engine.start();openWindow();
   registerOverlayKeys();
-  // Allows manual OCR while Warframe stays focused. Python checks the foreground
-  // process before capturing; this shortcut never injects any game input.
-  if(process.platform==='win32'){
-    try{
-      if(!globalShortcut.register('Control+Shift+R',()=>{
-        if(relicHotkeyBusy||desk.win||desk.opening)return;
-        relicHotkeyBusy=true;
-        void forwardApiCall(engine,'relic_scan',{game_only:true})
-          .then(result=>{
-            if(!result.ok)emit('notice','Сканирование реликвий: '+result.error);
-          })
-          .finally(()=>{relicHotkeyBusy=false;});
-      }))emit('notice','Ctrl+Shift+R занят другой программой');
-    }catch(err){emit('notice','Не удалось назначить сканирование реликвий: '+err.message);}
-  }
 });
 app.on('before-quit',()=>{
   nativeGeneration++;nativeController?.abort();
   if(process.platform==='win32'){
-    globalShortcut.unregister('Control+Shift+R');
     for(const slot of Object.values(shortcuts))if(slot.active)globalShortcut.unregister(slot.key);
   }
   guide.close();

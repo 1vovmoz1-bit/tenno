@@ -1,6 +1,12 @@
 """Page the canonical snapshot BEFORE projecting artwork, trade rules or mod text."""
+from copy import copy
+from hashlib import sha256
+import json
 from heapq import nsmallest
 from math import floor, isfinite
+
+from inventory_prices import MAX_STALE_AGE, PRICE_TTL
+from snapshot_cache import _atomic_json
 from inventory_collation import name_key
 from item_metadata import _normalized_ref
 from item_names import localized_names, public_title
@@ -74,6 +80,88 @@ def _valuation(items, metadata):
                 byCategory=sorted(groups.values(), key=lambda g: (-g['value'], g['category'])))
 
 
+def _digest(data):
+    return sha256(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+
+
+class InventoryValuation:
+    """Read-only portfolio. Saved price keys never restore a tradable identity."""
+    def __init__(self, path):
+        self.path = path
+        self.saved = {}
+        try:
+            record = json.loads(path.read_text(encoding='utf-8'))
+            if isinstance(record, dict) and record.get('schema') == 1:
+                self.saved = record
+        except (OSError, ValueError, RecursionError):
+            pass
+
+    def calculate(self, items, metadata, cache, *, bound):
+        items = [i for i in items if type(i.quantity) is int and i.quantity > 0]
+        identities = _digest([(i.source, i.game_ref, i.rank, i.charges) for i in items])
+        stock = _digest([identities, [i.quantity for i in items]])
+        keys = [cache.key(i) for i in items]
+        # A restored snapshot has no market IDs until the local catalog is ready.
+        prior = self.saved.get('keys')
+        if (not bound and not any(keys) and self.saved.get('identities') == identities
+                and isinstance(prior, list) and len(prior) == len(items)
+                and all(k is None or isinstance(k, str) for k in prior)):
+            keys = prior
+        with cache.lock:
+            now = cache.now()
+            quotes = [cache.get_key(key) for key in keys]
+        stamps = []
+        prices = []
+        for quote in quotes:
+            if quote and (quote.get('sell') or 0) > 0:
+                stamp = quote['timestamp']
+                stamps.append(stamp)
+                prices.append((quote['sell'], quote.get('sell_per_trade', 1), stamp,
+                               now - stamp <= PRICE_TTL))
+            else:
+                prices.append(None)
+
+        signature = _digest([stock, keys, prices])
+        result = self.saved.get('result')
+        labels = self._labels(items, metadata, prices)
+        if (signature == self.saved.get('signature') and isinstance(result, dict)
+                and self.saved.get('checksum') == _digest(result)
+                and isinstance(result.get('top'), list) and isinstance(result.get('byCategory'), list)
+                and (not bound or self.saved.get('labels') == labels)):
+            return result
+
+        def projected():
+            for item, price in zip(items, prices):
+                if not price and item.best_sell is None:
+                    yield item
+                    continue
+                row = copy(item)
+                row.best_sell, row.sell_per_trade = price[:2] if price else (None, 1)
+                yield row
+
+        result = _valuation(projected(), metadata)
+        fresh = sum(1 for price in prices if price and price[3])
+        result.update(freshItems=fresh, staleItems=len(stamps)-fresh,
+                      coverage=round(100*result['pricedItems']/result['totalItems'], 1) if result['totalItems'] else None,
+                      oldestPrice=min(stamps, default=None), newestPrice=max(stamps, default=None),
+                      freshMinutes=PRICE_TTL//60,
+                      nextChange=min((t + (PRICE_TTL if now-t <= PRICE_TTL else MAX_STALE_AGE)
+                                      for t in stamps), default=None))
+        self.saved = dict(schema=1, identities=identities, keys=keys, signature=signature,
+                          checksum=_digest(result),
+                          labels=labels, result=result)
+        try:
+            _atomic_json(self.path, self.saved)
+        except (OSError, ValueError):
+            pass  # A read-only profile can still display the current portfolio.
+        return result
+
+    @staticmethod
+    def _labels(items, metadata, prices):
+        return _digest([(item_name(i, metadata), item_category(i))
+                        for i, price in zip(items, prices) if price])
+
+
 def query_inventory(items, args, tile, *, metadata=None):
     category = args.get('category', 'all')
     sort = args.get('sort', 'name')
@@ -113,4 +201,5 @@ def query_inventory(items, args, tile, *, metadata=None):
                 return value if value is not None else -1
             matches.sort(key=numeric, reverse=True)
     return dict(items=[tile(i) for i in matches[page*size:(page+1)*size]],
-                total=total, priced=priced, page=page, page_size=size, valuation=_valuation(items, metadata))
+                total=total, priced=priced, page=page, page_size=size,
+                **({} if args.get('page_only') is True else {'valuation': _valuation(items, metadata)}))
