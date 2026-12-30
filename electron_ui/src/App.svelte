@@ -912,6 +912,8 @@
       if(x.event==='order_close_suggested' && lastExchange?.order_id===x.value.id)
         closeSuggestion={...x.value,evidence:lastExchange};
       if(x.event==='game_trade'){lastExchange=x.value;notice('Подтверждён игровой обмен: '+x.value.name);if(page==='Аналитика')fetchStats();}
+      if(x.event==='sessions_changed' && x.value==='loot_pending' && planning!=='loot')
+        notice('Подтверди награду в разделе «Реликвии и события → Добыча»');
       if(x.event==='calendar_alert')notice(x.value);
       if(x.event==='calendar_settings')state={...state,baro_reminders:x.value};
       if(x.event==='notice')notice(x.value,true);
@@ -1100,6 +1102,7 @@
             {:else}
               <button class:active={planning==='farm'} aria-pressed={planning==='farm'} onclick={()=>switchPlanning('farm')}>Маршруты фарма</button>
               <button class:active={planning==='sessions'} aria-pressed={planning==='sessions'} onclick={()=>switchPlanning('sessions')}>Сессии и события</button>
+              <button class:active={planning==='loot'} aria-pressed={planning==='loot'} onclick={()=>switchPlanning('loot')}>Добыча</button>
             {/if}
           </div>
         {/if}
@@ -1566,6 +1569,14 @@
         </section>
         {/if}
       </div>
+    {:else if planning==='loot' && page==='Реликвии и события'}
+      {#await import('./features/sessions-events/LootJournal.svelte')}
+        <p role="status">Загружаю журнал добычи…</p>
+      {:then screen}
+        <screen.default {clockNow} {world} onSessions={()=>switchPlanning('sessions')}/>
+      {:catch}
+        <p role="alert">Не удалось открыть журнал добычи. Перезапусти приложение.</p>
+      {/await}
     {:else if planning==='sessions' && page==='Реликвии и события'}
       {#await import('./features/sessions-events/SessionsScreen.svelte')}
         <p role="status">Загружаю сессии…</p>
