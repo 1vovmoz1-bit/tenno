@@ -58,7 +58,7 @@ test('guide key persists independently, spelling and modifier order cannot bypas
     saveHotkey(dir,'Control+Shift+O');
     assert.equal(loadHotkey(dir,true),'Control+Shift+F9');assert.equal(loadHotkey(dir),'Control+Shift+O');
     assert.equal(normalizeHotkey('Shift+Ctrl+o'),loadHotkey(dir));
-    assert.equal(normalizeHotkey('Shift+Ctrl+R'),'');
+    assert.equal(normalizeHotkey('Shift+Ctrl+R'),'Control+Shift+R');
     assert.equal(normalizeHotkey('Control+Shift+Shift+G'),'');
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
@@ -72,7 +72,7 @@ test('main and overlay use bilingual partial search, category and location filte
 });
 test('conflicts and persistence failures leave the active accelerator registered',()=>{
   const keys=new Set(['Control+Shift+G','Control+Shift+O','Control+Shift+F8']);
-  const config={old:'Control+Shift+G',other:'Control+Shift+O',active:true,
+  const config={old:'Control+Shift+G',other:['Control+Shift+O','Control+Shift+R'],active:true,
     register:key=>{if(keys.has(key))return false;keys.add(key);return true;},save:()=>{},unregister:key=>keys.delete(key)};
   for(const value of ['Shift+Ctrl+o','Ctrl+Shift+R','Ctrl+Shift+F8']){
     assert.equal(rebindHotkey({...config,value}).ok,false);
@@ -82,7 +82,7 @@ test('conflicts and persistence failures leave the active accelerator registered
   assert.equal(rebindHotkey({...config,value,save:()=>{throw Error('full');}}).ok,false);
   assert.ok(keys.has(config.old));assert.ok(!keys.has('Control+Shift+T'));
   assert.equal(rebindHotkey({...config,value}).ok,true);
-  assert.ok(!keys.has(config.old));assert.ok(keys.has('Control+Shift+T'));assert.ok(keys.has(config.other));
+  assert.ok(!keys.has(config.old));assert.ok(keys.has('Control+Shift+T'));assert.ok(keys.has(config.other[0]));
 });
 
 test('guide revisions share only compatible reads, failures can retry, unknown revisions cannot clear rows',async()=>{

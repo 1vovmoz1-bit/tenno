@@ -67,8 +67,8 @@ function allowedGuideLink(input) {
 }
 
 class GuideWindow {
-  constructor({BrowserWindow, foreground, toDip, load, openLink, onError, preload="guide-preload.cjs", boundsFor=guideBounds}) {
-    Object.assign(this,{BrowserWindow, foreground, toDip, load, openLink, onError, preload, boundsFor});
+  constructor({BrowserWindow, foreground, toDip, load, openLink, onError, position, preload="guide-preload.cjs", boundsFor=guideBounds}) {
+    Object.assign(this,{BrowserWindow, foreground, toDip, load, openLink, onError, position, preload, boundsFor});
     this.generation=0;
     this.win=null;
     this.opening=false;
@@ -91,7 +91,7 @@ class GuideWindow {
       const bounds=this.boundsFor(this.toDip(game));
       if (!bounds) return;
       const win=new this.BrowserWindow({...bounds, show:false, frame:false, alwaysOnTop:true,
-        skipTaskbar:true, resizable:false, fullscreenable:false, backgroundColor:'#0e1b23',
+        skipTaskbar:true, movable:true, maximizable:false, resizable:false, fullscreenable:false, backgroundColor:'#0e1b23',
         webPreferences:{sandbox:true, contextIsolation:true, nodeIntegration:false,
           preload:path.join(__dirname,this.preload)}});
       this.win=win;
@@ -110,7 +110,8 @@ class GuideWindow {
       if (generation!==this.generation) return;
       const latest=current && this.boundsFor(this.toDip(current));
       if (!latest) { this.close(); return; }
-      win.setBounds(latest);
+      if (this.position) this.position.place(win,latest,this.onError);
+      else win.setBounds(latest);
       win.show();
       win.focus();
     } catch (error) {

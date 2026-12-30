@@ -12,8 +12,10 @@
   let expanded=$state(false), search, details, list, disposed=false;
   const labels=new Map(categories);
   let results=$derived(searchCatalog(items,query,category));
-  let start=$derived(Math.floor(position/8)*8);
-  let shown=$derived(results.slice(start,start+8));
+  // Keep the first render small. Search always runs against all rows.
+  const batch=48;
+  let limit=$state(batch);
+  let shown=$derived(results.slice(0,Math.max(limit,position+1)));
   let item=$derived(results[position] || shown[0]);
   let missingSection=$derived(category!=='all' && missing.includes(category) && !items.some(row=>row.category===category));
   let title=$derived(item?.name_ru || item?.search_alias || item?.name);
@@ -24,20 +26,20 @@
     [fish?'Копьё':'Инструмент',item.equipment], ['Редкость',item.rarity],
     ['Переработка',item.refinement]
   ].filter(([,value])=>value) : []);
-  function reset(){position=0;expanded=false;if(list)list.scrollTop=0;}
-  function page(direction){
-    const next=start+direction*8;
-    if(next<0 || next>=results.length)return;
-    position=next;expanded=false;list.scrollTop=0;search.focus();
+  function reset(){
+    position=0;expanded=false;limit=batch;
+    list.scrollTop=details.scrollTop=0;
   }
-  let lastWheel=-Infinity;
-  function wheel(event){
-    if(event.ctrlKey || !event.deltaY)return;
-    const down=event.deltaY>0;
-    if(down ? list.scrollTop+list.clientHeight<list.scrollHeight-1 : list.scrollTop>1)return;
-    if(event.timeStamp-lastWheel<200)return;
-    lastWheel=event.timeStamp;
-    page(down?1:-1);
+  function scrollResults(){
+    if(shown.length<results.length && list.scrollTop+2*list.clientHeight>=list.scrollHeight)
+      limit=shown.length+batch;
+  }
+  async function moveBy(delta){
+    position=Math.max(0,Math.min(results.length-1,position+delta));
+    expanded=false;details.scrollTop=0;
+    search.focus();
+    await tick();
+    list?.children[position]?.scrollIntoView({block:'nearest'});
   }
   function applyCatalog(data){
     missing=data.failed;
@@ -45,10 +47,33 @@
     const previous=item;
     items=data.items;
     revision=data.revision;
-    const matches=searchCatalog(items,query,category);
-    const index=previous?matches.findIndex(row=>row.category===previous.category && row.name===previous.name):-1;
-    position=Math.max(0,index);
-    if(index<0)expanded=false;
+    const index=previous && (expanded || position>0)
+      ? results.findIndex(row=>row.category===previous.category && row.ref===previous.ref) : -1;
+    if(index<0)reset();
+    else {
+      position=index;
+      tick().then(()=>list?.children[position]?.scrollIntoView({block:'nearest'}));
+    }
+  }
+  let refreshPending=false;
+  async function refreshLocal(){
+    if(loading){refreshPending=true;return;}
+    loading=true;
+    try{
+      const cached=await window.gameGuide.catalog(true,revision);
+      if(!disposed && cached?.ok)applyCatalog(cached.data);
+    }catch{
+      // Keep the last working catalog if the engine restarted.
+      retry=true;
+    }finally{finishLoad();}
+  }
+  function finishLoad(){
+    if(disposed)return;
+    loading=false;
+    if(refreshPending){
+      refreshPending=false;
+      void refreshLocal();
+    }
   }
   async function load(){
     if(loading)return;
@@ -72,29 +97,34 @@
       status=items.length?'Не удалось обновить каталог · показаны локальные данные':
         (error?.message || 'Нет соединения с движком');
       retry=true;
-    }finally{if(!disposed)loading=false;}
+    }finally{finishLoad();}
   }
   onMount(()=>{
     search.focus();
+    const unsubscribe=window.gameGuide.onRefresh(refreshLocal);
     load();
-    return ()=>{disposed=true;};
+    return ()=>{disposed=true;unsubscribe();};
   });
   async function openDetails(index){
     position=index;expanded=true;details.scrollTop=0;
     await tick();details?.focus();
   }
-  async function keydown(event){
+  function keydown(event){
+    if(event.isComposing)return;
     if(event.key==='Escape'){event.preventDefault();window.gameGuide.close();return;}
-    if(event.altKey || event.ctrlKey || event.metaKey || event.isComposing)return;
+    if(event.altKey || event.ctrlKey || event.metaKey)return;
     const target=event.target;
     if(target!==search && target!==details && !list?.contains(target))return;
-    if(!shown.length)return;
-    const move=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0;
-    if(move){
-      event.preventDefault();position=Math.max(0,Math.min(results.length-1,position+move));
-      expanded=false;
-      await tick();list?.children[position-start]?.scrollIntoView({block:'nearest'});
+    if(target!==search && (event.key.length===1 || event.key==='Backspace')){
       search.focus();
+      search.select();
+      return;
+    }
+    if(!shown.length)return;
+    const move=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:
+      event.key==='PageDown'?8:event.key==='PageUp'?-8:0;
+    if(move){
+      event.preventDefault();moveBy(move);
     }else if(event.key==='Enter'){event.preventDefault();openDetails(position);}
   }
 </script>
@@ -123,13 +153,13 @@
  <div class="columns">
   <section class="matches">
    <div class="section-title">
-    {#if results.length>8}<button aria-label="Предыдущая страница" disabled={!start} onclick={()=>page(-1)}>‹</button>{:else}Предметы{/if}
-    <span>{results.length>8?(start+1)+'–'+(start+shown.length)+' / '+results.length:results.length}</span>
-    {#if results.length>8}<button aria-label="Следующая страница" disabled={start+8>=results.length} onclick={()=>page(1)}>›</button>{/if}
+    {#if results.length>8}<button aria-label="Предыдущая страница" disabled={!position} onclick={()=>moveBy(-8)}>‹</button>{:else}Предметы{/if}
+    <span>{results.length>8?(position+1)+' / '+results.length:results.length}</span>
+    {#if results.length>8}<button aria-label="Следующая страница" disabled={position===results.length-1} onclick={()=>moveBy(8)}>›</button>{/if}
    </div>
-   <div id="matches" onwheel={wheel} role="listbox" aria-label="Результаты поиска" bind:this={list}>
-    {#each shown as row,index (row.ref)}
-     <button role="option" aria-selected={row===item} id={'match-'+(start+index)} tabindex="-1" class:current={row===item} onclick={()=>openDetails(start+index)}>
+   <div id="matches" onscroll={scrollResults} role="listbox" aria-label="Результаты поиска" bind:this={list}>
+    {#each shown as row,index (row)}
+     <button role="option" aria-selected={row===item} id={'match-'+index} tabindex="-1" class:current={row===item} onclick={()=>openDetails(index)}>
       <i class="mark" aria-hidden="true"></i>
       <span class="listname">{row.name_ru || row.search_alias || row.name}</span>
       {#if category==='all'}<small>{labels.get(row.category)}</small>{/if}
@@ -143,7 +173,7 @@
   <div class="dossier" class:absent={!item}>
    <section tabindex="-1" aria-label="Подробности предмета" class="details" bind:this={details}>
     {#if item}
-     {#key item.ref}
+     {#key item}
       <div class="artwell" class:wide={item.category==='Primary'||item.category==='Melee'||item.category==='Secondary'} data-cat={item.category}>
        <div class="itemhead"><small>{labels.get(item.category)}</small><h1>{title}</h1>{#if title!==item.name}<span>{item.name}</span>{/if}</div>
        {#if item.category==='Relics'}

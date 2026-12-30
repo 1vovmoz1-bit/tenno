@@ -11,15 +11,18 @@ function normalizeHotkey(value){
   const mods=parts.map(part=>part==='CTRL'?'CONTROL':part);
   if(new Set(mods).size!==mods.length || !mods.includes('CONTROL') || !mods.includes('SHIFT') ||
      mods.some(mod=>!['CONTROL','SHIFT','ALT'].includes(mod)))return '';
-  const normalized=(mods.includes('ALT')?'Control+Alt+Shift+':'Control+Shift+')+key;
-  return normalized==='Control+Shift+R'?'':normalized;
+  return (mods.includes('ALT')?'Control+Alt+Shift+':'Control+Shift+')+key;
 }
 function rebindHotkey({value,old,other,active,register,save,unregister}){
   const key=normalizeHotkey(value);
-  if(!key)return {ok:false,error:'Нужно Ctrl+Shift и буква или F1–F12. Ctrl+Shift+R открывает награды.'};
-  if([].concat(other).includes(key))return {ok:false,error:'Сочетание назначено другому оверлею'};
+  if(!key)return {ok:false,error:'Нужно Ctrl+Shift и буква или F1–F12.'};
+  const label=key.replace('Control','Ctrl');
+  const owner=[].concat(other).find(slot=>slot===key||slot?.key===key);
+  if(owner)return {ok:false,error:label+' уже назначено в Tenno Trade для '+(owner.label||'другого оверлея')};
   if(key===old && active)return {ok:true,hotkey:key};
-  if(!register(key))return {ok:false,error:'Сочетание занято другой программой'};
+  try{
+    if(!register(key))return {ok:false,error:label+' занято другой программой или системой'};
+  }catch{return {ok:false,error:'Система не смогла зарегистрировать '+label};}
   try{save(key);}
   catch{unregister(key);return {ok:false,error:'Не удалось сохранить клавишу'};}
   if(active && old!==key)unregister(old);
@@ -28,12 +31,14 @@ function rebindHotkey({value,old,other,active,register,save,unregister}){
 const validHotkey=value=>!!normalizeHotkey(value);
 const GUIDE_DEFAULT='Control+Shift+G';
 const DESK_DEFAULT='Control+Shift+T';
+const OCR_DEFAULT='Control+Shift+R';
 function hotkeyFile(kind){
+  if(kind==='ocr')return 'ocr-hotkey.json';
   if(kind==='desk')return 'trade-desk-hotkey.json';
   return kind?'guide-hotkey.json':'world-overlay-hotkey.json';
 }
 function loadHotkey(dir,kind=false){
-  const fallback=kind==='desk'?DESK_DEFAULT:kind?GUIDE_DEFAULT:DEFAULT;
+  const fallback=kind==='ocr'?OCR_DEFAULT:kind==='desk'?DESK_DEFAULT:kind?GUIDE_DEFAULT:DEFAULT;
   try{
     const value=JSON.parse(fs.readFileSync(path.join(dir,hotkeyFile(kind)),'utf8')).hotkey;
     return normalizeHotkey(value)||fallback;
@@ -70,4 +75,4 @@ function safeWorldOverlay(payload,now=Math.floor(Date.now()/1000)){
     }));
   return {cycles,fissures,now};
 }
-module.exports={DEFAULT,DESK_DEFAULT,GUIDE_DEFAULT,normalizeHotkey,rebindHotkey,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay};
+module.exports={DEFAULT,OCR_DEFAULT,DESK_DEFAULT,GUIDE_DEFAULT,normalizeHotkey,rebindHotkey,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay};

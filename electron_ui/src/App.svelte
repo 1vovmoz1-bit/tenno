@@ -1,4 +1,5 @@
 <script>
+  import HotkeySettings from './HotkeySettings.svelte';
   import {fissureArt, runeArt} from './relic-art.mjs';
   import {relicCardQuote} from './relic-card-quote.mjs';
   import {onMount,tick} from 'svelte';
@@ -122,11 +123,13 @@
   let orderMarketGeneration=0,urgentItemGeneration=0;
 
   let analyticsMode=$state('summary'), marketMode=$state('top'), costExpanded=$state(false);
-  let worldOverlayHotkey=$state('Control+Shift+O');
-  let deskHotkey=$state('Control+Shift+T'),deskKeyActive=$state(false);
-  let guideHotkey=$state('Control+Shift+G');
-  let guideKeyActive=$state(true);
-  const worldHotkeys=['Control+Shift+O','Control+Shift+P','Control+Shift+U','Control+Shift+Y','Control+Shift+F9','Control+Shift+F10','Control+Shift+F11','Control+Shift+F12'];
+  let ocrKey=$state('Ctrl+Shift+R');
+  const shortcutRows=[
+    {id:'overlay',title:'Циклы и разломы',hint:'Таймеры поверх активного окна Warframe.',save:value=>window.tenno.overlayHotkeySet(value)},
+    {id:'guide',title:'Поиск по справочнику',hint:'Введи название предмета. Esc вернёт управление игре.',save:value=>window.tenno.guideHotkeySet(value)},
+    {id:'desk',title:'Торговый стол',hint:'Обращения WFM в игре. Esc вернёт управление игре.',save:value=>window.tenno.deskHotkeySet(value)},
+    {id:'ocr',title:'OCR наград',hint:'Сканирование наград реликвий в активном окне Warframe.',save:value=>window.tenno.ocrHotkeySet(value)}
+  ];
   let inventoryStats=$state.raw(inventoryValuation([]));
   const metrics=$derived(overviewMetrics(state,inventoryStats,overviewOrdersLoaded && !staleOrdersWarning ? orders : null));
   const knownOrders=$derived(metrics.active!==null);
@@ -841,24 +844,6 @@
     finally{diagnosticsBusy=false;}
   }
   async function sound(){if(isDesktop())await window.tenno.test();}
-  async function saveOverlayHotkey(value){
-    if(!isDesktop())return;
-    const r=await window.tenno.overlayHotkeySet(value);
-    if(r?.ok){worldOverlayHotkey=r.hotkey;notice('Горячая клавиша сохранена: '+r.hotkey);}
-    else{notice(r?.error||'Невозможно зарегистрировать сочетание',true);const old=await window.tenno.overlayHotkeyGet();if(old?.ok)worldOverlayHotkey=old.hotkey;}
-  }
-  async function saveDeskHotkey(input){
-    const r=await window.tenno.deskHotkeySet(input.value.trim());
-    if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=true;notice('Клавиша торгового стола сохранена');}
-    else notice(r?.error||'Не удалось назначить клавишу',true);
-    input.value=deskHotkey;
-  }
-  async function saveGuideHotkey(input){
-    const r=await window.tenno.guideHotkeySet(input.value.trim());
-    if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=true;notice('Клавиша справочника сохранена');}
-    else notice(r?.error||'Не удалось назначить клавишу',true);
-    input.value=guideHotkey;
-  }
   async function showWorldOverlay(){const r=await window.tenno.showWorldOverlay();if(!r?.ok)notice(r?.error||'Оверлей недоступен',true);}
   onMount(()=>{
     const wheelListener=installWorkspaceWheel(workspaceElement);
@@ -866,9 +851,7 @@
     const worldTicker=setInterval(()=>{if((route==='overview'||current.world||state.baro_reminders) && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
-    window.tenno.deskHotkeyGet?.().then(r=>{if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=r.active;}}).catch(()=>{});
-    window.tenno.guideHotkeyGet?.().then(r=>{if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=r.active;}}).catch(()=>{});
-    window.tenno.overlayHotkeyGet().then(r=>{if(r?.ok)worldOverlayHotkey=r.hotkey;}).catch(()=>{});
+    window.tenno.ocrHotkeyGet?.().then(r=>{if(r?.ok)ocrKey=r.active?r.hotkey.replace('Control','Ctrl'):'клавиша недоступна';}).catch(()=>{});
     const resumeClocks=()=>{
       if(document.hidden)return;
       const deadline=nextCycleExpiry(world.cycles,clockNow);
@@ -1677,8 +1660,8 @@
     {:else if route==='collection'||route==='relics'}
       {#if route==='relics'}
         <div class="tt-relic-page">
-          <section class="tt-scanner"><header class="tt-section-row"><div><h2>{@render engraving('M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M1 12h22M8 9l4-4 4 4m0 6-4 4-4-4')}Распознавание наград реликвий</h2><small>Снимок активного окна Warframe · Ctrl+Shift+R</small></div><button class="tt-action-link" onclick={()=>{choosePage('items');category='relics';}}>Мои реликвии →</button></header>
-            <div class="toolbar tt-scan-actions"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: Ctrl+Shift+R">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={()=>choosePage('ocr')}>Настройки OCR</button><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
+          <section class="tt-scanner"><header class="tt-section-row"><div><h2>{@render engraving('M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M1 12h22M8 9l4-4 4 4m0 6-4 4-4-4')}Распознавание наград реликвий</h2><small>Снимок активного окна Warframe · {ocrKey}</small></div><button class="tt-action-link" onclick={()=>{choosePage('items');category='relics';}}>Мои реликвии →</button></header>
+            <div class="toolbar tt-scan-actions"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: {ocrKey}">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={()=>choosePage('ocr')}>Настройки OCR</button><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
             <div class="relic-grid" aria-live="polite">{#each relicMatches as reward,i}
               <div class="reward relic-price-card" class:best={i===bestReward}>
                 <small>НАГРАДА {i+1}{#if i===bestReward}<em title="Наибольшая цена продажи среди свежих предложений WFM">Лучшая цена</em>{/if}</small>
@@ -1756,12 +1739,7 @@
             <svg class="tt-bell-art" viewBox="0 0 460 216" aria-hidden="true" focusable="false" fill="none"><g stroke="currentColor" stroke-width=".7" opacity=".38"><path d="M0 108h144m170 0h146M230-22v58m0 143v58M68 108h45l17-17h11m179 34h24l17-17h99"/><circle cx="230" cy="108" r="91" stroke-dasharray="1 8"/><circle cx="230" cy="108" r="77"/><circle cx="230" cy="108" r="70" stroke-dasharray="48 8 2 8"/><path d="m230 12 96 96-96 96-96-96z" stroke-dasharray="24 13"/><path d="m230 26 5 5-5 5-5-5z m77 77 5 5-5 5-5-5z m-154 0 5 5-5 5-5-5z m77 77 5 5-5 5-5-5z"/></g><g stroke="currentColor" stroke-linejoin="round"><path d="M200 135q11-10 12-29l1-17q1-12 17-17 16 5 17 17l1 17q1 19 12 29l-30 6z" fill="#292d2c" stroke-width="1.7"/><path d="M195 139q12-1 35 6 23-7 35-6l-5-4-30 6-30-6z" fill="#a18c65" fill-opacity=".36"/><path d="M222 144q3 10 8 12 5-2 8-12m-12-73v-7l4-7 4 7v7m-17 16q13-8 26 0m-29 10q8-1 16-6 8 5 16 6m-30 5-2 17m6-10 10-7 10 7-10 15z"/><path d="M194 92q-15 17-7 36m79-36q15 17 7 36 M187 86q-21 22-10 48m96-48q21 22 10 48" opacity=".55"/></g></svg>
           </section>
           <section class="tt-reading-panel"><h2>Горячие клавиши</h2>
-            <div class="tt-pref-row"><div><label for="world-overlay-key">Циклы и разломы</label><p>Таймеры поверх активного окна Warframe, без перехвата мыши и клавиатуры.</p><button class="tt-action-link" onclick={showWorldOverlay}>Показать оверлей на 5 секунд</button></div>
-              <input id="world-overlay-key" value={worldOverlayHotkey} placeholder="Control+Shift+O" onchange={async e=>{const input=e.currentTarget;await saveOverlayHotkey(input.value.trim());input.value=worldOverlayHotkey;}}/></div>
-            <div class="tt-pref-row"><div><label for="guide-key">Поиск по справочнику</label><p>{guideKeyActive?'Нажми сочетание в игре, введи название предмета. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</p></div>
-              <input id="guide-key" value={guideHotkey} placeholder="Control+Shift+G" onchange={e=>saveGuideHotkey(e.currentTarget)}/></div>
-            <div class="tt-pref-row"><div><label for="desk-key">Торговый стол</label><p>{deskKeyActive?'В игре открой обращения WFM. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</p></div>
-              <input id="desk-key" value={deskHotkey} placeholder="Control+Shift+T" onchange={e=>saveDeskHotkey(e.currentTarget)}/></div>
+            <HotkeySettings rows={shortcutRows} {showWorldOverlay} onOcr={key=>ocrKey=key}/>
           </section>
         {:else if route==='trade-settings'}
           <section class="tt-trade-settings"><header><h2>{@render engraving('M12 2l9 4-1 9-8 7-8-7-1-9ZM8 12l3 3 5-6')}Торговля и безопасность</h2><span class:linked={state.connected}>{state.connected?'WFM онлайн':'WFM офлайн'}</span></header>

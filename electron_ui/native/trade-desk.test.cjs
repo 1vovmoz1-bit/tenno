@@ -77,8 +77,8 @@ test('desk, guide, world and reward shortcuts remain distinct in both directions
   const keys=['desk',true,false].map(kind=>loadHotkey(dir,kind));
   assert.equal(new Set(keys).size,3);
   for(const old of keys){
-    const other=keys.filter(k=>k!==old);
-    for(const value of [...other,'Shift+Ctrl+R']){
+    const other=[...keys.filter(k=>k!==old),loadHotkey(dir,'ocr')];
+    for(const value of other){
       assert.equal(rebindHotkey({old,other,value,active:true,register:assert.fail}).ok,false);
     }
   }
