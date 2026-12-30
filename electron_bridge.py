@@ -411,7 +411,8 @@ class Engine:
             raise ValueError('Выбранный предмет не является реликвией')
         # Keep the canonical source name for exact tier/grade parsing in either UI language.
         original = getattr(item, 'name_en', '') or item.game_name or item.name or ''
-        payload = get_relic_contents(original, item.game_ref)
+        payload = get_relic_contents(original, item.game_ref,
+                                     on_change=lambda: self._relic_tables_changed(notify=False))
         rewards = payload.get('rewards') if isinstance(payload, dict) else None
         if not isinstance(rewards, list) or not rewards:
             return payload
@@ -626,6 +627,15 @@ class Engine:
     def build_snapshot(self, args):
         from features.build_completeness import read_page
         return read_page(self, args)
+
+    def _relic_tables_changed(self, *, notify=True):
+        """A changed shared table (including a separate guide-window read) invalidates its generation."""
+        with self.lock:
+            self._relic_revision += 1
+            self._relic_rewards = frozenset()
+            revision = self._relic_revision
+        if notify:
+            send({'event':'relic_tables_changed', 'relic_revision':revision})
 
     def relic_snapshot(self, args):
         from relic_planner_v2.bridge import relic_snapshot

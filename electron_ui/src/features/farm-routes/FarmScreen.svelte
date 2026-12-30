@@ -1,5 +1,5 @@
 <script>
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { call, preferences } from '../planning-bridge.mjs';
   import FarmRoutes from './FarmRoutes.svelte';
   import { farmWorldKey } from './planner.mjs';
@@ -47,6 +47,10 @@
       }
     } finally { running = busy = false; }
   }
+
+  onMount(() => window.tenno.onBackend(event => {
+    if (event.event === 'relic_tables_changed') refresh++;
+  }));
 
   $effect(() => {
     void inventoryRevision; void worldKey; void refresh;

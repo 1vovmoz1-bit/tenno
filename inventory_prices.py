@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from core import CACHE_DIR
+from core import CACHE_DIR, EMPTY_TOP_TTL
 
 PRICE_TTL = 30 * 60
 MAX_STALE_AGE = 7 * 86400
@@ -51,6 +51,11 @@ class InventoryPriceCache:
             if type(timestamp) not in (int, float) or timestamp > self.now() + 120:
                 return None
             age = self.now() - timestamp
+            empty = row.get('sell') is None and row.get('buy') is None
+            if empty and ('sell' not in row or 'buy' not in row):
+                return None  # Unknown legacy response, not confirmed empty.
+            if fresh and empty and age >= min(PRICE_TTL, EMPTY_TOP_TTL):
+                return None
             if age > (PRICE_TTL if fresh else MAX_STALE_AGE):
                 return None
             for field in ('sell', 'buy'):

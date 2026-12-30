@@ -78,6 +78,27 @@ class RelicBridgeTests(unittest.TestCase):
         self.assertEqual(fresh["tables"], [])
         self.assertFalse(engine._relic_rewards)
 
+    def test_guide_cache_update_invalidates_planner_only_on_changed_tables(self):
+        import io
+        engine = Engine.__new__(Engine)
+        vars(engine).update(vars(self.engine))
+        engine.market_by_slug = {row["slug"]: row for row in engine.catalog}
+        before = engine.relic_snapshot({})
+        self.assertIn("Lith C3", before["missing"])
+        payload = {"tier":"Lith", "relicName":"C3", "rewards":{
+            "Intact":[{"itemName":"Lex Prime Barrel", "chance":100}]}}
+        with patch("relic_contents.urlopen", return_value=io.BytesIO(json.dumps(payload).encode())), \
+                patch("electron_bridge.send") as send:
+            engine.item_database({"guide_only":True, "guide_relic":"Lith C3"})
+            self.assertEqual(send.call_args.args[0]["event"], "relic_tables_changed")
+        newer = engine.relic_snapshot({"known_revision":before["revision"]})
+        self.assertGreater(newer["revision"], before["revision"])
+        self.assertEqual(newer["tables"][0]["rewards"][0]["id"], "lex_prime_barrel")
+        with patch("electron_bridge.send") as send:
+            engine.item_database({"guide_only":True, "guide_relic":"Lith C3", "local_only":True})
+            send.assert_not_called()
+        self.assertTrue(engine.relic_snapshot({"known_revision":newer["revision"]})["unchanged"])
+
     def test_all_refinements_share_one_cache_read_and_one_quote_per_slug(self):
         self.engine.items.extend([item("Bronze"), item("Silver"), item("Gold"), item("Platinum"), item("")])
         self.engine.snapshot.void_traces = 75

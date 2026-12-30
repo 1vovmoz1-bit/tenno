@@ -63,6 +63,11 @@ export function relicFeed(read, publish, warn) {
   }
   function receive(event) {
     if (closed) return;
+    if (event.event === 'relic_tables_changed') {
+      if (pending) { pending.push(event); return; }
+      if (!current || event.relic_revision > current.revision) return refresh(true);
+      return;
+    }
     if (event.event === 'inventory_changed' ||
       (event.event === 'public_cache' && ['wfm', 'wfcd'].includes(event.value?.source))) return refresh(true);
     if (event.event !== 'relic_prices' && !(event.event === 'price' && event.relic_slug)) return;

@@ -172,7 +172,8 @@ def guide_relic_tables(engine, name, *, local_only):
         raise ValueError("Некорректное название реликвии")
     if tier != "Requiem" and not local_only:
         # A single WFCD request populates the shared cache for all refinements.
-        relic_contents.get_relic_contents(name, directory=relic_contents.CACHE_DIR)
+        relic_contents.get_relic_contents(name, directory=relic_contents.CACHE_DIR,
+                                          on_change=getattr(engine, "_relic_tables_changed", None))
     tables = list(_cached_tables({name: {"name_en": name}}))
     with engine.lock:
         catalog = engine.catalog

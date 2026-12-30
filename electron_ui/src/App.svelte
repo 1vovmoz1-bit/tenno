@@ -840,7 +840,7 @@
     unsubs.push(window.tenno.onBackend(x=>{
       if(page==='Цели' && ['price','relic_prices'].includes(x.event))
         window.dispatchEvent(new Event('goals-price'));
-      if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache'].includes(x.event))
+      if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache','relic_tables_changed'].includes(x.event))
         window.dispatchEvent(new Event('goals-refresh'));
       if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
       if((x.event==='orders_changed'||x.event==='game_trade') && prepared.length){

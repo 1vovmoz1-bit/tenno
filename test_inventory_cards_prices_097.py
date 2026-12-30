@@ -51,6 +51,25 @@ class PriceCacheTests(unittest.TestCase):
             stale=InventoryPriceCache(path,now=lambda:1000+8*86400)
             self.assertIsNone(stale.get(StubItem()))
 
+    def test_confirmed_empty_expires_quickly_without_expiring_one_sided_prices(self):
+        with tempfile.TemporaryDirectory() as directory:
+            clock = [1000]
+            cache = InventoryPriceCache(Path(directory)/'prices.json', now=lambda:clock[0])
+            empty = StubItem(price_checked=1000)
+            seller = StubItem(rank=1, best_sell=8, price_checked=1000)
+            buyer = StubItem(rank=2, best_buy=6, price_checked=1000)
+            for item in (empty, seller, buyer):
+                cache.save(item)
+            clock[0] += 29
+            self.assertIsNotNone(cache.get(empty, fresh=True))
+            clock[0] += 2
+            self.assertIsNone(cache.get(empty, fresh=True))
+            self.assertIsNotNone(cache.get(empty))
+            self.assertIsNotNone(cache.get(seller, fresh=True))
+            self.assertIsNotNone(cache.get(buyer, fresh=True))
+            cache.entries[cache.key(empty)].pop('buy')
+            self.assertIsNone(cache.get(empty, fresh=True))
+
     def test_read_only_exact_name_candidate_price_is_separate(self):
         with tempfile.TemporaryDirectory() as directory:
             cache=InventoryPriceCache(Path(directory)/'prices.json',now=lambda:1000)

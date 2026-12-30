@@ -125,6 +125,23 @@ test('price events during a read survive delivery, no repeated reads until the r
   assert.equal(views.length,3);
 });
 
+test('shared guide table change refreshes the projection once; unchanged revision does not', async () => {
+  const calls = [], views = [];
+  let resolve;
+  const feed = relicFeed(args => new Promise(done => {calls.push(args); resolve = done;}), v => views.push(v), assert.fail);
+  const first = feed.refresh();
+  feed.receive({event:'relic_tables_changed',relic_revision:2});
+  resolve({...snapshot(), revision:1});
+  await Promise.resolve();
+  assert.deepEqual(calls,[{},{}]);
+  resolve({...snapshot(),revision:2});
+  await first;
+  feed.receive({event:'relic_tables_changed',relic_revision:2});
+  assert.equal(views.at(-1).revision,2);
+  assert.equal(calls.length,2);
+  feed.close();
+});
+
 function close(actual, expected) {
   assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-8, `${actual} ≠ ${expected}`);
 }
