@@ -1,15 +1,5 @@
 name: Requiem publishing Windows
 on:
-  pull_request:
-    paths:
-      - 'core.py'
-      - 'planner.py'
-      - 'wfm_trade.py'
-      - 'electron_bridge.py'
-      - 'test_requiem_charge_pipeline.py'
-      - 'electron_ui/src/App.svelte'
-      - 'electron_ui/src/inventory-publish-readiness*'
-      - '.github/workflows/requiem-publish-windows.yml'
   workflow_dispatch:
 
 jobs:

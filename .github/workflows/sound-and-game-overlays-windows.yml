@@ -1,15 +1,5 @@
 name: Sound and game overlays Windows
 on:
-  pull_request:
-    paths:
-      - 'electron_ui/native/main.cjs'
-      - 'electron_ui/native/overlay.html'
-      - 'electron_ui/native/game-info-*'
-      - 'electron_ui/native/trade-notification.*'
-      - 'electron_ui/native/*preload.cjs'
-      - 'electron_ui/src/App.svelte'
-      - 'electron_ui/src/ItemDatabase.svelte'
-      - '.github/workflows/sound-and-game-overlays-windows.yml'
   workflow_dispatch:
 
 jobs:

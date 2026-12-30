@@ -1,19 +1,5 @@
 name: Order sound analytics and world overlay Windows
 on:
-  pull_request:
-    paths:
-      - 'electron_ui/native/main.cjs'
-      - 'electron_ui/native/log-watcher*'
-      - 'electron_ui/native/game-info-*'
-      - 'electron_ui/native/world-overlay*'
-      - 'electron_ui/native/preload.cjs'
-      - 'electron_ui/native/ux-three-pages.test.cjs'
-      - 'electron_ui/native/order-compact-ui.test.cjs'
-      - 'electron_ui/native/order-market-tabs-500.test.cjs'
-      - 'electron_ui/src/App.svelte'
-      - 'electron_ui/src/theme.css'
-      - 'electron_ui/src/inventory-analytics*'
-      - '.github/workflows/order-sound-world-overlay-windows.yml'
   workflow_dispatch:
 
 jobs:

@@ -1,17 +1,5 @@
 name: Relic overlay FHD QHD Windows
 on:
-  pull_request:
-    paths:
-      - 'relic_scanner.py'
-      - 'relic_auto.py'
-      - 'electron_bridge.py'
-      - 'test_relic_slot_lifecycle.py'
-      - 'test_relic_dynamic_ocr.py'
-      - 'test_relic_preselection.py'
-      - 'electron_ui/native/relic-overlay.html'
-      - 'electron_ui/native/relic-overlay.test.cjs'
-      - 'electron_ui/native/main.cjs'
-      - '.github/workflows/relic-overlay-windows.yml'
   workflow_dispatch:
 
 jobs:
