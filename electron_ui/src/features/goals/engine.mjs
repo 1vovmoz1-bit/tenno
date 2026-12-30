@@ -214,7 +214,7 @@ export function plan(data, prefs, build) {
     function loadout() {
       if (!build) {
         g.summary='Выбери сохранённый билд.';
-        add('info','Сохранить билд','Открой «База предметов» → «Мои билды» и сохрани снаряжение со слотами.');
+        add('info','Сохранить билд','Открой раздел «Билды» и сохрани снаряжение со слотами.');
         return;
       }
       const source=structuredClone(data.build || {items:[]});

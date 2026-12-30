@@ -32,7 +32,7 @@
       stock = await call('collection_snapshot', {local_only:true});
       if (!stock.items.length || (stock.stale?.length && !stock.items.some(row=>row.recipe)))
         stock = await call('collection_snapshot');
-      if (stock.failed?.length || stock.stale?.length) message = 'Справочник неполный. Обнови его во вкладке «Каталог».';
+      if (stock.failed?.length || stock.stale?.length) message = 'Данные неполные. Обнови их в разделе «Справочник».';
       return stock.items;
     }
   });

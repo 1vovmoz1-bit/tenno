@@ -95,9 +95,7 @@
 }
 #tenno-archive .tt-relic-page .tt-scan-actions .primary:hover:enabled {background:#f5dcaa}
 #tenno-archive .tt-scan-actions small {margin-left:auto;font-size:12px}
-#tenno-archive .scan-calibration summary {cursor:pointer;padding:7px;color:var(--tt-muted);font-size:12px}
-#tenno-archive .scan-calibration[open] {order:4;flex-basis:100%}
-#tenno-archive .scan-calibration>div {display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#08141890;padding:8px}
+#tenno-archive .scan-calibration {display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#08141890;padding:8px}
 #tenno-archive .tt-relic-page .relic-grid {background:#08191cb3;border:1px solid #91794977;box-shadow:inset 0 2px 7px #02070a88}
 #tenno-archive .tt-relic-page .relic-grid .relic-price-card {background:linear-gradient(#2c504b55,transparent);padding:10px 12px}
 #tenno-archive .tt-relic-page .relic-price-main b {color:var(--tt-jade)}

@@ -27,8 +27,11 @@ function wheel(target, deltaY, overrides = {}) {
 }
 
 test('sidebar displays Главная but keeps Обзор internal state for timers and orders', () => {
-  assert.match(app, /\{name:'Обзор',label:'Главная',icon:'◈'\}/);
-  assert.match(app, /\{item\.label\|\|item\.name\}/);
+  assert.match(app, /route=\$state\('overview'\)/);
+  const {routes}=require('../src/navigation.mjs');
+  assert.equal(routes.get('overview').section.label,'Главная');
+  assert.equal(routes.get('overview').scene,'Обзор');
+  assert.match(app, /\{item\.label\}/);
   assert.match(app, /page==='Обзор'/);
   assert.match(app, /const wheelListener=installWorkspaceWheel\(workspaceElement\)/);
   assert.equal((app.match(/wheelListener\.destroy\(\)/g) || []).length, 2);

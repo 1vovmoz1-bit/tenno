@@ -22,6 +22,8 @@ ipcMain.handle('api-call', (_, command, args) => {
   let data = {};
   if (command === 'status') data = state;
   if (command === 'stats') data = {personal, history: []};
+  // Торговля opens the public market first; give that landing screen its own empty catalog.
+  if (command === 'market_search') data = {items: [], categories: [], total: 0, offset: 0, stale: false};
   if (command === 'market_preview') {
     assert.deepEqual(args, {action: 'reprice', id: 'mine'});
     data = {ticket: 'review', summary: item.display_name, advice: {side: 'sell', old_price: 66,
@@ -58,7 +60,8 @@ async function check(width, height) {
   })()`);
   await win.loadFile(path.resolve(__dirname, '../dist/index.html'));
   await until("document.querySelector('.tt-account-status.online') && !document.querySelector('.tt-notice')");
-  await click('nav button', 'Мои ордера');
+  await click('button[data-section="trade"]');
+  await click('button[data-route="orders"]');
   await click('.ux-selectable-order-row');
   await click('button.reprice');
   await until("document.querySelector('dialog.order-review[open]')?.innerText.includes('120 пл.')");
@@ -73,8 +76,8 @@ async function check(width, height) {
   await click('.order-review button', 'Подтвердить цену');
   await until("document.querySelector('.tenno-order-compact-edit input')?.value === '40'");
   assert.deepEqual(writes, [{ticket: 'review', confirmed: true}]);
-  await click('nav button', 'Аналитика');
-  await click('button', 'История торговли');
+  await click('button[data-section="analytics"]');
+  await click('button[data-route="deals"]');
   await click('.ux-analytics-layout .ux-tabs button', 'Прибыль');
   await until("document.querySelector('.tt-journal-table')?.innerText.includes('28')");
   assert.equal(await js(`(() => {

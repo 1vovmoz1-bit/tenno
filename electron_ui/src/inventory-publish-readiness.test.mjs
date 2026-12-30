@@ -48,7 +48,8 @@ test('price refresh between clicks requires a new confirmation and exactly one w
   const {runInNewContext}=await import('node:vm');
   const app=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
   const writes=[];
-  const ctx={publicationPayload,samePublication,selected:{key:'mod-1',tradable:true},
+  // The extracted handler runs on a mounted inventory route; quote changes do not navigate.
+  const ctx={route:'items',navigationRevision:0,publicationPayload,samePublication,selected:{key:'mod-1',tradable:true},
     state:{},inventoryPublishReady:true,publishing:false,platinum:70,quantity:2,
     publishConfirmation:null,notice(){},applyMarketResult(){},
     request:async(cmd,payload)=>{assert.equal(cmd,'market_preview');return {ticket:'price-'+payload.platinum};},
@@ -66,7 +67,8 @@ test('late inventory updates leave order fields alone and order changes require 
   const {runInNewContext}=await import('node:vm');
   const app=fs.readFileSync(new URL('./App.svelte',import.meta.url),'utf8');
   const writes=[];
-  const ctx={page:'Мои ордера',selectedOrder:{id:'a'},platinum:70,quantity:1,confirmed:'',
+  // The order editor remains on the same route while the selected order and its values change.
+  const ctx={route:'orders',navigationRevision:0,page:'Мои ордера',selectedOrder:{id:'a'},platinum:70,quantity:1,confirmed:'',
     staleOrdersWarning:'',overviewOrderSaveReady:true,confirmedOrder:null,notice(){},
     busy:'',wfmItemUrl:()=>'',tick:async()=>{},orderDialog:{open:false,close(){this.open=false;},showModal(){this.open=true;}},
     applyMarketResult(result){ctx.staleOrdersWarning=result.refresh_warning;},

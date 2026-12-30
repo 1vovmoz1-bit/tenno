@@ -262,7 +262,7 @@
     {/if}
   </aside>
 
-  <section class="market-detail panel-surface" aria-label={historyMode ? 'История и наблюдение' : 'Предложения и новый ордер'}>
+  <section class="market-detail panel-surface" aria-label={historyMode ? 'Цены и наблюдение' : 'Предложения и новый ордер'}>
     {#if !item && !historyMode}
       <div class="idle">
         <div class="seal" aria-hidden="true"><svg><use href="./wukong/archive/navigation.svg#tt-orders"/></svg></div>

@@ -23,7 +23,7 @@ test('card-only inventory and live WFM publication safety preserved',()=>{
  assert.match(ui,/stockToastTimer=setTimeout\(\(\)=>\{stockToast=false;stockToastTimer=null;\},8000\)/);
  assert.match(ui,/stockToast\}\s*<div class="tenno-stock-toast"/);
  assert.match(css,/\.tenno-stock-toast\{position:fixed;/);
- assert.match(inventory,/onclick=\{helperSync\}/);
+ assert.match(ui,/\{#if route==='items'\}\s*<div class="tt-header-actions">\s*<button onclick=\{helperSync\}/);
 });
 test('orders modes preserve backend-backed editing and double confirmation',()=>{
  for(const x of ["orderMode==='table'","orderMode==='status'","orderAction('update')","orderMarket.sell_orders.slice(0,3)"])
@@ -44,5 +44,5 @@ test('Wukong styles scoped to new pages and old global nav stays intact',()=>{
  assert.ok(ui.includes('class:ux-workspace='));
  assert.match(css,/\.ux-workspace \.workspace/);
  assert.match(css,/\.ux-feature-panel::after/);
- assert.ok(ui.includes("{name:'Инвентарь',icon:'▦'}"));
+ assert.equal(require('../src/navigation.mjs').routes.get('items').section.icon,'inventory');
 });
