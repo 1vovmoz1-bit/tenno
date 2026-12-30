@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {compatible,libraryCards,placement,openLibrary,importBuild,exportBuild} from '../../electron_ui/src/features/build-completeness/model.mjs';
+import {compatible,libraryCards,placement,openLibrary,importBuild,exportBuild,validate,evaluateDraft,reserveRows} from '../../electron_ui/src/features/build-completeness/model.mjs';
 import {evaluate} from '../../electron_ui/src/features/build-completeness/engine.mjs';
 import ipc from '../../electron_ui/native/api-commands.cjs';
 
@@ -59,4 +59,39 @@ test('click can find the aura slot, drop cannot redirect a misplaced mod',()=>{
   assert.equal(placement(frame,gear,aura,catalog,8,true),8);
   assert.equal(placement(frame,gear,vitality,catalog,9,true),-1);
   assert.equal(placement(frame,gear,rifle,catalog,0,true),-1);
+});
+
+test('owned but incompatible or unverified slots cannot complete a draft or generate a plan',()=>{
+  const atlas={...frame,id:'/Lotus/Powersuits/Brawler/Brawler',tags:[],
+    accepts:['warframe','aura','atlas'],stacks:[{rank:null,quantity:1}]};
+  const hell={...rifle,id:"/Lotus/Upgrades/Mods/Shotgun/WeaponFireIterationsMod",
+    name_en:"Hell's Chamber",group:'Primary',fits:'shotgun',family:'hell chamber',
+    max_rank:5,stacks:[{rank:0,quantity:1}]};
+  const health={...vitality,stacks:[{rank:0,quantity:1}]};
+  const snapshot={items:[atlas,hell,health]};
+  const bad=build([slot(hell),slot(health)],30,atlas.id);
+  const known=new Map(snapshot.items.map(item=>[item.id,item]));
+  assert.throws(()=>validate(bad,known));
+  const result=evaluateDraft(bad,snapshot);
+  assert.match(result.invalid,/несовместим/);
+  assert.equal(result.equipment[0].slots[0].status,'unknown');
+  assert.equal(result.equipment[0].slots[0].ownedRank,null);
+  assert.equal(result.equipment[0].slots[1].status,'ready');
+  assert.deepEqual([result.platinum,result.endo,result.credits],[null,null,null]);
+  assert.deepEqual(result.missing,[]);
+  assert.deepEqual(result.needs,{});
+  assert.deepEqual(reserveRows(bad,result,{[atlas.id]:{none:'gear'},[health.id]:{'0':'mod'}}),[]);
+  assert.equal(bad.equipment[0].slots[0].id,hell.id); // repairable, never changed in place
+  const unknown=build([slot({...health,id:'/Lotus/Unknown'})],30,atlas.id);
+  assert.equal(evaluateDraft(unknown,snapshot).equipment[0].slots[0].status,'unknown');
+  assert.ok(evaluateDraft(unknown,snapshot).invalid);
+  const unpolarized=build([slot(health,0,null)],30,atlas.id);
+  assert.equal(evaluateDraft(unpolarized,snapshot).equipment[0].slots[0].status,'unknown');
+  const repaired=build([slot(health)],30,atlas.id);
+  const ready=evaluateDraft(repaired,snapshot);
+  assert.equal(ready.invalid,'');
+  assert.equal(ready.equipment[0].slots[0].status,'ready');
+  assert.deepEqual([ready.platinum,ready.endo,ready.credits],[0,0,0]);
+  assert.deepEqual(reserveRows(repaired,ready,{[health.id]:{'0':'mod'}}),
+                   [{id:health.id,rank:0,quantity:1}]);
 });

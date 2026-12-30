@@ -1,4 +1,4 @@
-import {capacity} from './engine.mjs';
+import {capacity,evaluate} from './engine.mjs';
 import {call} from '../planning-bridge.mjs';
 
 export const polarities = {
@@ -90,6 +90,14 @@ export function compatible(item, mod, index) {
   return !!socket && (mod.socket===socket || (mod.socket==='utility' && ['normal','exilus'].includes(socket)));
 }
 
+function checkSlot(item,slot,i,catalog,families) {
+  const mod=catalog.get(slot.id);
+  if (!compatible(item,mod,i)) throw new Error('Мод несовместим с предметом или слотом '+(i+1)+'.');
+  if (!slot.polarity) throw new Error('Укажи полярность слота '+(i+1)+'.');
+  if (families.has(mod.family)) throw new Error('Повторяющиеся или конфликтующие моды.');
+  families.add(mod.family);
+}
+
 function checkLayout(gear,catalog) {
   const item=catalog.get(gear.id);
   if (!item.accepts?.length || !item.sockets || !integer(item.max_capacity,80))
@@ -100,11 +108,7 @@ function checkLayout(gear,catalog) {
   const families=new Set();
   gear.slots.forEach((slot,i)=>{
     if (!slot.id) return;
-    const mod=catalog.get(slot.id);
-    if (!compatible(item,mod,i)) throw new Error('Мод несовместим с предметом или слотом '+(i+1)+'.');
-    if (!slot.polarity) throw new Error('Укажи полярность слота '+(i+1)+'.');
-    if (families.has(mod.family)) throw new Error('Повторяющиеся или конфликтующие моды.');
-    families.add(mod.family);
+    checkSlot(item,slot,i,catalog,families);
   });
   if (!families.size) return;
   const result=capacity(gear,gear.slots.map(slot=>({drain:slot.id?null:0})),catalog);
@@ -137,6 +141,46 @@ export function validate(build, catalog) {
   }
   return build;
 }
+// Inventory evaluation alone is not proof that the loadout is playable.
+// Keep an invalid draft editable, but do not allocate stock to illegal slots or
+// expose a completion, purchase or reserve plan until it passes the same rules as save.
+export function evaluateDraft(build,snapshot,now) {
+  const catalog=new Map((snapshot.items ?? []).map(item=>[item.id,item]));
+  let invalid='';
+  if(build.equipment.length) {
+    try {validate(build,catalog);} catch(e) {invalid=e.message;}
+  }
+  if(!invalid) return {...evaluate(build,snapshot,now),invalid};
+
+  const blocked=[];
+  const equipment=build.equipment.map(gear=>{
+    const item=catalog.get(gear.id), families=new Set(), rejected=new Map();
+    blocked.push(rejected);
+    const slots=gear.slots.map((slot,i)=>{
+      if(!slot.id) return slot;
+      try {
+        checkItem(slot.id,'mod',catalog,slot.rank);
+        checkSlot(item,slot,i,catalog,families);
+        return slot;
+      } catch(e) {
+        rejected.set(i,e.message);
+        return {...slot,id:'',rank:0};
+      }
+    });
+    return {...gear,slots};
+  });
+  const result=evaluate({...build,equipment},snapshot,now);
+  blocked.forEach((rejected,i)=>{
+    const row=result.equipment[i];
+    for(const [j,invalidReason] of rejected) {
+      row.slots[j]={status:'unknown',invalidReason,stale:false,platinum:null,
+        ownedRank:null,purchaseRank:null,endo:null,credits:null,drain:null};
+    }
+    if(rejected.size) Object.assign(row,{drain:null,bonus:null,forma:null});
+  });
+  return {...result,invalid,platinum:null,endo:null,credits:null,missing:[],needs:{}};
+}
+
 export function exportBuild(build) {
   return JSON.stringify({version:1, build:validate(build)},null,2);
 }
@@ -223,6 +267,7 @@ export async function addBuildGoals(data, goals, load=ids=>loadSnapshot(call,{id
 }
 
 export function reserveRows(build, report, keys, equipped={}) {
+  if(report.invalid) return [];
   const rows = new Map();
   function take(id, result, rank) {
     if (!['ready','upgrade'].includes(result.status)) return;

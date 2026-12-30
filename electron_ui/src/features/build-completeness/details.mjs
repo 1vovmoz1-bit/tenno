@@ -19,7 +19,7 @@ export function describeSlot(mod, slot, result) {
   const count = mod.stacks.reduce((sum, s) => sum + s.quantity, 0);
   const partial = mod.stacks_complete === false;
   const stock = count ? (partial ? 'Не менее ' : '') + count + ' шт.' : partial ? 'Неизвестно' : 'Нет';
-  return { stock, reason: explain(mod, slot.rank, result?.status, count), base, effective };
+  return { stock, reason: result?.invalidReason || explain(mod, slot.rank, result?.status, count), base, effective };
 }
 
 function explain(mod, target, status, count) {

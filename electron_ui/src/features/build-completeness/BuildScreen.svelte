@@ -3,9 +3,8 @@
   import EquipmentPassport from './EquipmentPassport.svelte';
   import {collectionName as name, searchCollection} from '../collection-crafting/labels.mjs';
   import {call} from '../planning-bridge.mjs';
-  import {evaluate} from './engine.mjs';
   import {polarities, newSlot, newBuild, maxBytes, exportBuild, importBuild, openLibrary,
-          compatible, placement, libraryCards, socketAt, validate, loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
+          compatible, placement, libraryCards, socketAt, validate, evaluateDraft, loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
   import {describeSlot} from './details.mjs';
   import LibraryShelf from './LibraryShelf.svelte';
   import BuildCard from './BuildCard.svelte';
@@ -22,10 +21,7 @@
   let more=$state(), shelf=$state(), input=$state(), transfer=$state(), review=$state(), preview=$state.raw(null), busy=$state(false);
   let text=$state(''), importError=$state(''), exporting=$state(false), reviewError=$state('');
   let saving=$state(false), warning=$state('');
-  const invalid=$derived.by(()=>{
-    if (loading || !draft.equipment.length) return '';
-    try {validate(draft,catalog);return '';} catch(e){return e.message;}
-  });
+  const invalid=$derived(loading?'':report.invalid);
   const saveStatus=$derived(loading?'Загрузка…':saving?'Проверка…':invalid?'Не проверен':!library?'Только чтение':dirty?'Не сохранён':current?'Сохранён':'Черновик');
   function closeActions(event) {
     if(more?.open && !more.contains(event.target))more.open=false;
@@ -56,7 +52,7 @@
   const options=$derived(cards.filter(allowed)
     .sort((a,b)=>name(a).localeCompare(name(b),'ru')));
   const filtered=$derived(searchCollection(options,query));
-  const report=$derived(evaluate(draft,snapshot,now));
+  const report=$derived(evaluateDraft(draft,snapshot,now));
   const gear=$derived(draft.equipment[group]);
   const part=$derived(report.equipment[group]);
   const selected=$derived(gear?.slots[position]);
@@ -226,7 +222,7 @@
     } catch(e){importError=e.message;}
   }
   async function farm() {
-    if(invalid || (dirty && !await save()))return;
+    if(loading || invalid || !report.missing.length || (dirty && !await save()))return;
     try {
       const key='tenno.farm.targets.v1';
       const previous=JSON.parse(window.localStorage.getItem(key) ?? '[]');
@@ -238,7 +234,7 @@
     } catch {message='Не удалось обновить цели фарма. Проверь локальное хранилище.';}
   }
   async function check() {
-    if(busy)return;
+    if(busy || loading || invalid || !reserve.length)return;
     const token=serial;
     busy=true; reviewError=''; preview=null; review.showModal();
     try {
@@ -373,20 +369,24 @@
     <aside>
       <div class="summary">
         <div class="completion" title="Учитываются снаряжение в наличии и моды нужного ранга. Пустые слоты не входят в расчёт.">
-          <h2>Комплектность <b>{ready} / {results.length}</b></h2>
-          <div class="gauge" style:--units={results.length<=16?results.length || 1:1}>
-            <progress value={ready} max={results.length || 1} aria-label="Готовые предметы"></progress>
-          </div>
-          <div class="counts" aria-live="polite">
-            <span>Снаряжение <b>{readyGear}/{report.equipment.length}</b></span>
-            <span>Моды <b>{ready-readyGear}/{results.length-report.equipment.length}</b></span>
-          </div>
+          {#if loading || invalid}
+            <h2>Комплектность <span role="status">{loading?'Проверка…':'Не проверен'}</span></h2>
+          {:else}
+            <h2>Комплектность <b>{ready} / {results.length}</b></h2>
+            <div class="gauge" style:--units={results.length<=16?results.length || 1:1}>
+              <progress value={ready} max={results.length || 1} aria-label="Готовые предметы"></progress>
+            </div>
+            <div class="counts" aria-live="polite">
+              <span>Снаряжение <b>{readyGear}/{report.equipment.length}</b></span>
+              <span>Моды <b>{ready-readyGear}/{results.length-report.equipment.length}</b></span>
+            </div>
+          {/if}
         </div>
         <dl class="totals" aria-label="Затраты на весь билд">
           {#each [['Платина',report.platinum],['Эндо',report.endo],['Кредиты',report.credits]] as [label,value]}
             <div>
               <dt>{label}</dt>
-              <dd title={results.length?format(value):''}>{results.length?(value==null?'?':format(value)):'—'}</dd>
+              <dd title={!loading&&!invalid&&results.length?format(value):''}>{!loading&&!invalid&&results.length?(value==null?'?':format(value)):'—'}</dd>
             </div>
           {/each}
         </dl>
@@ -422,8 +422,8 @@
           <p>Цены продавцов онлайн из локального кэша WFM. Для модов нужен точный ранг. Ранг выше целевого не засчитывается.</p>
         {/if}
       </div>
-      <button class="gold" disabled={loading || saving || !!invalid || !report.missing.length} title={dirty?'Сохранить билд и добавить дефицит к целям фарма':'Добавить дефицит к целям фарма'} onclick={farm}>В маршруты фарма · {report.missing.length}</button>
-      <button disabled={busy || loading || !!invalid || !reserve.length} onclick={check}>Проверить резерв · {reserve.length}</button>
+      <button class="gold" disabled={loading || saving || !!invalid || !report.missing.length} title={dirty?'Сохранить билд и добавить дефицит к целям фарма':'Добавить дефицит к целям фарма'} onclick={farm}>В маршруты фарма{!loading&&!invalid?' · '+report.missing.length:''}</button>
+      <button disabled={busy || loading || !!invalid || !reserve.length} onclick={check}>Проверить резерв{!loading&&!invalid?' · '+reserve.length:''}</button>
     </aside>
   </div>
 
