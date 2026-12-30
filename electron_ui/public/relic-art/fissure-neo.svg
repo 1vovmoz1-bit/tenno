@@ -1,4 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
-<path d="M12 9Q0 22 15 38L9 24L15 19M36 39Q48 26 33 10L39 24L33 29" fill="none" stroke="#9cf4bc" stroke-width="2.6" stroke-linejoin="round"/>
-<path d="M28 1 16 28 23 26 19 47 33 18 26 21Z" fill="#fff9dc" stroke="#9cf4bc" stroke-width="1.6"/>
+  <defs>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="13" y1="3" x2="35" y2="45">
+      <stop stop-color="#dfc18d"/><stop offset=".3" stop-color="#805834"/>
+      <stop offset=".52" stop-color="#ebcd93"/><stop offset=".8" stop-color="#76502e"/>
+      <stop offset="1" stop-color="#c5a16b"/>
+    </linearGradient>
+    <linearGradient id="enamel" x2=".24" y2="1">
+      <stop stop-color="#2d554a"/><stop offset=".36" stop-color="#549f77"/>
+      <stop offset=".47" stop-color="#ade3ad"/><stop offset=".68" stop-color="#549f77"/><stop offset="1" stop-color="#2d554a"/>
+    </linearGradient>
+  </defs>
+  <path d="M10 8Q0 21 6 31M38 40Q48 27 42 17" fill="none" stroke="url(#gold)" stroke-width="1.25"/>
+  <path d="M18 5Q-4 19 15 39Q8 25 17 17Q9 20 8 24Q8 15 18 5ZM30 43Q52 29 33 9Q40 23 31 31Q39 28 40 24Q40 33 30 43Z" fill="url(#enamel)" stroke="url(#gold)" stroke-width=".85" stroke-linejoin="round"/>
+  <path d="M14 8Q15 13 22 11Q16 17 14 8ZM34 40Q33 35 26 37Q32 31 34 40Z" fill="url(#gold)"/>
+  <path d="M28 2Q23 15 15 28L23 26 20 46Q25 33 33 20L25 22Z" fill="url(#enamel)" stroke="url(#gold)" stroke-width=".9" stroke-linejoin="round"/>
+  <path d="M28 2L22 24 16 27ZM20 46L26 24 32 21Z" fill="#549f77"/>
+  <path d="M25 16L21 25 25 24 23 32 28 23 23 24Z" fill="#fff1d2"/>
 </svg>
