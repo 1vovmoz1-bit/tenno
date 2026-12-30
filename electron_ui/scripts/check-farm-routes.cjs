@@ -17,21 +17,21 @@ const payload = JSON.parse(execFileSync(process.env.TENNO_CHECK_PYTHON || 'pytho
     env:{...process.env,PYTHONPATH:root,LOCALAPPDATA:dir}})).data;
 const text = JSON.stringify(payload);
 const split = Math.floor(text.length/2);
-for (const channel of ['health','overlay-hotkey-get','desk-hotkey-get','guide-hotkey-get'])
-  ipcMain.handle(channel, ()=>({}));
+ipcMain.handle('health', ()=>({}));
+ipcMain.handle('ocr-hotkey-get', ()=>({ok:true,active:true,hotkey:'Control+Shift+R'}));
 let unexpected, relicLanding=false;
 ipcMain.handle('api-call', (_, command, args)=>{
   let data;
   if (command==='status') data={connected:false};
   else if (command==='world') data={cycles:[],fissures:[]};
   else if (command==='inventory') {
-    // App's existing inventory pager requests a summary at startup / page changes,
-    // even outside the Inventory page. This is not a request from FarmScreen.
-    const expected={category:'all',keyword:'',sort:'name',page:0,page_size:100,summary_only:true};
+    // Only the compact portfolio aggregate is expected outside Inventory.
+    // FarmScreen must never request inventory pages or all item rows.
+    const expected={summary_only:true,valuation_only:true};
     try { assert.deepEqual(args,expected); }
     catch (error) { unexpected={command,args}; throw error; }
-    data={items:[],total:0,priced:0,page:0,page_size:100,
-      valuation:{totalItems:0,totalUnits:0,pricedItems:0,unpricedItems:0,value:0,top:[],byCategory:[]},
+    data={valuation:{totalItems:0,totalUnits:0,pricedItems:0,unpricedItems:0,value:0,top:[],byCategory:[],
+        freshItems:0,staleItems:0,coverage:null,oldestPrice:null,newestPrice:null,freshMinutes:30,nextChange:null},
       state:{inventory_count:0,verified:false,cached_inventory:false}};
   }
   // The Фарм section now lands on the relic planner. Only an explicit visit to
