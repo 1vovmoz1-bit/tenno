@@ -24,6 +24,16 @@ ipcMain.handle('api-call', (_, command, args)=>{
   let data;
   if (command==='status') data={connected:false};
   else if (command==='world') data={cycles:[],fissures:[]};
+  else if (command==='inventory') {
+    // App's existing inventory pager requests a summary at startup / page changes,
+    // even outside the Inventory page. This is not a request from FarmScreen.
+    const expected={category:'all',keyword:'',sort:'name',page:0,page_size:100,summary_only:true};
+    try { assert.deepEqual(args,expected); }
+    catch (error) { unexpected={command,args}; throw error; }
+    data={items:[],total:0,priced:0,page:0,page_size:100,
+      valuation:{totalItems:0,totalUnits:0,pricedItems:0,unpricedItems:0,value:0,top:[],byCategory:[]},
+      state:{inventory_count:0,verified:false,cached_inventory:false}};
+  }
   else if (command==='farm_snapshot') data=args.cursor ? {text:text.slice(split),cursor:null} : {text:text.slice(0,split),cursor:'next'};
   else {unexpected=command; throw Error('Unexpected request: '+command);}
   return {ok:true,data};
