@@ -149,6 +149,29 @@ class BuildSnapshot(unittest.TestCase):
         self.catalog.append(dict(id='2', slug='other', gameRef=MOD))
         self.assertEqual(self.project()[MOD]['prices'], [])
 
+    def test_filtered_projection_and_bounded_farm_ids(self):
+        self.snapshot.items = [Item('stack', 'RawUpgrades', MOD, 3, rank=0)]
+        expected = self.project()[MOD]
+        selected = builds.build_snapshot(self.engine, selected={MOD.lower()})
+        self.assertEqual(selected['items'], [expected])
+        self.assertEqual(selected['sales_keys'], {MOD: {'0': 'stack'}})
+        with patch.object(builds, '_prices', side_effect=AssertionError('farm does not need quotes')), \
+                patch.object(builds, 'sales_keys', side_effect=AssertionError('farm does not need sales keys')), \
+                patch.object(builds, 'PAGE_CHARS', 50):
+            part = builds.read_page(self.engine, {'ids': [self.catalog[0]['gameRef'], MOD, '/Lotus/Unknown']})
+            chunks = [part['text']]
+            while part['cursor']:
+                part = builds.read_page(self.engine, {'cursor': part['cursor']})
+                chunks.append(part['text'])
+            self.assertEqual(json.loads(''.join(chunks)), {'items': [expected]})
+            self.assertGreater(len(chunks), 1)
+            self.assertEqual(set(self.locale.call_args.args[0]), {MOD.lower()})
+        for invalid in [[], None, MOD, [MOD]*65, [None], ['guide:x'], ['/Lotus/a b'], ['/Lotus/' + 'a'*593]]:
+            with self.subTest(ids=invalid), self.assertRaises(ValueError):
+                builds.read_page(self.engine, {'ids': invalid})
+        with self.assertRaises(ValueError):
+            builds.read_page(self.engine, {'cursor': 'foreign', 'ids': [MOD]})
+
     def test_private_expiring_cursor_and_utf8_roundtrip(self):
         with patch.object(builds, 'PAGE_CHARS', 50):
             first = builds.read_page(self.engine, {})

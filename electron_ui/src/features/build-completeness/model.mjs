@@ -101,11 +101,11 @@ export function openLibrary(storage) {
   };
 }
 
-export async function loadSnapshot(request=call) {
+export async function loadSnapshot(request=call, args={}) {
   const parts=[];
   let cursor;
   do {
-    const page=await request('build_snapshot',cursor ? {cursor} : {});
+    const page=await request('build_snapshot',cursor ? {cursor} : args);
     parts.push(page.text);
     cursor=page.cursor;
   } while (cursor);
@@ -132,14 +132,17 @@ export function farmTargets(previous, missing, catalog) {
 }
 
 // #9's original encyclopedia excludes mods. Only hydrate absent goals, on demand.
-export async function addBuildGoals(data, goals, load=loadSnapshot) {
+export async function addBuildGoals(data, goals, load=ids=>loadSnapshot(call,{ids})) {
   const known = indexIds(data.items);
-  const absent = new Set(goals.map(row=>row.id).filter(validId).map(assetKey).filter(key=>!known.has(key)));
-  if (!absent.size) return data;
-  const snapshot = await load();
-  for (const item of snapshot.items) {
-    if (absent.delete(assetKey(item.id))) data.items.push({...item, owned:stockCount(item),
-      price:null, sources:item.sources ?? [], category:item.kind==='mod'?'Моды':item.category});
+  const absent = indexIds(goals.filter(row=>validId(row.id) && !known.has(assetKey(row.id))));
+  const ids = [...absent.values()];
+  // Keep even long, non-ASCII asset paths below the bridge request limit.
+  for (let i=0; i<ids.length; i+=64) {
+    const snapshot = await load(ids.slice(i,i+64));
+    for (const item of snapshot.items) {
+      if (absent.delete(assetKey(item.id))) data.items.push({...item, owned:stockCount(item),
+        price:null, sources:item.sources ?? [], category:item.kind==='mod'?'Моды':item.category});
+    }
   }
   return data;
 }

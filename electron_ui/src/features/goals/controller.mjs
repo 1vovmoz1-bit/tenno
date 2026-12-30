@@ -1,7 +1,7 @@
 import {call} from '../planning-bridge.mjs';
 import {openLibrary} from '../build-completeness/model.mjs';
 import {createCollectionAdapter} from '../collection-crafting/adapter.mjs';
-import {ids,plan} from './engine.mjs';
+import {ids,plan,sessionAction} from './engine.mjs';
 
 const key='tenno.goals.v1';
 const validBudget=n=>n===null || (Number.isSafeInteger(n) && n>=0);
@@ -33,8 +33,10 @@ async function applyMarks(data,storage) {
 }
 
 export function controller(storage,request) {
-  let last;
+  let last, snapshot, signature, sequence=0;
   return async function load(change={}) {
+    const ticket=++sequence;
+    const base=snapshot;
     const raw=storage.getItem(key);
     const prefs=preferences(raw);
     const args={};
@@ -65,14 +67,42 @@ export function controller(storage,request) {
     if (build) args.build=build;
     args.masteryId=prefs.masteryId;
     if (moneyAction) await request('goal_money',{action:moneyAction});
-    const data=await request('goal_snapshot',args);
+    if (base?.versions) args.known=base.versions;
+    const reply=await request('goal_snapshot',args);
+    if (ticket!==sequence) throw new Error('Цели уже обновляются.');
+    const merged={...reply};
+    for (const field of ['items','sales','build']) {
+      if (!(field in merged) && reply.versions?.[field] && reply.versions[field]===base?.versions?.[field])
+        merged[field]=base[field];
+    }
+    if (!Array.isArray(merged.items) || !Array.isArray(merged.sales) || (reply.versions && !merged.build)) {
+      snapshot=undefined;
+      throw new Error('Обнови данные целей.');
+    }
+    // Local preferences and manual mastery marks can change independently of Python.
+    const local=JSON.stringify([prefs,saved,libraryIssue,storage.getItem('tenno.collection.mastery.v1.desktop')]);
+    const nextSignature=reply.versions && JSON.stringify([local,reply.versions,reply.finance,
+      reply.warnings,reply.buyCommitment,reply.verified,reply.ordersExpire,reply.sourceExpires,reply.synced,
+      reply.defaultMasteryId,reply.wispId]);
+    if (!Object.keys(change).length && nextSignature && signature===nextSignature && last.expires>Date.now()/1000
+        && storage.getItem(key)===raw) {
+      if (base.hourly!==reply.hourly) {
+        snapshot=merged;
+        last={...last,goals:last.goals.map(goal=>goal.id!=='money'?goal:{
+          ...goal,actions:goal.actions.map(action=>action.sessionRate?sessionAction(reply.hourly):action)
+        })};
+      }
+      return last;
+    }
+    // Manual marks must not mutate the cached XPInfo baseline.
+    const data={...merged,warnings:[...merged.warnings],items:merged.items.map(row=>({...row}))};
     if (libraryIssue) data.warnings.push('Не удалось прочитать сохранённые билды.');
     else if (!build && prefs.buildId) data.warnings.push('Выбранный билд удалён. Выбери другой.');
     await applyMarks(data,storage);
     prefs.masteryId ||= data.defaultMasteryId || '';
     const result=plan(data,prefs,build);
     // Recalculate from local data only when a previously usable quote or order expires.
-    const expiry=[data.ordersExpire];
+    const expiry=[];
     for (const row of [...data.sales,...data.items]) {
       if (!row.stale && row.price>0) expiry.push(row.expires);
     }
@@ -80,12 +110,15 @@ export function controller(storage,request) {
       for (const quote of item.prices || []) if (!quote.stale) expiry.push(quote.at+data.build.price_ttl);
     const now=Date.now()/1000;
     result.expires=Math.min(...expiry.filter(t=>Number.isFinite(t) && t>now),
+      Number.isFinite(data.ordersExpire)?Math.max(now,data.ordersExpire):Infinity,
       // Re-read even if a fissure or the inventory expired while IPC was in flight.
       Number.isFinite(data.sourceExpires)?Math.max(now,data.sourceExpires):Infinity);
     prefs.masteryId=result.masteryId;
-    if (storage.getItem(key)!==raw) throw new Error('Цели изменились. Пересчитай план.');
+    if (ticket!==sequence || storage.getItem(key)!==raw) throw new Error('Цели изменились. Пересчитай план.');
     const next=JSON.stringify(prefs);
     if (Object.keys(change).length && next!==raw) storage.setItem(key,next);
+    snapshot=reply.versions ? merged : undefined;
+    signature=nextSignature;
     last={...result,buildId:build?prefs.buildId:'',builds:saved.map(row=>({id:row.id,name:row.build.name}))};
     return last;
   };

@@ -66,11 +66,18 @@
 
   onMount(() => {
     const refresh = () => update();
+    let quoteTimer;
+    const scheduleQuotes = () => {
+      quoteTimer ??= setTimeout(() => { quoteTimer = undefined; refresh(); }, 850);
+    };
+    window.addEventListener('goals-price', scheduleQuotes);
     window.addEventListener('goals-refresh', refresh);
     refresh();
     return () => {
       disposed = true;
       clearTimeout(timer);
+      clearTimeout(quoteTimer);
+      window.removeEventListener('goals-price', scheduleQuotes);
       window.removeEventListener('goals-refresh', refresh);
     };
   });

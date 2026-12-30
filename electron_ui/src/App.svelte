@@ -87,6 +87,7 @@
   let report=$state(null), market=$state([]),scope=$state(''),period=$state('30d');
   let basisName=$state(''),basisValue=$state(''),world=$state({cycles:[],fissures:[]});
   let worldError=$state(''),worldRefreshing=$state(false);
+  let farmWorld=$state.raw(null);
   let diagnosticsBusy=$state(false);
   let prepared=$state([]),skipped=$state([]),preparedKind=$state('');
   let relicMatches=$state([]),relicAuto=$state(false),relicAutoStage=$state('off'),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
@@ -763,6 +764,8 @@
       if(!result?.ok)throw new Error(result?.error||'Нет ответа Python');
       // Preserve verified, still-future deadlines on partial API responses.
       const incoming=result.data||{cycles:[],fissures:[]};
+      // The farm projection uses the last Python feed, before UI fallback merging.
+      farmWorld=incoming;
       world=mergeWorldSnapshots(world,incoming,clockNow);
       worldError=worldStatus(world,clockNow);
       if(!silent && !worldError)notice('Мировые события обновлены');
@@ -835,7 +838,9 @@
       if(x.banner!==false)notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
     unsubs.push(window.tenno.onBackend(x=>{
-      if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache'].includes(x.event))
+      if(page==='Цели' && ['price','relic_prices'].includes(x.event))
+        window.dispatchEvent(new Event('goals-price'));
+      if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache','relic_tables_changed'].includes(x.event))
         window.dispatchEvent(new Event('goals-refresh'));
       if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
       if((x.event==='orders_changed'||x.event==='game_trade') && prepared.length){
@@ -1589,7 +1594,7 @@
       {#await import('./features/farm-routes/FarmScreen.svelte')}
         <p role="status">Загружаю маршруты…</p>
       {:then screen}
-        <screen.default {inventoryRevision} {world} initialId={buildFarmId}/>
+        <screen.default {inventoryRevision} world={farmWorld} initialId={buildFarmId}/>
       {:catch}
         <p role="alert">Не удалось открыть маршруты фарма. Перезапусти приложение.</p>
       {/await}

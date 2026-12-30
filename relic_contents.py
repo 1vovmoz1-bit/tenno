@@ -212,7 +212,7 @@ def parse_response(data: dict, *, state: str | None) -> dict:
 
 
 def get_relic_contents(name: str, game_ref: str = '', *, directory: Path = CACHE_DIR,
-                       opener=None, now=None) -> dict:
+                       opener=None, now=None, on_change=None) -> dict:
     ident = identity(name, game_ref)
     if ident is None:
         raise ValueError('Не удалось точно определить серию реликвии')
@@ -227,6 +227,7 @@ def get_relic_contents(name: str, game_ref: str = '', *, directory: Path = CACHE
         if not isinstance(cached, dict):cached = None
     except (OSError, ValueError, UnicodeError):
         pass
+    changed = False
     if cached is None or not path.is_file() or (now-path.stat().st_mtime) >= TTL:
         url = f'{BASE}/{quote(ident["tier"])}/{quote(ident["code"])}.json'
         try:
@@ -250,10 +251,13 @@ def get_relic_contents(name: str, game_ref: str = '', *, directory: Path = CACHE
                 os.replace(tmp,path)
             finally:
                 tmp.unlink(missing_ok=True)
+            changed = payload != cached
             cached = payload
         except (OSError, TimeoutError, ValueError, UnicodeError):
             if cached is None:
                 raise ValueError('Таблица наград сейчас недоступна') from None
+    if changed and on_change is not None:
+        on_change()
     result = parse_response(cached,state=ident['state'])
     return {'tier':ident['tier'], 'code':ident['code'], 'name':f'{ident["tier"]} {ident["code"]}',
             **result, 'source':'WFCD · данные выпадения Warframe'}

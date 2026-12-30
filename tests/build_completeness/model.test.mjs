@@ -50,6 +50,20 @@ test('handoff to #9 by ID includes prior stock once and preserves larger and unr
   await addBuildGoals(data,goals,()=>assert.fail('loaded known goals twice'));
 });
 
+test('farm requests only distinct missing asset IDs in bounded pages',async()=>{
+  const requests=[];
+  const goals=[{id:'guide:x'}, frame, mod, {id:'/Lotus/StoreItems/Boost'},
+    ...Array.from({length:64},(_,i)=>({id:'/Lotus/Test'+i}))];
+  const data=await addBuildGoals({items:[frame]},goals,ids=>loadSnapshot(async(command,args)=>{
+    requests.push([command,args]);
+    return args.cursor ? {text:']}',cursor:null} : {text:'{"items":['+JSON.stringify(mod),cursor:'next'};
+  },{ids}));
+  assert.deepEqual(requests.map(([command,args])=>[command,args.ids?.length ?? args.cursor]),
+    [['build_snapshot',64],['build_snapshot','next'],['build_snapshot',1],['build_snapshot','next']]);
+  assert.deepEqual(requests.flatMap(([,args])=>args.ids ?? []),goals.slice(3).map(g=>g.id));
+  assert.deepEqual(data.items.map(item=>item.id),[frame.id,mod.id]);
+});
+
 test('a saved farm goal hydrated from partial build stock has no known deficit or purchase cost',async()=>{
   const partial={...mod,stacks_complete:false};
   const goals=[{id:mod.id,quantity:3}];

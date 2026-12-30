@@ -364,6 +364,65 @@ def with_progress(rows, snapshot):
     return result, known
 
 
+DATABASE_PAGE_SIZE = 72
+_CARD_FIELDS = ('ref', 'category', 'name', 'name_ru', 'search_alias', 'image', 'prime',
+                'masteryReq', 'mastered', 'owned')
+_SEARCH_FIELDS = ('name', 'name_ru', 'search_alias', 'zone', 'habitat')
+
+
+def _fold(value):
+    return value.strip().casefold().replace('ё', 'е') if isinstance(value, str) else ''
+
+
+def database_query(args):
+    """Validate before opening the WFCD catalog, including on a cold start."""
+    category = args.get('category', 'all')
+    progress = args.get('progress', 'all')
+    page = args.get('page', 0)
+    keyword = args.get('keyword', '')
+    if (category not in ('all', *CATEGORIES, 'Ores', 'Gems') or
+            progress not in ('all', 'owned', 'mastered', 'missing') or
+            type(page) is not int or not 0 <= page <= 2**31 - 1 or
+            not isinstance(keyword, str) or len(keyword) > 1024):
+        raise ValueError('Некорректные параметры страницы базы предметов')
+    return category, progress, page, _fold(keyword)
+
+
+class DatabaseView:
+    """One open database screen. Reuse its rows without reloading WFCD on every keystroke."""
+    def __init__(self, revision, rows, failed, stale, snapshot):
+        self.revision = revision
+        self.rows, known = with_progress(rows, snapshot)
+        self.summary = dict(revision=revision, failed=failed, stale=sorted(stale),
+                            synced=snapshot.synced_utc if snapshot else '', progress_known=known,
+                            count=len(rows), owned_count=sum(r['owned'] is True for r in self.rows),
+                            mastered_count=sum(r['mastered'] is True for r in self.rows))
+
+    def detail(self, ref):
+        for row in self.rows:
+            if row['ref'] == ref:
+                return {'detail': row}
+        raise ValueError('Предмет отсутствует в справочнике')
+
+    def page(self, category, progress, page, keyword):
+        matches = []
+        for row in self.rows:
+            if category != 'all' and category != row['category']:
+                continue
+            if (progress == 'owned' and row['owned'] is not True or
+                    progress == 'mastered' and row['mastered'] is not True or
+                    progress == 'missing' and row['mastered'] is not False):
+                continue
+            if keyword and not any(keyword in _fold(row.get(field)) for field in _SEARCH_FIELDS):
+                continue
+            matches.append(row)
+        page = min(page, max(0, (len(matches) - 1) // DATABASE_PAGE_SIZE))
+        start = page * DATABASE_PAGE_SIZE
+        cards = [{key: row[key] for key in _CARD_FIELDS if key in row}
+                 for row in matches[start:start + DATABASE_PAGE_SIZE]]
+        return dict(self.summary, items=cards, total=len(matches), page=page, page_size=DATABASE_PAGE_SIZE)
+
+
 # Public guide-window wire contract. The main database keeps personal mastery
 # and owned state; those fields are never constructed for this projection.
 GUIDE_FIELDS = ('category','name','name_ru','search_alias','ref','zone','habitat','phase','bait',

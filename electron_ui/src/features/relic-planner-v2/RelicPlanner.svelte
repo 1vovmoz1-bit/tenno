@@ -1,6 +1,6 @@
 <script>
   import {relicArt, runeArt} from '../../relic-art.mjs';
-  import { gradeLabel, grades, legacyRequiem, matchesRelic, planRelics, relicName } from './planner.mjs';
+  import { createRelicPlanner, gradeLabel, grades, legacyRequiem, matchesRelic, relicName } from './planner.mjs';
 
   let { snapshot, initialSquad = [], onwanted, controls } = $props();
   const metrics = [
@@ -42,13 +42,15 @@
   let limit = $state(40);
   let listElement = $state();
   // Svelte derived overrides are local to the screen. A new input restores its own defaults.
-  let wanted = $derived(Array.isArray(snapshot?.wanted)
-    ? [...new Set(snapshot.wanted.filter(id => typeof id === 'string' && id.trim()))] : []);
+  let initialWanted = $derived(snapshot?.wanted);
+  let wanted = $derived(Array.isArray(initialWanted)
+    ? [...new Set(initialWanted.filter(id => typeof id === 'string' && id.trim()))] : []);
   let slots = $derived(Array.isArray(initialSquad) ? initialSquad.slice() : []);
   let size = $derived(Array.isArray(initialSquad) ? initialSquad.length + 1 : 1);
   let squad = $derived(Array.from({ length: size - 1 }, (_, i) => slots[i]));
   // Re-evaluate an idle screen when the next quote expires, without polling.
   let refreshedAt = $state(0);
+  const planRelics = createRelicPlanner();
   let plan = $derived(planRelics({ ...snapshot, wanted }, squad, Math.max(refreshedAt, Date.now() / 1000)));
   $effect(() => {
     if (plan.nextExpiry === null) return;

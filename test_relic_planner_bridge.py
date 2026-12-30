@@ -9,6 +9,7 @@ from unittest.mock import Mock, call, patch
 
 import relic_contents
 from core import Item
+from electron_bridge import Engine
 from relic_planner_v2.bridge import relic_snapshot
 
 
@@ -43,6 +44,60 @@ class RelicBridgeTests(unittest.TestCase):
 
     def save(self, data):
         self.path.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_revision_and_only_comparable_inventory_events_can_patch_rewards(self):
+        self.save({"state": "Intact", "rewards": [{"itemName": "Lex Prime Barrel", "chance": 100}]})
+        engine = Engine.__new__(Engine)
+        vars(engine).update(vars(self.engine))
+        engine.market_by_slug = {row["slug"]: row for row in engine.catalog}
+        engine._relic_lock, engine._relic_slugs = threading.RLock(), set()
+        slug = "lex_prime_barrel"
+        row = Item("reward", "MiscItems", "", 1, slug=slug, market_id="public:" + slug, best_sell=8, price_checked=999)
+        engine.items.append(row)
+        data = engine.relic_snapshot({})
+        version = data["revision"]
+        with patch("relic_planner_v2.bridge._cached_tables", side_effect=AssertionError("reloaded")), \
+                patch("electron_bridge.send") as send:
+            self.assertEqual(engine.relic_snapshot({"known_revision": version}),
+                             {"revision": version, "unchanged": True})
+            engine._on_relic_price(slug, {"sell": 9, "checked": 1000, "status": "fresh"})
+            self.assertEqual(send.call_args.args[0]["relic_revision"], version)
+            engine._emit_quote(row)
+            self.assertEqual(send.call_args.args[0]["relic_slug"], slug)
+            self.assertEqual(send.call_args.args[0]["relic_revision"], version)
+            for field, invalid in (("rank", 0), ("charges", 3), ("variant_unhandled", True),
+                                   ("price_scope", "visible"), ("sell_per_trade", 2),
+                                   ("market_id", ""), ("market_id", "other"), ("slug", "another_part")):
+                with self.subTest(field=field), patch.object(row, field, invalid, create=True):
+                    engine._emit_quote(row)
+                    self.assertNotIn("relic_slug", send.call_args.args[0])
+        engine.items = []
+        engine._bind_catalog()
+        fresh = engine.relic_snapshot({"known_revision": version})
+        self.assertGreater(fresh["revision"], version)
+        self.assertEqual(fresh["tables"], [])
+        self.assertFalse(engine._relic_rewards)
+
+    def test_guide_cache_update_invalidates_planner_only_on_changed_tables(self):
+        import io
+        engine = Engine.__new__(Engine)
+        vars(engine).update(vars(self.engine))
+        engine.market_by_slug = {row["slug"]: row for row in engine.catalog}
+        before = engine.relic_snapshot({})
+        self.assertIn("Lith C3", before["missing"])
+        payload = {"tier":"Lith", "relicName":"C3", "rewards":{
+            "Intact":[{"itemName":"Lex Prime Barrel", "chance":100}]}}
+        with patch("relic_contents.urlopen", return_value=io.BytesIO(json.dumps(payload).encode())), \
+                patch("electron_bridge.send") as send:
+            engine.item_database({"guide_only":True, "guide_relic":"Lith C3"})
+            self.assertEqual(send.call_args.args[0]["event"], "relic_tables_changed")
+        newer = engine.relic_snapshot({"known_revision":before["revision"]})
+        self.assertGreater(newer["revision"], before["revision"])
+        self.assertEqual(newer["tables"][0]["rewards"][0]["id"], "lex_prime_barrel")
+        with patch("electron_bridge.send") as send:
+            engine.item_database({"guide_only":True, "guide_relic":"Lith C3", "local_only":True})
+            send.assert_not_called()
+        self.assertTrue(engine.relic_snapshot({"known_revision":newer["revision"]})["unchanged"])
 
     def test_all_refinements_share_one_cache_read_and_one_quote_per_slug(self):
         self.engine.items.extend([item("Bronze"), item("Silver"), item("Gold"), item("Platinum"), item("")])

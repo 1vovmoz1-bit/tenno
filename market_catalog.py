@@ -216,7 +216,7 @@ class MarketCatalog:
         return {'items': items, 'total': len(hits), 'offset': offset, 'checked': checked, 'stale': stale,
                 'categories': [{'id': key, 'name': name} for key, name in CATEGORY_NAMES]}
 
-    def resolve(self, args):
+    def resolve(self, args, *, offers_only=False):
         item_id = args.get('item_id')
         if not isinstance(item_id, str) or not _ID.fullmatch(item_id):
             raise ValueError('Нужен ID товара из каталога WFM')
@@ -239,6 +239,11 @@ class MarketCatalog:
         with detail_lock:
             cache = load_detail_cache(include_stale=True)
             saved = cache.get(item.slug)
+            if force and offers_only:
+                # Reuse valid capabilities until their own TTL. A manual retry
+                # must still recover from a malformed full-item response.
+                detail = _matching_detail(row, saved)
+                force = not detail or not _well_formed(detail) or type(detail.get('tradable')) is not bool
             try:
                 record = market_detail_record(item, cache, by_id=True,
                                               force=force or item_id in self.retry_details)
@@ -266,8 +271,8 @@ class MarketCatalog:
         projected['stale'] = stale
         return {**projected, **_variant(args, projected)}
 
-    def book(self, args):
-        return self.resolved_book(self.resolve(args), force=_force(args))
+    def book(self, args, *, offers_only=False):
+        return self.resolved_book(self.resolve(args, offers_only=offers_only), force=_force(args))
 
     def resolved_book(self, item, *, force=False):
         item = item.copy()

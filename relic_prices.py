@@ -16,7 +16,7 @@ import re
 import threading
 import time
 
-from core import BASE, CACHE_DIR, _top_price, request_json
+from core import CACHE_DIR, EMPTY_TOP_TTL, top_quote
 
 PRICE_TTL = 20 * 60
 RETRY_TTL = 90
@@ -28,14 +28,8 @@ def fetch_reward_price(slug: str) -> dict:
     """Public market API only. No authentication or mutations."""
     if not _SLUG.fullmatch(slug):
         raise ValueError('Invalid public market item slug')
-    # Existing core client enforces a shared 0.4-second minimum API interval.
-    payload = request_json(BASE + '/orders/item/' + slug + '/top')
-    data = payload.get('data') if isinstance(payload, dict) else None
-    if not isinstance(data, dict):
-        raise ValueError('Unexpected WFM top orders response')
-    sell, _ = _top_price(data.get('sell') or [])
-    buy, _ = _top_price(data.get('buy') or [])
-    return {'sell': sell, 'buy': buy}
+    sell, buy, checked = top_quote(slug)
+    return {'sell': sell[0], 'buy': buy[0], 'checked': checked}
 
 
 class RelicPriceCache:
@@ -80,6 +74,11 @@ class RelicPriceCache:
         except (OSError, ValueError, UnicodeError):
             return {}
 
+    def _fresh(self, row, now):
+        empty = row['sell'] is None and row['buy'] is None
+        ttl = min(self.ttl, EMPTY_TOP_TTL) if empty else self.ttl
+        return 0 <= now - row['checked'] < ttl
+
     def snapshot(self, slug):
         if not isinstance(slug,str) or not _SLUG.fullmatch(slug):
             return {'sell':None,'buy':None,'checked':None,'status':'unavailable'}
@@ -89,7 +88,7 @@ class RelicPriceCache:
                 if self.clock() < self._fail_until.get(slug,0):
                     return {'sell':None,'buy':None,'checked':None,'status':'unavailable'}
                 return {'sell':None,'buy':None,'checked':None,'status':'loading' if slug in self._pending else 'not_cached'}
-            return {**row, 'status':'fresh' if self.clock()-row['checked'] < self.ttl else 'stale'}
+            return {**row, 'status':'fresh' if self._fresh(row, self.clock()) else 'stale'}
 
     def schedule(self, slugs, *, urgent=False):
         """Never wait for the network; deduplicate queued slugs."""
@@ -99,7 +98,7 @@ class RelicPriceCache:
                 if not isinstance(slug,str) or not _SLUG.fullmatch(slug):
                     continue
                 row = self._rows.get(slug)
-                if row and now - row['checked'] < self.ttl:
+                if row and self._fresh(row, now):
                     continue
                 if now < self._fail_until.get(slug,0):
                     continue
@@ -137,10 +136,10 @@ class RelicPriceCache:
                     continue
             try:
                 value = self.fetcher(slug)
-                sell,buy = value.get('sell'),value.get('buy')
+                sell,buy = value['sell'],value['buy']
                 if any(v is not None and (type(v) not in (int,float) or v < 0 or v > 1_000_000) for v in (sell,buy)):
                     raise ValueError('Invalid public price')
-                row = {'sell':sell,'buy':buy,'checked':self.clock()}
+                row = {'sell':sell,'buy':buy,'checked':value.get('checked', self.clock())}
                 with self.lock:
                     self._rows[slug]=row
                     self._fail_until.pop(slug,None)

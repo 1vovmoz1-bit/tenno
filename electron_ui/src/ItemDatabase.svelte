@@ -2,8 +2,12 @@
   import RelicSources from './RelicSources.svelte';
   import {onMount} from 'svelte';
   import {sanitizeModCardText as cleanText} from './mod-card-theme.mjs';
-  import {categories as types, catalogImage as safeImage, searchCatalog} from './catalog-search.mjs';
-  let items=$state([]);
+  import {categories as types, catalogImage as safeImage} from './catalog-search.mjs';
+  let cards=$state.raw([]);
+  let total=$state(0);
+  let count=$state(0);
+  let masteredCount=$state(0);
+  let ownedCount=$state(0);
   let failed=$state([]);
   let loading=$state(false);
   let error=$state('');
@@ -12,7 +16,7 @@
   let keyword=$state('');
   let type=$state('all');
   let progressFilter=$state('all');
-  let visible=$state(72);
+  let page=$state(0);
   const categoryMarks = {
     Warframes: 'M8 7 19 13 24 6 29 13 40 7 36 27 24 43 12 27Z M8 7 23 25 24 43 25 25 40 7 M12 24 19 28 M36 24 29 28',
     Primary: 'M4 20H13L16 16H31V19H44V23H30L26 27H21L18 35H13L15 25 4 29Z M19 16V12H29V16 M23 27 26 33H31L29 25',
@@ -30,38 +34,84 @@
   const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
   const title=row=>row.name_ru || row.search_alias || row.name;
   let selectedRef=$state(null);
-  let grid;
-  let filtered=$derived(searchCatalog(items, keyword, type).filter(x=>
-    progressFilter==='all'||(progressFilter==='mastered'&&x.mastered===true)||
-      (progressFilter==='missing'&&progressKnown&&x.mastered===false)||
-      (progressFilter==='owned'&&x.owned===true)));
-  let cards=$derived(filtered.slice(0,visible));
-  let selected=$derived(cards.find(x=>x.ref===selectedRef));
+  let selected=$state.raw(null);
+  let grid, timer, revision, opening=false, listRequest=0, detailRequest=0;
   let description=$derived(cleanText(selected?.description_ru ||
     (/[а-яё]/i.test(selected?.description || '') ? selected.description : '')));
-  function resetResults(){
-    visible=72;
+  function clearSelection(){
+    ++detailRequest;
     selectedRef=null;
-    if(grid)grid.scrollTop=0;
+    selected=null;
   }
-  let masteredCount=$derived(items.filter(x=>x.mastered===true).length);
-  let ownedCount=$derived(items.filter(x=>x.owned===true).length);
-  async function load(refresh=false){
-    if(loading)return;
+  function resetResults(delay=0){
+    clearSelection();
+    cards=[];
+    total=0;
+    if(grid)grid.scrollTop=0;
+    // Let the first load finish, then query its generation with the latest filters.
+    if(opening)return;
+    clearTimeout(timer);
+    ++listRequest;
+    loading=true;
+    timer=setTimeout(()=>load(),delay);
+  }
+  async function selectItem(ref){
+    if(opening)return;
+    const request=++detailRequest;
+    selectedRef=ref;
+    selected=null;
+    try{
+      const result=await window.tenno.call('item_database',{revision,detail_ref:ref});
+      if(request!==detailRequest)return;
+      if(!result?.ok || result.data?.detail?.ref!==ref)
+        throw new Error(result?.error||'Не удалось прочитать сведения о предмете');
+      selected=result.data.detail;
+    }catch(e){
+      if(request===detailRequest){clearSelection();error=String(e?.message||e).slice(0,230);}
+    }
+  }
+  function release(value){
+    if(value)window.tenno.call('item_database',{revision:value,release:true}).catch(()=>{});
+  }
+  async function load(refresh=false,nextPage=0,reopen=false){
+    clearTimeout(timer);
+    const request=++listRequest;
+    const query={keyword,category:type,progress:progressFilter,page:nextPage};
+    opening=!revision || refresh || reopen;
+    if(opening)clearSelection();
+    else query.revision=revision;
     loading=true;error='';
     try{
       if(!window.tenno?.call)throw new Error('База доступна в Electron.');
-      const result=await window.tenno.call('item_database',{refresh});
-      if(!result?.ok)throw new Error(result?.error||'Не удалось прочитать справочник');
-      items=result.data?.items||[];
-      failed=result.data?.failed||[];
-      progressKnown=result.data?.progress_known===true;
-      synced=result.data?.synced||'';
+      const result=await window.tenno.call('item_database',{...query,refresh});
+      const data=result?.data;
+      if(request!==listRequest){
+        if(!query.revision)release(data?.revision);
+        return;
+      }
+      if(!result?.ok || !data?.revision)throw new Error(result?.error||'Не удалось прочитать справочник');
+      revision=data.revision;
+      failed=data.failed||[];
+      progressKnown=data.progress_known===true;
+      synced=data.synced||'';
+      count=data.count;
+      masteredCount=data.mastered_count;
+      ownedCount=data.owned_count;
       if(!progressKnown && ['mastered','missing'].includes(progressFilter))progressFilter='all';
-    }catch(e){error=String(e?.message||e).slice(0,230);}
-    finally{loading=false;}
+      if(query.keyword!==keyword || query.category!==type || query.progress!==progressFilter)return load();
+      page=data.page;
+      total=data.total;
+      cards=page ? [...cards,...data.items] : data.items;
+    }catch(e){
+      if(request===listRequest)error=String(e?.message||e).slice(0,230);
+    }finally{
+      if(request===listRequest){loading=false;opening=false;}
+    }
   }
-  onMount(()=>{load();});
+  onMount(()=>{
+    load();
+    return ()=>{++listRequest;++detailRequest;clearTimeout(timer);release(revision);};
+  });
 </script>
 {#snippet categoryMark(category)}
   <span class="db-placeholder" aria-hidden="true">
@@ -73,9 +123,9 @@
 
 <div class="db-page">
   <div class="db-toolbar">
-    <input class="db-search" placeholder="Рыба, руда, оружие, локация…" aria-label="Поиск предметов" bind:value={keyword} oninput={resetResults}/>
+    <input class="db-search" placeholder="Рыба, руда, оружие, локация…" aria-label="Поиск предметов" maxlength="1024" bind:value={keyword} oninput={()=>resetResults(140)}/>
     <select bind:value={type} onchange={()=>{resetResults();progressFilter='all';}} aria-label="Категория">{#each types as entry}<option value={entry[0]}>{entry[1]}</option>{/each}</select>
-    <select bind:value={progressFilter} onchange={resetResults} aria-label="Мастерство и наличие">
+    <select bind:value={progressFilter} onchange={()=>resetResults()} aria-label="Мастерство и наличие">
       <option value="all">Все предметы</option><option value="owned">В наличии</option>
       <option value="mastered" disabled={!progressKnown}>С мастерством</option>
       <option value="missing" disabled={!progressKnown}>Без мастерства</option>
@@ -83,19 +133,19 @@
     <button class="db-refresh" onclick={()=>load(true)} disabled={loading}>{loading?'Загружаю…':'⟳ Обновить справочник'}</button>
   </div>
   <div class="db-count-strip">
-    <span>Показано <b>{cards.length}</b> из <b>{filtered.length}</b></span>
+    <span>Показано <b>{cards.length}</b> из <b>{total}</b></span>
     {#if synced}<span>В наличии <b>{ownedCount}</b></span>{/if}
     {#if progressKnown}<span>Освоено <b>{masteredCount}</b></span>
-    {:else if !loading && items.length}<span>Нет данных об освоении</span>{/if}
+    {:else if !loading && count}<span>Нет данных об освоении</span>{/if}
   </div>
-  {#if error}<div class="db-message db-error">{error} <button onclick={()=>load()}>Повторить</button></div>{/if}
+  {#if error}<div class="db-message db-error">{error} <button onclick={()=>load(false,0,true)} disabled={loading}>Повторить</button></div>{/if}
   {#if failed.length}<div class="db-message">Некоторые разделы WFCD временно недоступны: {failed.join(', ')}. Доступные данные показаны без подмены.</div>{/if}
-  {#if loading && !items.length}<div class="db-message">Получаю общедоступный каталог WFCD. Первое открытие может занять некоторое время…</div>{/if}
+  {#if loading && !count}<div class="db-message">Получаю общедоступный каталог WFCD. Первое открытие может занять некоторое время…</div>{/if}
   <div class="db-layout">
     <div class="db-grid" bind:this={grid}>
       {#each cards as row (row.ref)}
         <button class="db-tile" class:db-active={selectedRef===row.ref} class:db-prime={row.prime}
-          aria-pressed={selectedRef===row.ref} onclick={()=>selectedRef=row.ref}>
+          aria-pressed={selectedRef===row.ref} onclick={()=>selectItem(row.ref)}>
           <span class="db-art">
             {#if safeImage(row.image)}<img src={safeImage(row.image)} alt="" loading="lazy"
               onerror={e=>e.currentTarget.hidden=true}/>{/if}
@@ -118,8 +168,8 @@
       {:else}
         {#if !loading}<div class="db-message">По выбранным фильтрам предметов нет.</div>{/if}
       {/each}
-      {#if cards.length<filtered.length}
-        <button class="db-more" onclick={()=>visible+=72}>Показать ещё {Math.min(72,filtered.length-cards.length)} ↓</button>
+      {#if cards.length<total}
+        <button class="db-more" disabled={loading} onclick={()=>load(false,page+1)}>Показать ещё {Math.min(72,total-cards.length)} ↓</button>
       {/if}
     </div>
     {#key selectedRef}
@@ -185,6 +235,7 @@
           </div>
         {/if}
         <div class="db-links"><a href={selected.wiki} target="_blank" rel="noreferrer">WIKI ↗</a>{#if selected.guide_source}<a href={selected.guide_source} target="_blank" rel="noreferrer">СПОСОБ ДОБЫЧИ ↗</a>{/if}{#if selected.market}<a href={selected.market} target="_blank" rel="noreferrer">WFM ↗</a>{:else}<span title="Для этого предмета нет подтверждённой карточки торговли на WFM">WFM недоступен</span>{/if}</div>
+      {:else if selectedRef}<div class="db-empty">Загружаю сведения о предмете…</div>
       {:else}<div class="db-empty"><span>◇</span><strong>Выбери предмет</strong><p>Описание, получение и ссылки появятся здесь.</p></div>{/if}
     </aside>
     {/key}

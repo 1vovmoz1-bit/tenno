@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchesRelic, planRelics as planAt, relicName} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
+import {createRelicPlanner, matchesRelic, planRelics as planAt, relicName} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
+import {patchRelicPrice, relicFeed} from '../../electron_ui/src/features/relic-planner-v2/prices.mjs';
 
 const now = 1_750_000_000;
 const planRelics = (data, squad) => planAt(data, squad, now);
@@ -43,6 +44,103 @@ function current(plan) {
   assert.ok(option, 'own Intact relic is available to open');
   return option;
 }
+
+function priceEvent(slug, sell, checked, revision = 1) {
+  return {event:'relic_prices', relic_revision:revision, value:{slug, market:{sell,checked,status:'fresh'}}};
+}
+
+test('only the exact online variant can replace a dated sell, including confirmed no offers', () => {
+  const data = {...snapshot(), revision:1, price_ttl:20};
+  const event = priceEvent('pearl', 41, now + 1);
+  const patch = e => patchRelicPrice(data, e, now + 2);
+  for (const invalid of [{rank:0}, {charges:3}, {scope:'visible'}, {sell_per_trade:2}, {sell:-1},
+    {status:'unavailable'}, {sell:NaN}, {checked:now - 1}, {checked:now + 5}, {checked:null}]) {
+    assert.equal(patch({...event,value:{slug:'pearl',market:{...event.value.market,...invalid}}}),data);
+  }
+  for (const invalid of [priceEvent('other', 20, now), priceEvent('pearl', 20, now, 0),
+    priceEvent('pearl', 20, now, 2), {event:'price',value:{key:'pearl',sell:10,price_checked:now + 1}}])
+    assert.equal(patch(invalid),data);
+  const exact = {event:'price', relic_slug:'pearl', relic_revision:1,
+    value:{sell:13,price_checked:now + 1,price_scope:'online'}};
+  assert.equal(patch(exact).prices.pearl.platinum,13);
+  assert.equal(patch({...exact,value:{...exact.value,price_scope:'visible'}}),data);
+  const updated = patch(event);
+  assert.equal(updated.tables,data.tables);
+  assert.equal(updated.prices.clasp,data.prices.clasp);
+  assert.equal(updated.prices.pearl.platinum,41);
+  assert.equal(patchRelicPrice(updated, exact, now + 2),updated);
+  assert.equal(patchRelicPrice(updated, event, now + 2),updated);
+  assert.equal(patch(priceEvent('pearl', null, now + 1)).prices.pearl.platinum,null);
+  assert.equal(patchRelicPrice(data,event,now + 21).prices.pearl.stale,true);
+});
+
+test('a price tick only recomputes affected grades and options, with squad, TTL and revision invalidation', () => {
+  const data = {...snapshot(), revision:1, price_ttl:20};
+  data.inventory.push({id:'Lith B2',state:'Flawless',quantity:1});
+  const updated = patchRelicPrice(data,priceEvent('pearl',50,now+1),now+1);
+  for (const squad of [[],[{id:'Lith C3',state:'Exceptional'}]]) {
+    const compute = createRelicPlanner();
+    const first = compute(data, squad, now);
+    const next = compute(updated, squad, now+1);
+    assert.deepEqual(next,planAt(updated,squad,now+1));
+    assert.notEqual(next.tables[0],first.tables[0]);
+    assert.notEqual(next.tables[2],first.tables[2]);
+    assert.equal(next.tables[1],first.tables[1]);
+    assert.equal(next.options[4] === first.options[4],!squad.length);
+    assert.equal(next.nextExpiry,now+20);
+    const revised = compute({...updated,revision:2},squad,now+2);
+    assert.notEqual(revised.tables[1],next.tables[1]);
+    assert.deepEqual(compute({...updated,revision:2},squad,now+20),planAt(updated,squad,now+20));
+  }
+});
+
+test('price events during a read survive delivery, no repeated reads until the revision changes', async () => {
+  const calls = [], views = [];
+  let resolve;
+  const feed = relicFeed(args => new Promise(done => {calls.push(args); resolve = done;}), v => views.push(v), assert.fail);
+  const read = feed.refresh();
+  feed.receive(priceEvent('pearl', 20, now+1));
+  resolve({...snapshot(), revision:1});
+  await read;
+  assert.equal(views.at(-1).prices.pearl.platinum,20);
+  feed.receive(priceEvent('pearl', 21, now+2));
+  feed.receive(priceEvent('pearl', 5, now));
+  feed.receive(priceEvent('blank', 12, now+2, 0));
+  assert.equal(views.at(-1).prices.pearl.platinum,21);
+  assert.deepEqual(calls,[{}]);
+  const check = feed.receive({event:'inventory_changed'});
+  assert.deepEqual(calls[1],{known_revision:1});
+  resolve({unchanged:true,revision:1});
+  await check;
+  assert.equal(views.length,2);
+  const newer = feed.receive(priceEvent('pearl', 11, now+3, 2));
+  resolve({...snapshot(),revision:2});
+  await newer;
+  assert.equal(views.at(-1).revision,2);
+  assert.equal(views.at(-1).prices.pearl.platinum,11);
+  const late = feed.refresh();
+  feed.close();
+  resolve({...snapshot(),revision:3});
+  await late;
+  assert.equal(views.length,3);
+});
+
+test('shared guide table change refreshes the projection once; unchanged revision does not', async () => {
+  const calls = [], views = [];
+  let resolve;
+  const feed = relicFeed(args => new Promise(done => {calls.push(args); resolve = done;}), v => views.push(v), assert.fail);
+  const first = feed.refresh();
+  feed.receive({event:'relic_tables_changed',relic_revision:2});
+  resolve({...snapshot(), revision:1});
+  await Promise.resolve();
+  assert.deepEqual(calls,[{},{}]);
+  resolve({...snapshot(),revision:2});
+  await first;
+  feed.receive({event:'relic_tables_changed',relic_revision:2});
+  assert.equal(views.at(-1).revision,2);
+  assert.equal(calls.length,2);
+  feed.close();
+});
 
 function close(actual, expected) {
   assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) < 1e-8, `${actual} ≠ ${expected}`);
