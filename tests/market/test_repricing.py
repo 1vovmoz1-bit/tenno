@@ -10,7 +10,7 @@ from market_catalog import MarketCatalog
 from market_history import MarketHistory
 from order_market import PublicOrderMarket
 from repricing import recommend
-from test_market_catalog import offer
+from tests.market.test_market_catalog import offer
 
 
 NOW = 1_750_000_000

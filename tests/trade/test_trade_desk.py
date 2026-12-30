@@ -4,7 +4,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from activity import ChatLogTail, parse_wfm_whisper
-import test_market_stock as stock
+from tests.market import test_market_stock as stock
 from trade_desk import return_focus
 
 

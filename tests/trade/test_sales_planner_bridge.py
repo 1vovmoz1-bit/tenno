@@ -454,7 +454,7 @@ class SalesPlannerBridgeTests(unittest.TestCase):
         self.engine.trade.publish.assert_not_called()
 
     def test_reimport_cannot_reset_sale_even_after_restart(self):
-        from test_inventory_provider050 import full_root
+        from tests.inventory.test_inventory_provider050 import full_root
         from market_stock import snapshot_issue
         root = full_root()
         part = root['MiscItems'][0]

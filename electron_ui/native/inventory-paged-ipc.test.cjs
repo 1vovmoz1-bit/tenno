@@ -17,7 +17,7 @@ sys.path.insert(0,${JSON.stringify(source)})
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 import electron_bridge as b
-from test_inventory_paging import fixture
+from tests.inventory.test_inventory_paging import fixture
 e=fixture(4205)
 e.start_public_cache=lambda:None
 e.pool=ThreadPoolExecutor(max_workers=1)

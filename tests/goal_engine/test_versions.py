@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import test_sales_planner_bridge as fixtures
+from tests.trade import test_sales_planner_bridge as fixtures
 from features.goal_engine import sources
 from features.sessions_events.book import SessionBook
 from sales_planner import DEFAULT_RULE, ReserveBook

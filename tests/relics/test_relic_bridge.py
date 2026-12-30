@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 import electron_bridge as bridge
 from relic_prices import RelicPriceCache
 from relic_scanner import DEFAULT_ROI, RewardMatch
-from test_relic_opening import reward_frame
+from tests.relics.test_relic_opening import reward_frame
 
 
 class RelicBridgeTests(unittest.TestCase):

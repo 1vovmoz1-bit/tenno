@@ -170,7 +170,7 @@ class MarketOrdersTests(unittest.TestCase):
         self.assertIs(result['uncertain'], False)
 
     def reprice_fixture(self, side='sell'):
-        from test_market_catalog import offer
+        from tests.market.test_market_catalog import offer
         from trade_analytics import CostBasis
         self.engine.costs = CostBasis(self.folder / 'costs.json')
         if side == 'sell':

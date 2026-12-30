@@ -22,7 +22,10 @@ sys.path.insert(0,str(args.source_root.resolve()))
 from PIL import Image
 from relic_auto import RelicAutoMonitor
 from relic_scanner import DEFAULT_ROI, reward_divider_bounds
-from test_relic_opening import reward_frame
+if (args.source_root / 'tests/relics/test_relic_opening.py').is_file():
+    from tests.relics.test_relic_opening import reward_frame
+else:  # Historical benchmark baselines predating the test layout migration.
+    from test_relic_opening import reward_frame
 
 
 def measure(scene, frame, iterations=10):

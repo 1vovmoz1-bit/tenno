@@ -13,7 +13,7 @@ jobs:
       - name: Install backend runtime dependencies
         run: python -m pip install -r requirements.txt
       - name: Test synced charges, batch listing and marketplace schema
-        run: python -m unittest -v test_requiem_charge_pipeline
+        run: python -m unittest -v tests.market.test_requiem_charge_pipeline
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
