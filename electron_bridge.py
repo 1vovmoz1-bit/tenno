@@ -564,7 +564,10 @@ class Engine:
     def craft_reserve_confirm(self, args):
         from features.collection_crafting.reserves import confirm
         with self.lock:
-            return confirm(self, args, CACHE_DIR / 'sale_reserves_v1.json')
+            result = confirm(self, args, CACHE_DIR / 'sale_reserves_v1.json')
+        if result['changed']:
+            send({'event': 'inventory_changed'})
+        return result
 
     def item_database(self, args):
         from item_database import guide_catalog, load_database, market_links, with_progress
@@ -630,6 +633,8 @@ class Engine:
                 save_last_snapshot(snapshot)
         result = self._inventory_result(args)
         result['rivens'] = display_rivens(snapshot.rivens, self.metadata) if snapshot.verified_for_trading else []
+        # Both helper sync and file import replace stock. The desk re-reads its selected request.
+        send({'event': 'inventory_changed'})
         return result
 
     def price(self, args):
@@ -968,7 +973,10 @@ class Engine:
             selected.add(self._inspected_set)
         groups = self._prime_sets.rows(catalog, items, orders, self.price_cache, selected=selected)
         if args:
+            previous = rules.items, rules.sets
             rules.change(args, items, groups)
+            if previous != (rules.items, rules.sets):
+                send({'event': 'inventory_changed'})
         stock = SaleStock(items, orders, groups, rules, orders_known=orders_known, catalog=catalog)
         if self._sales_dirty:
             stock.warning = 'После игрового обмена синхронизируй инвентарь заново'

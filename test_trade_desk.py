@@ -32,6 +32,60 @@ class DeskTests(TestCase):
         row = self.engine.desk.receive(whisper)
         return self.engine.dispatch('desk_view', {'id': row['id']})['check']
 
+    def test_sync_and_import_notify_after_accepting_stock(self):
+        row = self.engine.desk.receive(buy())
+        def available():
+            return self.engine.dispatch('desk_view', {'id': row['id']})['check']['available']
+
+        source = self.directory / 'inventory.json'
+        source.touch()
+        with (patch('electron_bridge.ensure_helper'), patch('electron_bridge.save_last_snapshot'),
+              patch.object(self.engine, '_bind_catalog'), patch('electron_bridge.send') as send):
+            for command, loader, args in (
+                ('sync_helper', 'acquire_with_helper', {'invalidate_only': True}),
+                ('import_inventory', 'load_inventory_file', {'path': str(source)}),
+            ):
+                with self.subTest(command=command):
+                    self.load(stock.mod('mod', 3))
+                    self.assertEqual(available(), 3)
+                    snapshot = deepcopy(self.engine.snapshot)
+                    snapshot.items[0].quantity = 1
+                    seen = []
+                    send.reset_mock()
+                    send.side_effect = lambda event: seen.append(available())
+                    with patch('electron_bridge.' + loader, return_value=snapshot):
+                        self.engine.dispatch(command, args)
+                    send.assert_called_once_with({'event': 'inventory_changed'})
+                    self.assertEqual(seen, [1])
+                    send.reset_mock()
+                    with patch('electron_bridge.' + loader, side_effect=ValueError):
+                        with self.assertRaises(ValueError):
+                            self.engine.dispatch(command, args)
+                    send.assert_not_called()
+
+    def test_only_confirmed_craft_reserve_notifies_desk(self):
+        ref = '/Lotus/Items/TestPart'
+        self.load(stock.mod('part', 3, rank=None, max_rank=None, source='MiscItems', game_ref=ref))
+        self.order.pop('rank')
+        self.assertEqual(self.check(buy('Усиление'))['available'], 3)
+        with patch('electron_bridge.send') as send:
+            offer = self.engine.craft_reserve_preview({'needs': {ref: 2}, 'fingerprint': 'snapshot'})
+            with self.assertRaises(ValueError):
+                self.engine.craft_reserve_confirm({'ticket': offer['ticket']})
+            send.assert_not_called()
+            self.engine.craft_reserve_confirm({'ticket': offer['ticket'], 'confirmed': True})
+            send.assert_called_once_with({'event': 'inventory_changed'})
+            self.assertEqual(self.check(buy('Усиление'))['available'], 1)
+
+    def test_manual_reserve_notifies_only_on_change(self):
+        self.load(stock.mod('mod', 3))
+        with patch('electron_bridge.send') as send:
+            self.assertEqual(self.check(buy())['available'], 3)
+            self.reserve('mod', manual=2)
+            self.reserve('mod', manual=2)
+            self.assertEqual(self.check(buy())['available'], 1)
+            send.assert_called_once_with({'event': 'inventory_changed'})
+
     def test_exact_name_rank_own_listing_and_reserves_charged_once(self):
         self.load(stock.mod('mod', 6))
         self.reserve('mod', manual=1)
