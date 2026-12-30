@@ -112,7 +112,9 @@ export async function loadSnapshot(request=call) {
   return JSON.parse(parts.join(''));
 }
 
-const stockCount = item => item?.stacks?.reduce((sum,stack)=>sum+stack.quantity,0) ?? null;
+// Farm goals require an absolute count, not the lower bound of a partial snapshot.
+const stockCount = item => item?.stacks_complete === false ? null :
+  item?.stacks?.reduce((sum,stack)=>sum+stack.quantity,0) ?? null;
 
 // Farm targets are absolute inventory totals, whereas missing is a delta.
 // Include copies at unsuitable ranks in the baseline to avoid losing the deficit.

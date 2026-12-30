@@ -50,6 +50,15 @@ test('handoff to #9 by ID includes prior stock once and preserves larger and unr
   await addBuildGoals(data,goals,()=>assert.fail('loaded known goals twice'));
 });
 
+test('a saved farm goal hydrated from partial build stock has no known deficit or purchase cost',async()=>{
+  const partial={...mod,stacks_complete:false};
+  const goals=[{id:mod.id,quantity:3}];
+  const data=await addBuildGoals({items:[]},goals,async()=>({items:[partial]}));
+  const result=planFarm(data,goals).goals[0];
+  assert.deepEqual([result.owned,result.missing,result.cost],[null,null,null]);
+  assert.deepEqual(farmTargets([],goals,new Map([[mod.id,partial]])),[]);
+});
+
 test('legacy wrappers and case migrate by asset ID, including saved builds, imports, reserves and #9',async()=>{
   const wrapped = '/Lotus/StoreItems/Boost', differentlyCased = '/Lotus/boost';
   const legacy = {...build,equipment:[{...build.equipment[0],slots:[{...slot,id:wrapped}]}]};
