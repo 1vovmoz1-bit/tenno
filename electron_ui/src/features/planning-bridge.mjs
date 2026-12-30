@@ -44,3 +44,31 @@ export async function call(command, args = {}) {
   if (!reply?.ok) throw new Error(reply?.error || 'Нет ответа от приложения.');
   return reply.data;
 }
+
+// Keep one validated projection in this window only. A remount always
+// checks the backend, including after inventory or catalog changes.
+let cachedCollection;
+export function collectionReader(send = call) {
+  let active;
+  return {
+    async read() {
+      const request = active = crypto.randomUUID();
+      const previous = cachedCollection;
+      try {
+        const reply = await send('collection_snapshot', {
+          planner:true, request, known:previous?.version
+        });
+        if (request !== active || reply.cancelled) throw new DOMException('Cancelled', 'AbortError');
+        return cachedCollection = reply.unchanged ? previous : reply;
+      } finally {
+        if (active === request) active = null;
+      }
+    },
+    close() {
+      if (!active) return;
+      const request = active;
+      active = null;
+      void send('collection_snapshot', {planner:true, request, cancel:true}).catch(() => {});
+    }
+  };
+}

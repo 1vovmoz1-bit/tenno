@@ -235,7 +235,9 @@ def cached_ingredient_art(refs):
     return matches
 
 
-def _read_category(category, directory, refresh=False, local_only=False, stale=None):
+def _read_category(category, directory, refresh=False, local_only=False, stale=None, cancelled=None):
+    if cancelled and cancelled.is_set():
+        return []
     file = directory / (category + '.json')
     previous = _cached_category(file)
     legacy = (previous and category not in ('Fish', 'Resources')
@@ -252,6 +254,8 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
     try:
         req = Request(ROOT_URL + category + '.json', headers={'User-Agent':'TENNO-TRADE/0.6.5','Accept':'application/json'})
         with WFCD_SOURCE_SLOTS:
+            if cancelled and cancelled.is_set():
+                return []
             with urlopen(req, timeout=30) as response:
                 raw = response.read(MAX_SOURCE + 1)
             if len(raw) > MAX_SOURCE:
@@ -283,10 +287,11 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
         raise
 
 
-def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None, collection=False):
+def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale=None, collection=False, cancelled=None):
     all_rows, failed, components = [], [], []
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix='tenno-encyclopedia') as workers:
-        jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale):cat for cat in (*CATEGORIES, 'Components')}
+        jobs = {workers.submit(_read_category, cat, directory, refresh, local_only, stale, cancelled):cat
+                for cat in (*CATEGORIES, 'Components')}
         for job in as_completed(jobs):
             try:
                 if jobs[job] == 'Components':

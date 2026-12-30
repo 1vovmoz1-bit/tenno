@@ -1,8 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {reserveNeeds,preferences} from './features/planning-bridge.mjs';
+import {collectionReader,reserveNeeds,preferences} from './features/planning-bridge.mjs';
 import {craftMenu,searchCollection} from './features/collection-crafting/labels.mjs';
 import {planCrafts} from './features/collection-crafting/planner.mjs';
+
+test('leaving cancels only the active read and a late reply cannot replace the revalidated cache', async () => {
+  const calls = [];
+  let finish;
+  const first = collectionReader(async (command, args) => {
+    assert.equal(command, 'collection_snapshot');
+    calls.push(args);
+    if (!args.cancel) return new Promise(resolve => { finish = resolve; });
+  });
+  const pending = first.read();
+  first.close();
+  assert.deepEqual(calls[1], {planner:true, request:calls[0].request, cancel:true});
+  const updated = {items:[{id:'ore'}], version:'new'};
+  const next = collectionReader(async () => updated);
+  assert.equal(await next.read(), updated);
+  finish({items:[], version:'old'});
+  await assert.rejects(pending, {name:'AbortError'});
+  const warm = collectionReader(async (_, args) => {
+    assert.equal(args.known, 'new');
+    return {unchanged:true};
+  });
+  assert.equal(await warm.read(), updated);
+});
 
 test('reserve only original stock used across nested recipes, not missing parts or produced surplus',()=>{
   const build=(id,quantity,ingredients,output=1)=>({id,name:id,quantity,recipe:{ingredients,output}});

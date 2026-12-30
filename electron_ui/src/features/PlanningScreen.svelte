@@ -6,7 +6,7 @@
   import RelicPlanner from './relic-planner-v2/RelicPlanner.svelte';
   import {relicName} from './relic-planner-v2/planner.mjs';
   import {relicFeed} from './relic-planner-v2/prices.mjs';
-  import {call, preferences, reserveNeeds} from './planning-bridge.mjs';
+  import {call, collectionReader, preferences, reserveNeeds} from './planning-bridge.mjs';
 
   let {collection, onreserved} = $props();
   let warning = $state('');
@@ -25,13 +25,12 @@
     t => typeof t?.id === 'string' && Number.isSafeInteger(t.quantity) && t.quantity > 0, warn);
   const wishes = preferences(storage, 'tenno.relic.wanted.v1', id => typeof id === 'string' && !!id, warn);
   const initialTargets = targets.values;
+  const reader = collectionReader();
   const adapter = createCollectionAdapter({
     storage, profile:'desktop',
     async readItems() {
       message = '';
-      stock = await call('collection_snapshot', {local_only:true});
-      if (!stock.items.length || (stock.stale?.length && !stock.items.some(row=>row.recipe)))
-        stock = await call('collection_snapshot');
+      stock = await reader.read();
       if (stock.failed?.length || stock.stale?.length) message = 'Данные неполные. Обнови их в разделе «Справочник».';
       return stock.items;
     }
@@ -90,7 +89,7 @@
   }
 
   onMount(() => {
-    if (collection) return;
+    if (collection) return reader.close;
     const off = window.tenno.onBackend(feed.receive);
     feed.refresh();
     return () => { feed.close(); off(); };

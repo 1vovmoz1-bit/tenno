@@ -7,6 +7,7 @@ via the child process' stdin/stdout pipes.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -607,9 +608,31 @@ class Engine:
         from features.farm_routes.transport import read_page
         return read_page(self, args)
 
-    def collection_snapshot(self, args):
+    def collection_snapshot(self, args, cancelled=None):
         from features.collection_crafting.projection import collection_snapshot
-        return collection_snapshot(self, local_only=args.get('local_only') is True)
+        if args.get('planner') is not True:
+            return collection_snapshot(self, local_only=args.get('local_only') is True)
+
+        # A cancelled cold load can leave usable recipes but missing categories.
+        # Resume those from disk on return before requesting missing files.
+        for local in (True, False):
+            if cancelled and cancelled.is_set():
+                return {'cancelled': True}
+            result = collection_snapshot(self, local_only=local, cancelled=cancelled)
+            if cancelled and cancelled.is_set():
+                return {'cancelled': True}
+            # Category workers finish in arbitrary order. Include stock, labels,
+            # recipes and freshness in the validator, not just the sync fingerprint.
+            result['items'].sort(key=lambda row: row['id'])
+            result['failed'].sort()
+            version = hashlib.sha256(json.dumps(result, sort_keys=True, ensure_ascii=False,
+                                                 separators=(',', ':')).encode()).hexdigest()
+            if version == args.get('known'):
+                return {'unchanged': True}
+            if local and (result['failed'] or not result['items'] or
+                          (result['stale'] and not any(row['recipe'] for row in result['items']))):
+                continue
+            return dict(result, version=version)
 
     @_serial_sales
     def goal_snapshot(self, args):
@@ -1739,6 +1762,7 @@ def main():
     engine = Engine()
     send({'event':'ready','value':engine.state()})
     engine.start_public_cache()
+    collection_id, collection_cancel = None, None
     for line in sys.stdin:
         if len(line) > MAX_INBOUND:
             send({'id':None,'ok':False,'error':'Слишком длинный запрос'})
@@ -1755,9 +1779,28 @@ def main():
             send({'id':None,'ok':False,'error':str(exc)})
             continue
 
-        def task(request_id=ident, name=cmd, params=args):
+        # Register on stdin so leaving the page also cancels a queued job
+        # when every worker is occupied. Only one planner can be mounted.
+        cancel = None
+        if cmd == 'collection_snapshot' and args.get('planner') is True:
+            if args.get('cancel') is True:
+                if collection_cancel and collection_id == args.get('request'):
+                    collection_cancel.set()
+                send({'id':ident,'ok':True,'data':{}})
+                continue
+            if collection_cancel:
+                collection_cancel.set()
+            collection_id = args.get('request')
+            collection_cancel = cancel = threading.Event()
+
+        def task(request_id=ident, name=cmd, params=args, cancelled=cancel):
             try:
-                value = engine.dispatch(name,params)
+                if cancelled:
+                    value = engine.collection_snapshot(params, cancelled)
+                    if cancelled.is_set():
+                        value = {'cancelled': True}
+                else:
+                    value = engine.dispatch(name,params)
                 send({'id':request_id,'ok':True,'data':value})
             except Exception as exc:
                 if name == 'world':

@@ -33,7 +33,7 @@ def sales_keys(snapshot, refs):
             if isinstance(ref, str) and ref.startswith('/Lotus/') and keys.get(_normalized_ref(ref))}
 
 
-def _catalog(rows, metadata, cache_only):
+def _catalog(rows, metadata, cache_only, cancelled=None):
     from mod_localization import load_mod_russian
 
     # Prefer equipment records when those items are also ingredients. Only the
@@ -87,7 +87,7 @@ def _catalog(rows, metadata, cache_only):
             if not row['image'] and key in parents:
                 missing[key] = info.get('category')
     cached = cached_ingredient_art(missing)
-    translations = load_mod_russian(indexed, cache_only=cache_only) if indexed else {}
+    translations = load_mod_russian(indexed, cache_only=cache_only, cancelled=cancelled) if indexed else {}
     for key, row in indexed.items():
         if cached.get(key):
             row['image'], name, category = cached[key]
@@ -113,14 +113,17 @@ def _catalog(rows, metadata, cache_only):
     return indexed
 
 
-def collection_snapshot(engine, *, local_only=False, refresh=False):
+def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=None):
     from item_database import load_database
 
     stale = []
-    rows, failed = load_database(local_only=local_only, refresh=refresh, stale=stale, collection=True)
+    rows, failed = load_database(local_only=local_only, refresh=refresh, stale=stale,
+                                 collection=True, cancelled=cancelled)
+    if cancelled and cancelled.is_set():
+        return {'cancelled': True}
     with engine.lock:
         metadata = getattr(engine, 'metadata', {})
-    catalog = _catalog(rows, metadata, local_only or bool(failed or stale))
+    catalog = _catalog(rows, metadata, local_only or bool(failed or stale), cancelled)
     with engine.lock:
         snapshot = engine.snapshot
     quantities = {}

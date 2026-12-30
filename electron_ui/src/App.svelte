@@ -5,6 +5,7 @@
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import {publishBlockReason,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
   import {makeInventoryPager,withQuote} from './inventory-page.mjs';
+  import {inventoryEmptyText,orderSummary} from './inventory-messages.mjs';
   import {inventoryValuation} from './inventory-analytics.mjs';
   import SalesPlanner from './SalesPlanner.svelte';
   import {variantText} from './market-terminal.mjs';
@@ -243,6 +244,7 @@
   let inventoryMatchingCount=$state(0),inventoryPricedCount=$state(0),inventoryCurrentPage=$state(0);
   let inventoryTotalPages=$derived(Math.max(1,Math.ceil(inventoryMatchingCount/INVENTORY_PAGE_SIZE)));
   let inventoryPending=$state(false),inventoryRevision=$state(0);
+  let inventoryPageError=$state(''),syncFailed=$state(false);
   let detailGeneration=0,pendingDetailKey=null;
   function applyInventoryState(value){
     // Inventory reads must not replace a more recent login or order event.
@@ -260,12 +262,18 @@
       inventoryMatchingCount=payload.total??0;
       inventoryPricedCount=payload.priced??0;
       if(!summary){
+        if(inventoryPageError && error===inventoryPageError)error='';
+        inventoryPageError='';
         const previous=new Map(inventoryRows.map(row=>[row.key,row]));
         inventoryRows=(payload.items||[]).map(row=>withQuote(row,previous.get(row.key)));
         inventoryCurrentPage=payload.page||0;
       }
     },
-    failed:error=>{inventoryPending=false;notice(error.message,true);}
+    failed:failure=>{
+      if(inventoryPending)inventoryPageError=failure.message;
+      inventoryPending=false;
+      notice(failure.message,true);
+    }
   });
   $effect(()=>{
     if(!isDesktop())return;
@@ -390,6 +398,7 @@
   }
   function applyInventory(payload){
     if(!payload)return;
+    syncFailed=false;
     if(Array.isArray(payload.rivens)){
       importedRivens=payload.rivens;
       rivenSession.edits={};
@@ -417,7 +426,9 @@
     finally{busy='';}
   }
   async function helperSync(){
+    if(busy||publishing)return;
     const result=await request('sync_helper',{invalidate_only:true},'Синхронизация из игры — может занять до 2 минут');
+    syncFailed=!result;
     applyInventory(result);
     if(result){prepared=[];closePlanner();notice(`Инвентарь: ${state.inventory_count} предметов`);if(selected)void loadInventoryPeers(selected);}
   }
@@ -528,7 +539,7 @@
     state={...state,...x.state};
     selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
     if(overviewOrderOpen&&!selectedOrder)closeOverviewOrder();
-    logActivity(`${orders.length} ордеров получено`);
+    logActivity(orderSummary(orders.length));
   }
   function pickOrder(o){
     if(!o)return;
@@ -594,7 +605,7 @@
     if(!preparedId||busy||publishing||(salesPlan&&!salesPlan.can_publish))return;
     if(confirmed!=='batch'){
       confirmed='batch';
-      if(!salesPlan)notice(`Подтверди отправку ${prepared.length} ордеров повторным нажатием`);
+      if(!salesPlan)notice(`Подтверди отправку ордеров (${prepared.length}) повторным нажатием`);
       return;
     }
     confirmed='';
@@ -740,19 +751,34 @@
     const x=await request('relic_roi',{roi:nums},'Проверка области OCR');
     if(x)notice('Область OCR обновлена');
   }
-  async function fetchWorld(silent=false){
+  let worldRequest=null, worldReceivedAt=null;
+  async function fetchWorld(silent=false,reuseFresh=false){
     if(!isDesktop()){if(!silent)notice('Запусти Electron, веб-превью не подключено к Python',true);return null;}
-    if(worldRefreshing)return null;
+    if(worldRequest)return worldRequest;
+    const now=Date.now();
+    clockNow=Math.floor(now/1000);
+    // Only navigation can reuse the last complete feed. Manual and scheduled refreshes stay live.
+    if(reuseFresh && worldReceivedAt!==null && now>=worldReceivedAt &&
+       now-worldReceivedAt<60_000 && !worldStatus(farmWorld,clockNow))return world;
+    worldReceivedAt=null;
     worldRefreshing=true;
+    worldRequest=loadWorld(silent);
+    try{return await worldRequest;}
+    finally{worldRequest=null;worldRefreshing=false;}
+  }
+  async function loadWorld(silent){
     try{
       const result=await window.tenno.call('world',{});
       if(!result?.ok)throw new Error(result?.error||'Нет ответа Python');
       // Preserve verified, still-future deadlines on partial API responses.
       const incoming=result.data||{cycles:[],fissures:[]};
+      const receivedAt=Date.now();
+      clockNow=Math.floor(receivedAt/1000);
       // The farm projection uses the last Python feed, before UI fallback merging.
       farmWorld=incoming;
       world=mergeWorldSnapshots(world,incoming,clockNow);
       worldError=worldStatus(world,clockNow);
+      if(!worldStatus(incoming,clockNow))worldReceivedAt=receivedAt;
       if(!silent && !worldError)notice('Мировые события обновлены');
       return world;
     }catch(e){
@@ -762,7 +788,7 @@
       // Fail in place: the old timers are guarded by their actual expiry.
       // A worldstate outage must not create a red app-wide WFM error toast.
       return null;
-    }finally{worldRefreshing=false;}
+    }
   }
   async function copyReply(e){if(!e?.sender)return;try{await navigator.clipboard.writeText(`/w ${e.sender} Привет! Готов к обмену.`);notice('Ответ скопирован');}catch{notice('Не удалось скопировать',true);}}
   async function choosePage(id, target=''){
@@ -778,9 +804,9 @@
     if((id==='orders'||id==='overview')&&state.connected)await fetchOrders();
     if(generation!==navigationRevision)return generation;
     if(id==='deals')await fetchStats();
-    if(next.world)await fetchWorld();
+    if(next.world)await fetchWorld(false,true);
     if(id==='items' && isDesktop())window.tenno.call('mod_localization_start',{}).catch(()=>{});
-    if(id==='overview' && !(world?.cycles||[]).length)await fetchWorld(true);
+    if(id==='overview' && !(world?.cycles||[]).length)await fetchWorld(true,true);
     return generation;
   }
   async function diagnosticsAction(action){
@@ -1272,7 +1298,7 @@
                   <span class="ux-tile-meta">{isMod(row)&&row.rank!=null && row.category!=='requiem'?'Ранг '+row.rank:inventoryTypeLabel(row)}</span>
                   <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
                 </button>
-              {:else}<div class="ux-empty-state">{inventoryPending?'Читаю страницу инвентаря…':'По этому фильтру предметы не найдены. Измени категорию или поиск.'}</div>{/each}
+              {:else}<div class="ux-empty-state" role="status">{inventoryEmptyText(state,inventoryPending,inventoryPageError,syncFailed)}</div>{/each}
             </div>
             {#if inventoryTotalPages>1}
               <div class="ux-inventory-pagination">
@@ -1435,7 +1461,7 @@
                   <small class="order-explain">Для частичного обмена введи количество. Удаление не записывает сделку.</small>
                 </div>
               {/key}
-            {:else}<div class="ux-context-empty"><div class="ux-empty-emblem">⇄</div><h3>Выбери ордер</h3><p>Выбери строку, чтобы увидеть цены продавцов и изменить ордер.</p><span>{orders.length} ордеров загружено</span></div>{/if}
+                {:else}<div class="ux-context-empty"><div class="ux-empty-emblem">⇄</div><h3>Выбери ордер</h3><p>Выбери строку, чтобы увидеть цены продавцов и изменить ордер.</p><span>{orderSummary(orders.length,true)}</span></div>{/if}
           </aside>
         </div>
         <label class="ux-auto-setting"><input type="checkbox" checked={state.auto} onchange={autoSwitch}/> Предлагать закрытие после обмена <span>Проверяй количество перед подтверждением на WFM.</span></label>
@@ -1635,7 +1661,7 @@
           </section>
         </div>
       {/if}
-      {#key inventoryRevision}
+      {#key route + ':' + inventoryRevision}
         {#await import('./features/PlanningScreen.svelte')}
           <p role="status">Загружаю планировщик…</p>
         {:then screen}
@@ -1654,7 +1680,7 @@
       {/await}
     {:else if page==='Реликвии и события'}
       <div class="tt-relic-page">
-      <header class="tt-section-row tt-world-header"><h2>Мировые события</h2><p class="muted" class:cycle-warning={!!(worldError||worldStatus(world,clockNow))} aria-live="polite">{worldError||worldStatus(world,clockNow)|| (worldRefreshing?'Обновляем мировые события…':'Данные обновляются автоматически каждые 60 секунд')}</p><button onclick={fetchWorld}>Обновить события</button></header>
+      <header class="tt-section-row tt-world-header"><h2>Мировые события</h2><p class="muted" class:cycle-warning={!!(worldError||worldStatus(world,clockNow))} aria-live="polite">{worldError||worldStatus(world,clockNow)|| (worldRefreshing?'Обновляем мировые события…':'Данные обновляются автоматически каждые 60 секунд')}</p><button onclick={()=>fetchWorld()} disabled={worldRefreshing}>Обновить события</button></header>
       <div class="two-col tt-world-panels"><section class="panel"><div class="panelhead"><h2>Циклы и события</h2></div>
         {#each overviewCycles as e (e.key)}
           <div class="statusline world-cycle-line"><span><img src={e.icon} alt="" width="31" height="31" loading="lazy"/>{e.name}</span><strong>{e.available?e.state:'Нет свежих данных'}</strong><time>{e.available?cycleRemaining(e.expiry):'—'}</time></div>
