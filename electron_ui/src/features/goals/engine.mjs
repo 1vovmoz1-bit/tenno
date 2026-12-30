@@ -10,6 +10,14 @@ const search = item => [item?.name_ru,item?.name_en,item?.name,...(item?.aliases
 const label = collectionName;
 const amount = n => n.toLocaleString('ru-RU');
 
+// The running clock changes only this line, never the resource allocation.
+export function sessionAction(hourly) {
+  const detail=count(hourly)||hourly>0?
+    'Текущая сессия · '+hourly+' пл./ч выручки до расходов. В прогресс входят только обмены.':
+    'Темп неизвестен. Запусти сессию, чтобы сравнить выручку и активное время.';
+  return {kind:'farm',title:'Провести сессию фарма',detail,search:'',sessionRate:true};
+}
+
 // All debits below live for one calculation. Never send allocations back to the bridge.
 export function plan(data, prefs, build) {
   const items = new Map(data.items.map(item => [item.id,item]));
@@ -164,9 +172,7 @@ export function plan(data, prefs, build) {
         if (gap<=0) break;
       }
       if (!g.actions.some(a=>a.kind==='sell')) add('info','Проверить свободные копии','Нет подтверждённых предложений. Проверь остатки, ордера и цены в инвентаре.');
-      add('farm','Провести сессию фарма',count(data.hourly)||data.hourly>0?
-        'Текущая сессия · '+data.hourly+' пл./ч выручки до расходов. В прогресс входят только обмены.':
-        'Темп неизвестен. Запусти сессию, чтобы сравнить выручку и активное время.');
+      g.actions.push(sessionAction(data.hourly));
     }
     function target(item,mastery) {
       g.total=1;

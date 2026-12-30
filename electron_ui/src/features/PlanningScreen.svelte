@@ -5,6 +5,7 @@
   import {createCollectionAdapter} from './collection-crafting/adapter.mjs';
   import RelicPlanner from './relic-planner-v2/RelicPlanner.svelte';
   import {relicName} from './relic-planner-v2/planner.mjs';
+  import {relicFeed} from './relic-planner-v2/prices.mjs';
   import {call, preferences, reserveNeeds} from './planning-bridge.mjs';
 
   let {collection, onreserved} = $props();
@@ -64,17 +65,15 @@
     finally { preview = null; busy = false; }
   }
 
-  let serial = 0;
-  let timer;
-  async function readRelics() {
-    const id = ++serial;
-    try {
-      const data = await call('relic_snapshot');
-      if (id !== serial) return;
-      relics = {...data,wanted:wishes.values};
-      if (!data.keys[selection]) selection = Object.keys(data.missing)[0] || Object.keys(data.keys)[0] || '';
-    } catch (error) { if (id === serial) message = error.message; }
-  }
+  const feed = relicFeed(args => call('relic_snapshot', args), data => {
+    // Keep the planner's local wish selection and list controls on price ticks.
+    if (relics?.tables === data.tables) {
+      relics = {...relics,prices:data.prices};
+      return;
+    }
+    relics = {...data,wanted:wishes.values};
+    if (!data.keys[selection]) selection = Object.keys(data.missing)[0] || Object.keys(data.keys)[0] || '';
+  }, text => message = text);
 
   async function refresh() {
     busy = true;
@@ -85,21 +84,16 @@
         const payload = await call('relic_contents', {key});
         if (!payload?.rewards?.length) message = 'Не удалось загрузить награды. Попробуй позже.';
       }
-      await readRelics();
+      await feed.refresh();
     } catch (error) { message = error.message; }
     finally { busy = false; }
   }
 
   onMount(() => {
     if (collection) return;
-    readRelics();
-    // Coalesce updates from the existing reward-price queue, including other grades.
-    const off = window.tenno.onBackend(event => {
-      if (event.event !== 'relic_prices' || !relics?.tables.some(t => t.rewards.some(r => r.id === event.value?.slug))) return;
-      clearTimeout(timer);
-      timer = setTimeout(readRelics, 850);
-    });
-    return () => { serial++; off(); clearTimeout(timer); };
+    const off = window.tenno.onBackend(feed.receive);
+    feed.refresh();
+    return () => { feed.close(); off(); };
   });
 </script>
 

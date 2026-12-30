@@ -31,12 +31,25 @@ async function installFixture(){
       if(cmd==='market_preview')return {ok:true,data:{ticket:'fixture',summary:'SELL 2 × 71'}};
       if(cmd==='market_confirm'||cmd==='publish'){writes++;throw new Error('test must never send an order');}
       if(cmd==='status')return {ok:true,data:{connected:true,verified:true}};
-      if(cmd==='item_database')return {ok:true,data:{progress_known:true,items:[
-        {ref:'a',category:'Primary',name:'Corvas Prime',name_ru:'Корвас Прайм',masteryReq:14,prime:true,criticalMultiplier:2.5999999,criticalChance:0.4,statusChance:0.125,
-         description:'English effect',description_ru:'<DT_IMPACT_COLOR>Ударный урон',owned:true,mastered:true},
-        ...Array.from({length:73},(_,i)=>({ref:'b'+i,category:'Primary',name:'Test '+i,
-          name_ru:'Предмет '+i,masteryReq:0,mastered:false,owned:false}))
-      ]}};
+      if(cmd==='item_database'){
+        if(args.release)return {ok:true,data:{}};
+        const rows=[
+          {ref:'a',category:'Primary',name:'Corvas Prime',name_ru:'Корвас Прайм',masteryReq:14,prime:true,owned:true,mastered:true},
+          ...Array.from({length:73},(_,i)=>({ref:'b'+i,category:'Primary',name:'Test '+i,
+            name_ru:'Предмет '+i,masteryReq:0,mastered:false,owned:false}))
+        ];
+        if(args.detail_ref){
+          const row=rows.find(x=>x.ref===args.detail_ref);
+          if(row.ref==='b0')await later(130);
+          return {ok:args.revision===1,data:{detail:{...row,criticalMultiplier:2.5999999,criticalChance:0.4,statusChance:0.125,
+            description:'English effect',description_ru:'<DT_IMPACT_COLOR>Ударный урон'}}};
+        }
+        if(args.keyword==='Медленно')await later(350);
+        const matches=rows.filter(row=>(args.category==='all'||args.category===row.category) &&
+          (args.progress==='all'||row[args.progress]) && (row.name.includes(args.keyword)||row.name_ru.includes(args.keyword)));
+        return {ok:true,data:{revision:1,progress_known:true,synced:'fixture',owned_count:1,mastered_count:1,count:rows.length,
+          total:matches.length,page:args.page,items:matches.slice(args.page*72,(args.page+1)*72)}};
+      }
       if(cmd==='detail'){
         const data=items.find(i=>i.key===args.key);
         if(data?.key==='page-100')await later(130); // late A after B has been selected
@@ -259,6 +272,9 @@ async function installFixture(){
     await waitForPage(()=>catalog()?.querySelector('.db-tile'),'catalog');
     const grid=catalog().querySelector('.db-grid');
     const first=grid.querySelector('.db-tile');
+    if(grid.querySelectorAll('.db-tile').length!==72 || calls.some(x=>x.cmd==='item_database' && x.args.detail_ref))
+      throw new Error('Unbounded catalog page or eager details');
+    grid.querySelectorAll('.db-tile')[1].click(); // Late previous selection must not win.
     first.click();await later();
     const details=()=>catalog().querySelector('.db-details');
     const workspace=document.querySelector('.workspace');
@@ -275,12 +291,26 @@ async function installFixture(){
       throw new Error('Catalog scroll regions exceed viewport');
     grid.querySelector('.db-more').click();await later();
     if(grid.querySelectorAll('.db-tile').length!==74)throw new Error('Catalog pagination failed');
+    await later(140);
+    if(!details().textContent.includes('Корвас Прайм'))throw new Error('Late catalog detail replaced selection');
     const searchCatalog=catalog().querySelector('.db-search');
-    edit(searchCatalog,'Предмет 70');await later();
+    edit(searchCatalog,'Медленно');
+    await waitForPage(()=>calls.some(x=>x.cmd==='item_database' && x.args.keyword==='Медленно'),'delayed catalog search');
+    edit(searchCatalog,'Предмет 70');
+    await waitForPage(()=>grid.querySelector('.db-tile')?.textContent.includes('Предмет 70'),'Russian catalog search');
+    await later(250);
     if(grid.querySelectorAll('.db-tile').length!==1 || !details().querySelector('.db-empty'))
       throw new Error('Filtered catalog has stale details');
-    edit(searchCatalog,'Corvas');await later();
-    if(!grid.querySelector('.db-prime'))throw new Error('English catalog search lost');
+    edit(searchCatalog,'Corvas');
+    await waitForPage(()=>grid.querySelector('.db-prime'),'English catalog search');
+    edit(searchCatalog,'');
+    const progress=catalog().querySelector('select[aria-label="Мастерство и наличие"]');
+    progress.value='owned';progress.dispatchEvent(new Event('change',{bubbles:true}));
+    await waitForPage(()=>calls.some(x=>x.cmd==='item_database' && x.args.progress==='owned') &&
+      grid.querySelector('.db-prime') && !catalog().querySelector('.db-refresh').disabled,'catalog progress');
+    if(grid.querySelectorAll('.db-tile').length!==1 ||
+       !calls.some(x=>x.cmd==='item_database'&&x.args.progress==='owned'&&x.args.revision===1&&x.args.page===0))
+      throw new Error('Catalog filter did not reuse the open generation');
     [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Аналитика')).click();
     await waitForPage(()=>document.querySelector('.tt-astro-value b'),'valuation dial');
     const dial=document.querySelector('.tt-astro');
@@ -397,7 +427,8 @@ test('inventory dialog renders real ranks, fits the screen and keeps all actions
         if(expectedCharges===null)assert.ok(row.unknownChargeText.includes('не определены'));
         else assert.ok(row.chargeLabel.includes(`${expectedCharges} из 3`));
         assert.equal(row.label,'ПАРАЗОН');assert.equal(row.question,false);
-        assert.equal(row.rune,i===3?'./wukong/mod-frames/duo/fass-symbol.svg':undefined);
+        // ImmortalOne uses its own Lohk artwork since the stage 13 archive update.
+        assert.equal(row.rune,i===3?'./wukong/mod-frames/duo/fass-symbol.svg':'./relic-art/rune-lohk.svg');
       }
     }
   }

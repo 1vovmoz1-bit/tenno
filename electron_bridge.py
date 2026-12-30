@@ -122,6 +122,8 @@ def _serial_sales(method):
 class Engine:
     # A single local reserve book is shared by all requests in this backend.
     _sales_lock = threading.RLock()
+    _relic_revision = 0
+    _relic_rewards = frozenset()
 
     def __init__(self):
         self.lock = threading.RLock()
@@ -535,7 +537,16 @@ class Engine:
             # A slow fetch for a replaced snapshot must not patch a same-key
             # item in the new inventory. Only price fields cross this boundary.
             if self._item(item.key) is item:
-                send({'event':'price','value':self._quote_fields(item)})
+                packet = {'event':'price','value':self._quote_fields(item)}
+                # Only a verified, single-unit online quote for this exact
+                # unranked, uncharged reward can also update the relic planner.
+                if (item.slug in self._relic_rewards and item.market_id
+                        and self.market_by_slug.get(item.slug, {}).get('id') == item.market_id
+                        and item.rank is None and item.charges is None and not item.variant_unhandled
+                        and type(item.sell_per_trade) is int and item.sell_per_trade == 1
+                        and packet['value']['price_scope'] == 'online'):
+                    packet.update(relic_slug=item.slug, relic_revision=self._relic_revision)
+                send(packet)
 
     def _inventory_changed(self):
         return {'invalidated': True, 'state': self.state()}
@@ -552,6 +563,10 @@ class Engine:
         return self._inventory_changed() if args.get('invalidate_only') is True else self.inventory()
 
     def _bind_catalog(self):
+        # Inventory replacements and catalog/metadata bindings change the
+        # identity of rewards. Price-only updates never invalidate the tables.
+        self._relic_revision += 1
+        self._relic_rewards = frozenset()
         if getattr(self, '_public_cache_started', False) and self.items and not self.metadata:
             self._ensure_metadata_warm()
         if not self.items:
@@ -597,14 +612,9 @@ class Engine:
 
     @_serial_sales
     def goal_snapshot(self, args):
-        from features.goal_engine.sources import snapshot
-        result = snapshot(self, args)
-        result['finance'] = self.goal_ledger.capture(self.sessions, 'snapshot')
-        try:
-            session = self.sessions.handle({'action': 'snapshot'}, None)['current']
-            result['hourly'] = session and session['per_hour']
-        except ValueError:
-            result['warnings'].append('Нет данных текущей сессии.')
+        from features.goal_engine.versions import finances, read
+        result = read(self, args, CACHE_DIR)
+        finances(self, result)
         return result
 
     def goal_money(self, args):
@@ -619,7 +629,14 @@ class Engine:
 
     def relic_snapshot(self, args):
         from relic_planner_v2.bridge import relic_snapshot
-        return relic_snapshot(self)
+        with self.lock:
+            if type(args.get('known_revision')) is int and args['known_revision'] == self._relic_revision:
+                return {'revision': self._relic_revision, 'unchanged': True}
+        result = relic_snapshot(self)
+        with self.lock:
+            if self._relic_revision == result['revision']:
+                self._relic_rewards = frozenset(result['prices'])
+        return result
 
     @_serial_sales
     def craft_reserve_preview(self, args):
@@ -635,13 +652,34 @@ class Engine:
         return result
 
     def item_database(self, args):
-        from item_database import guide_catalog, load_database, market_links, with_progress
+        from item_database import DatabaseView, database_query, guide_catalog, load_database, market_links
         # Public WFCD read-only catalog; never modify trading inventory.
         local_only = args.get('local_only') is True
         guide = args.get('guide_only') is True
         if guide and 'guide_relic' in args:
             from relic_planner_v2.bridge import guide_relic_tables
             return guide_relic_tables(self, args['guide_relic'], local_only=local_only)
+        if not guide:
+            query = database_query(args)
+            if 'revision' in args:
+                revision = number(args['revision'], 1, 2**31 - 1, 'Версия справочника')
+                with self.lock:
+                    view = getattr(self, '_database_view', None)
+                    current = view and view.revision == revision
+                    if args.get('release') is True:
+                        if current:
+                            self._database_view = None
+                        return {}
+                if not current:
+                    raise ValueError('Справочник изменился. Обновите базу предметов.')
+                if 'detail_ref' in args:
+                    return view.detail(string(args['detail_ref'], 1024, 'Предмет'))
+                return view.page(*query)
+            if 'detail_ref' in args or 'release' in args:
+                raise ValueError('Сначала откройте базу предметов')
+            # Reserve the generation before I/O. A slow old screen cannot replace a newer one.
+            with self.lock:
+                revision = self._database_revision = getattr(self, '_database_revision', 0) + 1
         stale = []
         rows, failed = load_database(refresh=args.get('refresh') is True, local_only=local_only, stale=stale)
         # Reuse the existing WFCD Russian locale pack, keyed by canonical asset ID.
@@ -666,9 +704,11 @@ class Engine:
             from relic_planner_v2.bridge import guide_relic_rows
             rows.extend(guide_relic_rows(market))
             return guide_catalog(rows, args.get('known_revision'), failed, stale)
-        rows, known = with_progress(rows, snapshot)
-        return {'items': rows, 'failed': failed, 'stale': sorted(stale), 'progress_known': known,
-                'synced': snapshot.synced_utc if snapshot else ''}
+        view = DatabaseView(revision, rows, failed, stale, snapshot)
+        with self.lock:
+            if revision == self._database_revision:
+                self._database_view = view
+        return view.page(*query)
 
     def sync_catalog(self, args):
         self._refresh_market_catalog()
@@ -1408,7 +1448,8 @@ class Engine:
             if opening:
                 log_event('relic', 'price', details={'code': opening, 'target': slug,
                           'result': price.get('status')})
-            send({'event':'relic_prices', 'value':{'slug':slug,'market':price,'opening_id':opening}})
+            send({'event':'relic_prices', 'relic_revision':self._relic_revision,
+                  'value':{'slug':slug,'market':price,'opening_id':opening}})
 
     def relic_roi_set(self, args):
         region = validate_roi(args.get('roi'))

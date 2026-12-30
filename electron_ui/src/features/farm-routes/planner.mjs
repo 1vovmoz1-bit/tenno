@@ -5,6 +5,18 @@ const fold = text => String(text ?? '').toLocaleLowerCase('ru').replaceAll('ё',
 const clock = () => Date.now() / 1000;
 const unique = values => [...new Set(values)];
 
+// FarmRoutes already schedules local expiry. The next feed only needs a new
+// projection when a cycle or fissure used by the planner actually changes.
+export function farmWorldKey(world, now = clock()) {
+  const active = event => Number.isFinite(event?.expiry) && event.expiry > now && !event.expired;
+  const cycles = (world?.cycles ?? []).filter(e => active(e) && (e.kind ?? 'cycle') === 'cycle' &&
+    ['cetus', 'vallis', 'cambion'].includes(e.key))
+    .map(e => JSON.stringify([e.key, e.state, e.expiry])).sort();
+  const fissures = (world?.fissures ?? []).filter(e => active(e) && (e.kind ?? 'fissure') === 'fissure')
+    .map(e => JSON.stringify([e.identity, e.tier, e.node, e.mission, e.is_hard, e.expiry])).sort();
+  return JSON.stringify([cycles, fissures]);
+}
+
 export function searchItems(items, query) {
   const tokens = fold(query).split(/\s+/);
   if (!tokens[0]) return items;

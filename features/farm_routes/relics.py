@@ -25,7 +25,7 @@ def _fissures(events, now):
             continue
         expiry = row.get('expiry')
         node = row.get('node')
-        if type(expiry) not in (int, float) or not now < expiry < float('inf') or int(expiry) <= now:
+        if type(expiry) not in (int, float) or not now < expiry < float('inf'):
             continue
         if not isinstance(node, str) or node.strip() in ('', '—', 'Локация не определена', 'Неизвестная локация'):
             continue
@@ -37,7 +37,7 @@ def _fissures(events, now):
             mode += ' · ' + MISSION_RU.get(mission.casefold(), mission)
         hard = row.get('is_hard')
         conditions = ['Стальной путь'] if hard is True else ([] if hard is False else ['Сложность не указана'])
-        by_tier[tier].append(dict(location=node.strip(), mode=mode, expires=int(expiry), conditions=conditions))
+        by_tier[tier].append(dict(location=node.strip(), mode=mode, expires=expiry, conditions=conditions))
     return by_tier
 
 

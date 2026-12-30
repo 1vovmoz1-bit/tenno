@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timezone
+from copy import deepcopy
 import re
 import time
 
@@ -202,13 +203,32 @@ def _needed(catalog, roots):
     return chosen
 
 
-def snapshot(bridge, args):
+def _offers(bridge, inventory, issue):
+    warnings = []
+    stock, commitment = _stock(bridge, not issue, warnings)
+    sales = _sales(stock, inventory.fingerprint if inventory else '', warnings)
+    indexed = defaultdict(list)
+    if stock:
+        for key, row in stock.rows.items():
+            item = stock.items[key]
+            free = row['available']
+            # No SELL eligibility is needed to craft with a non-tradable resource.
+            if row['listed'] is not None and (not item.market_id or item.game_tradable is False or item.tradable is False):
+                free = max(0, item.quantity - row['listed'] - row['reserved'])
+            indexed[_normalized_ref(item.game_ref)].append(dict(row, free=free))
+    return sales, dict(indexed), commitment, warnings
+
+
+def snapshot(bridge, args, *, projections=None):
+    def read(name, create):
+        return projections.read(name, create) if projections else create()
+
     mastery, selected = _targets(args)
     with bridge.lock:
         inventory = bridge.snapshot
         catalog = bridge.catalog
         world = getattr(bridge, '_farm_world', None)
-    collection = collection_snapshot(bridge, local_only=True)
+    collection = read('collection', lambda: collection_snapshot(bridge, local_only=True))
     records = {_normalized_ref(entry['id']): entry for entry in collection['items']}
     wisp = [key for key, entry in records.items() if entry['category'] == 'Warframes'
             and any((entry.get(field) or '').casefold() in ('wisp prime', 'висп прайм')
@@ -222,12 +242,12 @@ def snapshot(bridge, args):
     needed = _needed(records, selected | {mastery, wisp_key})
     # Match prices and relic rewards against the full catalog, before filtering.
     # Otherwise an ambiguous name could be made unique by the user's selection.
-    routes = project_routes(collection, rows=_cached_category(CACHE_DIR / 'Components.json') or (),
-                            world=world, relics=relic_snapshot(bridge), catalog=catalog, cache=bridge.price_cache)
+    routes = read('routes', lambda: project_routes(collection, rows=_cached_category(CACHE_DIR / 'Components.json') or (),
+                            world=world, relics=relic_snapshot(bridge), catalog=catalog, cache=bridge.price_cache))
     paths = {entry['id']: entry for entry in routes['items']}
-    warnings = routes['warnings']
-    build = build_snapshot(bridge) if selected else {'items': [], 'price_ttl': None}
-    gear = {_normalized_ref(item['id']): item for item in build['items']
+    warnings = list(routes['warnings'])
+    build = read('build', lambda: build_snapshot(bridge, selected=selected)) if selected else {'items': [], 'price_ttl': None}
+    gear = {_normalized_ref(item['id']): deepcopy(item) for item in build['items']
             if _normalized_ref(item['id']) in selected}
     with bridge.lock:
         if inventory is not bridge.snapshot or catalog is not bridge.catalog:
@@ -236,20 +256,12 @@ def snapshot(bridge, args):
     if issue:
         warnings.append(issue)
     order_record = getattr(bridge, '_goal_orders', None)
-    stock, commitment = _stock(bridge, not issue, warnings)
-    sales = _sales(stock, inventory.fingerprint if inventory else '', warnings)
-    indexed = defaultdict(list)
-    if stock:
-        for key, row in stock.rows.items():
-            item = stock.items[key]
-            free = row['available']
-            # No SELL eligibility is needed to craft with a non-tradable resource.
-            if row['listed'] is not None and (not item.market_id or item.game_tradable is False or item.tradable is False):
-                free = max(0, item.quantity - row['listed'] - row['reserved'])
-            indexed[_normalized_ref(item.game_ref)].append(dict(row, free=free))
+    sales, indexed, commitment, issues = read('stock', lambda: _offers(bridge, inventory, issue))
+    sales = deepcopy(sales)
+    warnings.extend(issues)
     for sale in (part for row in sales for part in row.get('parts', [row])):
         key = _normalized_ref(sale['id'])
-        records.setdefault(key, dict(sale, quantity=sum(row['total'] for row in indexed[key]),
+        records.setdefault(key, dict(sale, quantity=sum(row['total'] for row in indexed.get(key, ())),
                                      kind='item', category=''))
         sale['id'] = records[key]['id']
         needed.add(key)
@@ -262,7 +274,7 @@ def snapshot(bridge, args):
             entry.update(stacks=None, stacks_complete=False)
         elif entry['kind'] == 'mod' and stacks:
             for stack in stacks:
-                ranked = [row for row in indexed[key] if row['rank'] == stack['rank']]
+                ranked = [row for row in indexed.get(key, ()) if row['rank'] == stack['rank']]
                 limit = _availability(ranked, stack['quantity'], 'mod', not issue)['free']
                 if limit is None:
                     entry['stacks_complete'] = False
@@ -291,7 +303,7 @@ def snapshot(bridge, args):
         deadlines.extend(s['expires'] for s in origins if s.get('kind') == 'relic' and s.get('available') is True
                          and type(s.get('expires')) in (int, float))
         items.append(dict(id=record['id'], kind=kind, **localized_names(record), owned=owned,
-                          **_availability(indexed[key], owned, kind, not issue),
+                          **_availability(indexed.get(key, ()), owned, kind, not issue),
                           masteryable=masteryable,
                           mastered={'mastered': True, 'unmastered': False}.get(mastery_status),
                           recipe=record.get('recipe') if key in needed else None,

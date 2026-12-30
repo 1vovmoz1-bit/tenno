@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -116,7 +117,9 @@ def _prices(cache, market, ref, is_mod, limit, now):
     return prices
 
 
-def build_snapshot(engine):
+def build_snapshot(engine, *, selected=None, farm=False):
+    """Keep global artwork ambiguity checks, then project only requested assets."""
+    wanted = None if selected is None else {_normalized_ref(ref) for ref in selected}
     with engine.lock:
         snapshot = engine.snapshot
         metadata = dict(engine.metadata)
@@ -155,8 +158,10 @@ def build_snapshot(engine):
             ref = row.get('uniqueName') or ('/Lotus/' + key[7:] if key.startswith('/lotus/') else key)
             include(ref, row)
 
-    translations = load_mod_russian(rows, cache_only=True) if rows else {}
     art = build_parent_art_index(rows)
+    if wanted is not None:
+        rows = {key: row for key, row in rows.items() if key in wanted}
+    translations = load_mod_russian(rows, cache_only=True) if rows else {}
     now = time.time()
     items, equipped = [], {}
     for key, row in rows.items():
@@ -184,7 +189,7 @@ def build_snapshot(engine):
             polarity=str(row.get('polarity') or '').strip().lower(),
             image=catalog_image_key(row.get('image') or row.get('imageName')),
             stacks=stacks, stacks_complete=complete,
-            prices=_prices(engine.price_cache, market, ref, mod, limit, now))
+            prices=[] if farm else _prices(engine.price_cache, market, ref, mod, limit, now))
         if mod:
             for copy in copies[key]:
                 if copy.equipped_quantity and copy.rank is not None:
@@ -196,6 +201,8 @@ def build_snapshot(engine):
                 from features.farm_routes.sources import farm_sources
                 entry['sources'] = farm_sources(entry, row, {})
         items.append(entry)
+    if farm:
+        return {'items': items}
     return dict(fingerprint=snapshot.fingerprint if snapshot else '', price_ttl=PRICE_TTL,
                 items=items, equipped=equipped, sales_keys=sales_keys(snapshot, (i['id'] for i in items)))
 
@@ -210,7 +217,7 @@ def _release(engine, token):
 
 def read_page(engine, args):
     """One bounded, short-lived stream per engine, independent of farm routes."""
-    if not isinstance(args, dict) or set(args) - {'cursor'}:
+    if not isinstance(args, dict) or set(args) not in (set(), {'cursor'}, {'ids'}):
         raise ValueError('Ожидался запрос локального снимка.')
     if 'cursor' in args:
         token = args['cursor']
@@ -223,7 +230,16 @@ def read_page(engine, args):
                 return dict(text=part, cursor=token)
             _release(engine, token)
             return dict(text=part, cursor=None)
-    text = json.dumps(build_snapshot(engine), ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+    if 'ids' in args:
+        ids = args['ids']
+        if (not isinstance(ids, list) or not 1 <= len(ids) <= 64
+                or any(not isinstance(ref, str) or not re.fullmatch(r'/Lotus/[^\s\x00-\x1f]{1,592}', ref)
+                       for ref in ids)):
+            raise ValueError('Проверь идентификаторы целей фарма.')
+        data = build_snapshot(engine, selected=ids, farm=True)
+    else:
+        data = build_snapshot(engine)
+    text = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
     token = None
     with engine.lock:
         previous = getattr(engine, '_build_pages', None)

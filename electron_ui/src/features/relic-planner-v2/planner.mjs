@@ -175,23 +175,39 @@ function readStock(inventory, issues) {
   return stock;
 }
 
+// One screen, one previous immutable snapshot. Only price replacements can
+// reuse calculations. Structural changes and TTL expiry take the normal path.
+export function createRelicPlanner() {
+  let previous;
+  return (snapshot, squad, now) => {
+    const reuse = previous && previous.squad === squad && previous.now <= now &&
+      (previous.nextExpiry === null || previous.nextExpiry > now) &&
+      ['tables', 'inventory', 'traces', 'wanted', 'revision', 'price_ttl']
+        .every(field => previous.snapshot[field] === snapshot[field]);
+    const result = planRelics(snapshot, squad, now, reuse ? previous : null);
+    previous = {snapshot, squad, now, nextExpiry:result.nextExpiry, allies:result.allies,
+      tables:new Map(result.tables.map(t => [t.key, t])), options:new Map(result.options.map(o => [o.key, o]))};
+    return result;
+  };
+}
+
 /**
  * @param {object} snapshot Read-only {inventory, traces, tables, prices, price_ttl?, wanted, issues?}.
  * @param {Array<{id: string, state: string}>} squad Other players' final relics, never charged to the owner.
  * @param {number} now Unix seconds, same units as checked and price_ttl.
  * The three leaderboards reference options for ONE opening. Never add their payouts.
  */
-export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
+export function planRelics(snapshot, squad = [], now = Date.now() / 1000, previous = null) {
   const ttl = snapshot?.price_ttl === undefined ? defaultPriceTtl : snapshot.price_ttl;
   let nextExpiry = null;
-  function quoteFor(id) {
-    const quote = priceOf(snapshot?.prices, id, now, ttl);
+  function noteExpiry(quote) {
     if (quote?.stale === false) {
       const expiry = quote.checked + ttl;
       if (nextExpiry === null || expiry < nextExpiry) nextExpiry = expiry;
     }
     return quote;
   }
+  const quoteFor = id => noteExpiry(priceOf(snapshot?.prices, id, now, ttl));
   const issues = new Set(list(snapshot?.issues).filter(text));
   const traces = count(snapshot?.traces) ? snapshot.traces : null;
   const wanted = new Set(list(snapshot?.wanted).filter(text));
@@ -206,7 +222,14 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
       issues.add('Пропущена таблица без точного названия или уровня реликвии.');
       continue;
     }
-    const table = prepareTable(row, quoteFor, wanted, inventoryNames.get(row.id), stock.get(key(row.id, row.state)));
+    const tableKey = key(row.id, row.state);
+    const cached = previous?.tables.get(tableKey);
+    if (cached?.rewards.length && cached.rewards.every(r => previous.snapshot.prices?.[r.id] === snapshot.prices?.[r.id])) {
+      for (const reward of cached.rewards) noteExpiry(reward.quote);
+      catalog.set(tableKey, cached);
+      continue;
+    }
+    const table = prepareTable(row, quoteFor, wanted, inventoryNames.get(row.id), stock.get(tableKey));
     if (catalog.has(table.key)) {
       table.rewards = [];
       table.issues = [`${table.label} — в снимке несколько таблиц для одного улучшения.`];
@@ -238,6 +261,7 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
     return { ...result, issues: [...issues] };
   }
   const allies = squad.map(lookup);
+  const sameAllies = previous && allies.every((table, i) => previous.allies[i] === table);
   if (!wanted.size) issues.add('Чтобы рассчитать шанс, отметьте хотя бы одну желанную награду.');
   if (traces === null && [...stock.values()].some(row => row.id !== eterna)) {
     issues.add('Запас отголосков неизвестен. В рейтинге только варианты без затрат.');
@@ -255,12 +279,18 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
       const cost = state === from ? 0 : tracesAt[state] - tracesAt[from];
       const affordable = cost === 0 || (traces !== null && cost <= traces);
       const table = lookup({ id, state });
+      const optionKey = key(id, [from, state]);
+      const cached = sameAllies && previous.options.get(optionKey);
+      if (cached?.table === table) {
+        options.push(cached);
+        continue;
+      }
       const tables = [table, ...allies];
       const reasons = new Set(tables.flatMap(t => t.issues));
       if (!affordable) reasons.add(traces === null ? 'Запас отголосков неизвестен.' :
         `Не хватает отголосков Бездны — ещё ${cost - traces}.`);
       if (!wanted.size) reasons.add('Желанные награды не выбраны.');
-      options.push({ id, from, state, key: key(id, [from, state]), quantity, cost, affordable,
+      options.push({ id, from, state, key: optionKey, quantity, cost, affordable,
         table, vaulted: table.vaulted, issues: [...reasons], ...score(tables, wanted.size > 0) });
     }
   }

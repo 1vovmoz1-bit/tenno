@@ -81,6 +81,15 @@ class RelicSourcesTests(unittest.TestCase):
                 self.assertEqual([row['mode'] for row in rows], [f'Разрыв {m} · Захват' for m in modes])
                 self.assertTrue(all(row['expires'] == 200 and row['available'] for row in rows))
 
+    def test_fractional_server_deadline_is_preserved_until_exact_expiry(self):
+        events = [fissure(expiry=100.75)]
+        active, = relic_sources([{'id': 'part'}], snapshot(), events, now=100.5)['part']
+        self.assertEqual(active['expires'], 100.75)
+        self.assertTrue(active['available'])
+        unknown, = relic_sources([{'id': 'part'}], snapshot(), events, now=100.75)['part']
+        self.assertIsNone(unknown['expires'])
+        self.assertIsNone(unknown['available'])
+
     def test_missing_expired_and_unusable_fissures_never_look_active(self):
         invalid = [fissure(expiry=t) for t in (None, 99, 100, '200', True, float('nan'), float('inf'))]
         invalid += [fissure('Neo'), fissure(node=''), fissure(kind='cycle'), fissure(expired=True)]

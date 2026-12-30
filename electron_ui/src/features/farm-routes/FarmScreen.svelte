@@ -2,12 +2,14 @@
   import { untrack } from 'svelte';
   import { call, preferences } from '../planning-bridge.mjs';
   import FarmRoutes from './FarmRoutes.svelte';
+  import { farmWorldKey } from './planner.mjs';
 
   import { addBuildGoals, indexIds, resolveId, resolveTargets } from '../build-completeness/model.mjs';
   let { inventoryRevision, world, initialId = '' } = $props();
   let data = $state.raw(null), warning = $state(''), error = $state(''), busy = $state(false);
   let refresh = $state(0), serial = 0, pending = false, running = false, active = false;
   const ids = $derived(indexIds(data?.items ?? []));
+  const worldKey = $derived(farmWorldKey(world));
   let storage;
   try { storage = window.localStorage; } catch { /* read-only profile */ }
   const wishes = preferences(storage, 'tenno.farm.targets.v1',
@@ -47,7 +49,7 @@
   }
 
   $effect(() => {
-    void inventoryRevision; void world; void refresh;
+    void inventoryRevision; void worldKey; void refresh;
     serial++; active = true;
     untrack(load);
     return () => { active = false; serial++; };

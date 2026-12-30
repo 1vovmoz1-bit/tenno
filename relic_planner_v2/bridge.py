@@ -108,6 +108,7 @@ def relic_snapshot(engine):
     """One consistent inventory read. No remote lookups or scheduled refreshes."""
     issues, keys = [], {}
     with engine.lock:
+        revision = getattr(engine, "_relic_revision", 0)
         inventory = _inventory(engine.items, issues, keys=keys)
         traces = getattr(engine.snapshot, "void_traces", None)
         catalog = engine.catalog
@@ -125,7 +126,7 @@ def relic_snapshot(engine):
     for table in tables:
         missing[table["name_en"]].remove(table["state"])
     result = _priced_snapshot(engine, tables, catalog, by_slug, traces)
-    result.update(inventory=inventory, keys=keys, missing={k: v for k, v in missing.items() if v})
+    result.update(revision=revision, inventory=inventory, keys=keys, missing={k: v for k, v in missing.items() if v})
     if issues:
         result["issues"] = list(dict.fromkeys([*issues, *result.get("issues", [])]))
     return result

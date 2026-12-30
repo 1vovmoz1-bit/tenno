@@ -1,6 +1,8 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from core import snapshot_from_root
@@ -33,13 +35,17 @@ class ItemDatabaseTest(unittest.TestCase):
         b=compact('Primary',[{'uniqueName':'/Lotus/Weapons/Braton','name':'Braton'}])[0]
         self.assertEqual(b['acquisition'], '')
 
-    def test_database_locale_is_bound_by_game_ref_without_changing_search_names(self):
-        import threading
+    @staticmethod
+    def database():
         from electron_bridge import Engine
         db = Engine.__new__(Engine)
         db.lock = threading.RLock()
         db.catalog = [{'slug':'unrelated'}]
         db.snapshot = None
+        return db
+
+    def test_database_locale_is_bound_by_game_ref_without_changing_search_names(self):
+        db = self.database()
         rows = compact('Primary', [dict(uniqueName='/Lotus/A', name='Corvas Prime', description='English'),
                                    dict(uniqueName='/Lotus/B', name='Corvas', description='Other')])
         localized = {'/lotus/a': {'name_ru':'Корвас Прайм', 'description_ru':'Пушка'}}
@@ -47,11 +53,73 @@ class ItemDatabaseTest(unittest.TestCase):
                 patch('mod_localization.load_mod_russian', return_value=localized):
             result = db.item_database({'local_only': True})
         first, second = result['items']
-        self.assertEqual((first['name'], first['name_ru'], first['description_ru']),
-                         ('Corvas Prime', 'Корвас Прайм', 'Пушка'))
-        self.assertEqual(second['description_ru'], '')
+        self.assertEqual((first['name'], first['name_ru']), ('Corvas Prime', 'Корвас Прайм'))
+        self.assertNotIn('description_ru', first)
+        def detail(row):
+            return db.item_database({'revision': result['revision'], 'detail_ref': row['ref']})['detail']
+        self.assertEqual(detail(first)['description_ru'], 'Пушка')
+        self.assertEqual(detail(second)['description_ru'], '')
         self.assertIsNone(first['mastered'])
         self.assertFalse(result['progress_known'])
+        self.assertEqual(db.item_database({'revision': result['revision'], 'progress': 'missing'})['total'], 0)
+
+    def test_database_filters_full_catalog_before_paging_without_reopening(self):
+        db = self.database()
+        db.snapshot = SimpleNamespace(progress_known=True, progress_xp={'/lotus/a73':450000},
+                                      owned_equipment={'/lotus/a7'}, synced_utc='sync-1')
+        rows = compact('Primary', [dict(uniqueName=f'/Lotus/A{i}', name=f'Rifle {i}',
+                                        description='Weapon', criticalChance=0.25) for i in range(74)])
+        rows.append(dict(ref='guide:norg', name='Norg', search_alias='Норг', category='Fish',
+                         zone='Равнины Эйдолона', habitat='Озёра'))
+        def source(*, stale, **kwargs):
+            stale.append('Melee')
+            return rows, ['Archwing']
+        with patch('item_database.load_database', side_effect=source) as load, \
+                patch('mod_localization.load_mod_russian', return_value={'/lotus/a73':{'name_ru':'Ружьё'}}) as ru:
+            first = db.dispatch('item_database', {})
+            def query(**kwargs):
+                return db.item_database(dict(revision=first['revision'], **kwargs))
+            self.assertEqual((len(first['items']), first['page'], first['total']), (72, 0, 75))
+            self.assertEqual(first['failed'], ['Archwing'])
+            self.assertEqual(first['stale'], ['Melee'])
+            self.assertTrue(ru.call_args.kwargs['cache_only'])
+            self.assertEqual(query(page=1)['items'][0]['ref'], '/Lotus/A72')
+            self.assertEqual(len(query(page=100)['items']), 3)
+            for term in ('  Ружье ', 'RIFLE 73'):
+                result = query(keyword=term, category='Primary', progress='mastered')
+                self.assertEqual([x['ref'] for x in result['items']], ['/Lotus/A73'])
+                self.assertEqual((result['total'], result['count'], result['owned_count'],
+                                  result['mastered_count'], result['synced']), (1, 75, 1, 1, 'sync-1'))
+                self.assertFalse({'criticalChance', 'description', 'wiki', 'market', 'xp'} & result['items'][0].keys())
+            self.assertEqual(query(keyword='Rifle', category='Fish')['items'], [])
+            for term in ('норГ', 'эйдолона', 'Озера'):
+                self.assertEqual(query(category='Fish', keyword=term)['total'], 1)
+            self.assertEqual(query(progress='missing')['total'], 73)
+            self.assertEqual(query(progress='owned')['items'][0]['ref'], '/Lotus/A7')
+            selected = query(detail_ref='/Lotus/A73')
+            self.assertEqual(set(selected), {'detail'})
+            self.assertEqual(selected['detail']['criticalChance'], 0.25)
+            with self.assertRaises(ValueError):
+                query(detail_ref='/Lotus/A')
+            load.assert_called_once()
+            ru.assert_called_once()
+            db.snapshot = None
+            fresh = db.item_database({'refresh':True})
+            query(release=True)
+            with self.assertRaises(ValueError):
+                query(page=0)
+            self.assertFalse(db.item_database({'revision': fresh['revision']})['progress_known'])
+            db.item_database({'revision': fresh['revision'], 'release': True})
+            self.assertIsNone(db._database_view)
+
+    def test_database_rejects_bad_requests_before_io(self):
+        db = self.database()
+        with patch('item_database.load_database') as load:
+            for args in ({'page':-1}, {'page':True}, {'progress':'invalid'}, {'category':[]},
+                         {'keyword':None}, {'keyword':'x'*1025}, {'detail_ref':'x'}, {'revision':True}):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    db.item_database(args)
+            load.assert_not_called()
 
     def test_components_resolve_exact_refs_and_deduplicate_refinements(self):
         from item_database import _merge_sources
