@@ -256,13 +256,40 @@
     for(const key of ['inventory_count','verified','cached_inventory','sell_block_reason','synced','catalog_count'])
       if(Object.hasOwn(value,key))state[key]=value[key];
   }
+  let valuationRequest=0,valuationTimer,expiryTimer;
+  async function refreshValuation(){
+    clearTimeout(valuationTimer);
+    valuationTimer=null;
+    const id=++valuationRequest;
+    try{
+      const answer=await window.tenno.call('inventory',{valuation_only:true,summary_only:true});
+      if(id!==valuationRequest)return;
+      const payload=answer?.data;
+      if(!answer?.ok||!payload?.valuation)throw new Error(answer?.error||'Оценка инвентаря недоступна');
+      applyInventoryState(payload.state);
+      inventoryStats=payload.valuation;
+      clearTimeout(expiryTimer);
+      if(inventoryStats.nextChange)
+        expiryTimer=setTimeout(refreshValuation,Math.max(1000,inventoryStats.nextChange*1000-Date.now()+500));
+    }catch(err){
+      if(id===valuationRequest)notice(err.message,true);
+    }
+  }
+  function queueValuation(){
+    valuationTimer??=setTimeout(refreshValuation,400);
+  }
+  $effect(()=>{
+    if(isDesktop() && ['overview','valuation','deals'].includes(route)){
+      void inventoryRevision;
+      void refreshValuation();
+    }
+  });
   const pager=makeInventoryPager({
-    call:args=>window.tenno.call('inventory',args),
+    call:args=>window.tenno.call('inventory',{...args,page_only:true}),
     apply:(payload,{summary})=>{
       if(!payload)return;
       inventoryPending=false;
       applyInventoryState(payload.state);
-      inventoryStats=payload.valuation||inventoryStats;
       inventoryMatchingCount=payload.total??0;
       inventoryPricedCount=payload.priced??0;
       if(!summary){
@@ -282,8 +309,8 @@
   $effect(()=>{
     if(!isDesktop())return;
     const visible=page==='Инвентарь';
-    const query={category:visible?category:'all',keyword:visible?keyword:'',sort:visible?inventorySort:'name',
-      page:visible?inventoryPage:0,page_size:INVENTORY_PAGE_SIZE,summary_only:!visible};
+    const query=visible?{category,keyword,sort:inventorySort,page:inventoryPage,
+      page_size:INVENTORY_PAGE_SIZE,summary_only:false}:null;
     void inventoryRevision;
     inventoryRows=[];inventoryPending=visible;
     pager.setQuery(query);
@@ -883,6 +910,7 @@
       if(x.banner!==false)notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
     unsubs.push(window.tenno.onBackend(x=>{
+      if(['ready','valuation_changed','inventory_changed'].includes(x.event))queueValuation();
       if(page==='Цели' && ['price','relic_prices'].includes(x.event))
         window.dispatchEvent(new Event('goals-price'));
       if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache','relic_tables_changed'].includes(x.event))
@@ -980,7 +1008,7 @@
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
     request('status',{},'Подключение').then(async x=>{if(x){state={...state,...x};applyScanner(x.relic_auto);}if(state.connected&&['overview','orders'].includes(route))await fetchOrders();});
-    return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
+    return ()=>{valuationRequest++;clearTimeout(valuationTimer);clearTimeout(expiryTimer);pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
 {#snippet engraving(path)}
@@ -1519,7 +1547,16 @@
               {:catch}
                 <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
               {/await}
-              <p class="ux-analytics-note">Оценка по сохранённой цене продажи WFM и количеству. Позиции без цены исключены. Это не прибыль и не подтверждённые сделки.</p>
+              <p class="ux-analytics-note">
+                {#if inventoryStats.coverage!=null}
+                  Покрытие ценами WFM — {inventoryStats.pricedItems} из {inventoryStats.totalItems} ({inventoryStats.coverage.toLocaleString('ru-RU')} %).
+                  {#if inventoryStats.pricedItems}
+                    За последние {inventoryStats.freshMinutes} мин — {inventoryStats.freshItems}, старше — {inventoryStats.staleItems}.
+                    Последняя цена — {new Date(inventoryStats.newestPrice*1000).toLocaleString('ru-RU')}.
+                  {/if}
+                {/if}
+                В оценку входят сохранённые цены продажи с учётом количества. Позиции без цены исключены.
+              </p>
             </section>
             <section class="tt-reading-panel tt-ranked">
               <header><h2>Самые ценные позиции</h2><button class="tt-action-link" onclick={()=>choosePage('items')}>В инвентарь →</button></header>
@@ -1637,7 +1674,16 @@
           <p class="ux-explanation">Рыночные оценки WFM и прогнозы не входят в доходы, расходы и прибыль журнала.</p>
           <div class="ux-tabs" role="group" aria-label="Режим рыночной статистики"><button class:active={marketMode==='top'} onclick={()=>marketMode='top'}>Список предметов</button><button class:active={marketMode==='volume'} onclick={()=>marketMode='volume'}>По объёму</button></div>
           {#if market.length}
-            <div class="ux-market-grid">{#each (marketMode==='volume'?[...market].sort((a,b)=>Number(b.volume||0)-Number(a.volume||0)):market) as row}<div class="ux-market-item"><strong>{row.name}</strong><span>Медиана <b><span class="plat-inline plat-inline-compact">{#if platinumText(row.median)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.median)}</span>{:else}<span>—</span>{/if}</span></b></span><span>Закрытых ордеров <b>{fmt(row.volume)}</b></span><span>Расчётный оборот <b><span class="plat-inline plat-inline-compact">{#if platinumText(row.turnover)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.turnover)}</span>{:else}<span>—</span>{/if}</span></b></span></div>{/each}</div>
+            <div class="ux-market-grid">
+              {#each (marketMode==='volume'?[...market].sort((a,b)=>Number(b.volume||0)-Number(a.volume||0)):market) as row}
+                <div class="ux-market-item">
+                  <strong>{row.name}</strong>
+                  <span>Медиана <b>{@render journalAmount(row.median)}</b></span>
+                  <span>Закрытых ордеров <b>{fmt(row.volume)}</b></span>
+                  <span>Расчётный оборот <b>{@render journalAmount(row.turnover)}</b></span>
+                </div>
+              {/each}
+            </div>
           {:else}<div class="ux-market-empty"><span>◇</span><strong>Рыночная выборка не загружена</strong><p>Изучи 10 предметов, чтобы увидеть медиану, объём закрытых объявлений и расчётный оборот. Это не подтверждённые сделки.</p><button class="ux-gold-button" onclick={marketStats} disabled={!!busy}>Изучить рынок</button></div>{/if}
         </section>
         {/if}

@@ -12,7 +12,7 @@ const execFile=promisify(require('node:child_process').execFile);
 // TENNO_CHROMIUM may point to a local Chrome, Chromium or Edge. Exercise the
 // production Svelte bundle through its normal inventory and double-click flow.
 async function installFixture(){
-  let emit,items=[],writes=0;
+  let emit,items=Array.from({length:254},(_,i)=>({key:'cold-'+i,name:'Строка '+i})),writes=0;
   const calls=[];
   const later=(ms=30)=>new Promise(resolve=>setTimeout(resolve,ms));
   // The pager schedules a separate render. Wait for its result even on slow headless hosts.
@@ -55,6 +55,9 @@ async function installFixture(){
         if(data?.key==='page-100')await later(130); // late A after B has been selected
         return {ok:!!data,data};
       }
+      if(cmd==='market_week')return {ok:true,data:{scanned:1,items:[
+        {name:'Тест',median:1234.5,volume:10000,turnover:12345000}
+      ]}};
       if(cmd==='inventory'){
         const matches=items.filter(i=>(args.category==='all'||args.category===i.category)&&
           (!args.keyword||(i.name||i.display_name).includes(args.keyword)));
@@ -63,11 +66,11 @@ async function installFixture(){
         const rows=args.summary_only?[]:matches.slice(page*100,(page+1)*100).map(i=>{
           const {stats,description,publish_eligible,...row}=i;return row;
         });
-        const valuation={value:8835,top:[],totalItems:254,pricedItems:215,unpricedItems:39,byCategory:[
+        const valuation={coverage:84.6,freshItems:200,staleItems:15,freshMinutes:30,newestPrice:1700000000,value:8835,top:[],totalItems:254,pricedItems:215,unpricedItems:39,byCategory:[
           {category:'relics',value:3834,items:47},{category:'prime',value:2544,items:85},
           {category:'mods',value:2457,items:83},{category:'other',value:0,items:0}
         ]};
-        return {ok:true,data:{valuation,items:rows,page,total:matches.length,priced:matches.length,state:{inventory_count:items.length}}};
+        return {ok:true,data:{valuation:args.valuation_only?valuation:{value:1,top:[],byCategory:[]},items:rows,page,total:matches.length,priced:matches.length,state:{inventory_count:items.length}}};
       }
       return {ok:true,data:{}};
     }
@@ -88,7 +91,30 @@ async function installFixture(){
     const heroRect=hero.getBoundingClientRect();
     const statsRect=hero.querySelector('.command-stats').getBoundingClientRect();
     const compact=heroRect.height>=141 && heroRect.height<=196 && statsRect.top>=heroRect.top && statsRect.bottom<=heroRect.bottom && hero.querySelectorAll('.command-stat').length===3;
-    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Инвентарь')).click();
+    const navigate=label=>[...document.querySelectorAll('nav button')].find(x=>x.textContent.includes(label)).click();
+    navigate('Аналитика');
+    await waitForPage(()=>document.querySelector('.tt-astro-value b')?.textContent.replace(/\s/g,'')==='8835','cold valuation');
+    if(calls.some(x=>x.cmd==='inventory'&&!x.args.valuation_only)||
+        !document.querySelector('.tenno-inventory-valuation').textContent.includes('215 из 254'))
+      throw new Error('Cold valuation depends on inventory pages or lacks coverage');
+    navigate('Мои сделки');
+    await waitForPage(()=>document.querySelector('.ux-market-empty button:not(:disabled)'),'market tab');
+    document.querySelector('.ux-market-empty button').click();
+    await waitForPage(()=>document.querySelectorAll('.ux-market-item .tt-journal-amount').length===2,'market amounts');
+    const amounts=[...document.querySelectorAll('.ux-market-item .tt-journal-amount')];
+    const right=amounts[0].getBoundingClientRect().right;
+    for(const amount of amounts){
+      const icon=amount.querySelector('img').getBoundingClientRect();
+      const range=document.createRange();
+      range.selectNodeContents(amount.lastChild);
+      const number=range.getBoundingClientRect();
+      if(range.getClientRects().length!==1 || icon.right>number.left || Math.abs(number.right-right)>1 ||
+          Math.abs(icon.top+icon.height/2-number.top-number.height/2)>3)
+        throw new Error('Market platinum alignment');
+    }
+    navigate('Оценка инвентаря');
+    await waitForPage(()=>document.querySelector('.tt-astro-value b')?.textContent.replace(/\s/g,'')==='8835','return to valuation');
+    navigate('Инвентарь');
     await later();
     // Real Svelte events with lightweight tiles, on-demand selected detail,
     // a selection outside the next page, and one-key (not full-row) quotes.
@@ -139,7 +165,7 @@ async function installFixture(){
     await waitForPage(()=>!price(),'removed item');
     if(price())throw new Error('Removed item remained publishable');
     sort.value='name';sort.dispatchEvent(new Event('change',{bubbles:true}));await later();
-    if(calls.some(({cmd,args})=>cmd==='inventory'&&args.page_size!==100))throw new Error('Unbounded inventory request');
+    if(calls.some(({cmd,args})=>cmd==='inventory'&&!args.valuation_only&&args.page_size!==100))throw new Error('Unbounded inventory request');
     for(const [rarity,limit] of [['common',3],['uncommon',5],['rare',10],['common',0]]){
       const ranks=limit?[0,Math.floor(limit/2),limit]:[0];
       for(const rank of ranks){

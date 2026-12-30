@@ -30,7 +30,7 @@ from snapshot_cache import save_last_snapshot, load_last_snapshot, last_sale_tim
 from item_metadata import apply_item_metadata, resolve_metadata, _normalized_ref
 from item_names import apply_names, localized_names
 from market_media import market_media
-from inventory_paging import inventory_names, query_inventory
+from inventory_paging import InventoryValuation, inventory_names, query_inventory
 from riven_instances import display_rivens
 from inventory_media import build_parent_art_index, inventory_art_candidates, mod_display_metadata
 from categories import item_category, is_requiem_mod
@@ -150,7 +150,8 @@ class Engine:
         self._mod_ru_next_retry = 0
         self._mod_ru_catalog_ready = False
         self.items = []
-        self.price_cache = InventoryPriceCache()
+        self.price_cache = InventoryPriceCache(on_update=lambda: send({'event': 'valuation_changed'}))
+        self.valuation = InventoryValuation(CACHE_DIR / 'inventory_valuation_v1.json')
         self.public_order_market = PublicOrderMarket()
         self._price_queue = queue.Queue()
         self._price_priority = queue.Queue()
@@ -556,6 +557,17 @@ class Engine:
 
     def inventory(self, args=None):
         with self.lock:
+            if args and args.get('valuation_only') is True:
+                items, catalog = self.items, self.catalog
+                if not catalog and items:
+                    # Startup may race the background catalog warmup. Keep this read local.
+                    catalog, _ = read_catalog_cache(CACHE_DIR)
+                    if catalog:
+                        items = [copy(item) for item in items]
+                        attach_catalog(items, catalog, metadata=self.metadata)
+                stats = self.valuation.calculate(items, self.metadata, self.price_cache,
+                                                 bound=bool(catalog))
+                return {'valuation': stats, 'state': self.state()}
             result = query_inventory(self.items, args or {}, lambda item: self._row(item, details=False),
                                      metadata=self.metadata)
             return {**result, 'state': self.state()}
@@ -778,18 +790,25 @@ class Engine:
         # Import time, file mtime, and a changed digest are not evidence of
         # new stock. Retain the cutoff even after a newer sync (rollback).
         with self._sales_lock, self.lock:
+            cutoff = self._sales_changed_at
+            dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
+                     or cutoff < 0 or (cutoff > 0 and not cutoff < snapshot.game_sync <= time.time()))
+            previous = (self.items, self.snapshot, getattr(self, '_restored_inventory', False),
+                        getattr(self, '_sales_dirty', False))
+            self.items = snapshot.items
             self.snapshot = snapshot
             self._restored_inventory = False
+            self._sales_dirty = dirty
+            try:
+                self._bind_catalog()
+                result = self._inventory_result(args)
+                result['rivens'] = display_rivens(snapshot.rivens, self.metadata) if snapshot.verified_for_trading else []
+                if snapshot.verified_for_trading:
+                    save_last_snapshot(snapshot)
+            except Exception:
+                self.items, self.snapshot, self._restored_inventory, self._sales_dirty = previous
+                raise
             self._clear_plan()
-            cutoff = self._sales_changed_at
-            self._sales_dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
-                                 or cutoff < 0 or (cutoff > 0 and not cutoff < snapshot.game_sync <= time.time()))
-            self.items = snapshot.items
-            self._bind_catalog()
-            if snapshot.verified_for_trading:
-                save_last_snapshot(snapshot)
-        result = self._inventory_result(args)
-        result['rivens'] = display_rivens(snapshot.rivens, self.metadata) if snapshot.verified_for_trading else []
         # Both helper sync and file import replace stock. The desk re-reads its selected request.
         send({'event': 'inventory_changed'})
         return result

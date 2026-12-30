@@ -1,5 +1,10 @@
 """Offline large-inventory IPC regressions; no helper, catalog network or WFM."""
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from inventory_paging import InventoryValuation
+from inventory_prices import InventoryPriceCache, PRICE_TTL, MAX_STALE_AGE
+from snapshot_cache import load_last_snapshot
 import threading
 import unittest
 from unittest.mock import patch
@@ -30,6 +35,70 @@ def fixture(count=4000, chars=240):
 
 
 class InventoryPaging(unittest.TestCase):
+    def test_cold_valuation_paging_restart_and_local_changes(self):
+        with TemporaryDirectory() as tmp, patch('electron_bridge.CACHE_DIR', Path(tmp)), \
+                patch('electron_bridge.fetch_top_orders', side_effect=AssertionError('network')), \
+                patch('electron_bridge.load_catalog', side_effect=AssertionError('network')):
+            root = Path(tmp)
+            now = 1_800_000_000
+            events = []
+            prices = root / 'quotes.json'
+            path = root / 'valuation.json'
+            originals = fixture(205).items
+            originals[100].quantity = 0
+            rows = [dict(source=i.source, game_ref=i.game_ref, quantity=i.quantity,
+                         equipped_quantity=0, rank=i.rank, name_ru=i.name) for i in originals]
+            snapshot = root / 'snapshot.json'
+            snapshot.write_text(json.dumps(dict(schema=1, items=rows)))
+            catalog = root / 'market_items.json'
+            catalog.write_text(json.dumps([dict(gameRef=i.game_ref, id=i.market_id, slug=i.slug)
+                                           for i in originals]))
+
+            def start():
+                engine = fixture(0)
+                engine.items = load_last_snapshot(snapshot)[0].items
+                engine.price_cache = InventoryPriceCache(prices, lambda: now, on_update=lambda: events.append(1))
+                engine.valuation = InventoryValuation(path)
+                return engine
+
+            def read():
+                answer = e.dispatch('inventory', dict(valuation_only=True))
+                self.assertNotIn('items', answer)
+                return answer['valuation']
+
+            e = start()
+            first, last = originals[0], originals[-1]
+            first.best_sell, first.price_checked = 12, now
+            last.best_sell, last.sell_per_trade, last.price_checked = 100, 2, now-PRICE_TTL-1
+            for i in (first, last, originals[100]):
+                e.price_cache.save(i)
+            with patch.object(e, '_row', side_effect=AssertionError('page projection')):
+                stats = read()
+            self.assertEqual(stats['value'], 262)
+            self.assertEqual(stats['top'][0]['price'], 50)
+            self.assertEqual((stats['totalItems'], stats['pricedItems'], stats['unpricedItems']), (204, 2, 202))
+            self.assertEqual((stats['freshItems'], stats['staleItems'], stats['coverage']), (1, 1, 1))
+            for args in [dict(page=1), dict(page=2), dict(category='prime'), dict(keyword='no match')]:
+                self.assertNotIn('valuation', e.inventory(dict(args, page_only=True)))
+                self.assertEqual(read(), stats)
+
+            catalog.unlink()
+            e = start()
+            with patch('inventory_paging._valuation', side_effect=AssertionError('cache miss')):
+                self.assertEqual(read(), stats)
+            self.assertFalse(e.items[0].market_id)
+            last.best_sell, last.price_checked = 40, now
+            e.price_cache.save(last)
+            self.assertEqual(len(events), 4)
+            self.assertEqual(read()['value'], 112)
+            e.items[-1].quantity = 2
+            self.assertEqual(read()['value'], 52)
+            now += PRICE_TTL+1
+            self.assertEqual(read()['staleItems'], 2)
+            now += MAX_STALE_AGE
+            self.assertEqual(read()['pricedItems'], 0)
+            self.assertEqual(read()['top'], [])
+
     def test_mod_illustration_is_shared_without_importing_variant_stats_or_market_frames(self):
         e = fixture(1)
         item = e.items[0]
