@@ -1062,7 +1062,10 @@
           {@const database=page==='База предметов'}
           <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label={page}>
             <button class:active={!planning} aria-pressed={!planning} onclick={()=>switchPlanning(false)}>{database?'Каталог':'События и OCR'}</button>
-            <button class:active={planning} aria-pressed={planning} onclick={()=>switchPlanning(true)}>{database?'Коллекция и крафт':'Планировщик реликвий'}</button>
+            <button class:active={planning===true} aria-pressed={planning===true} onclick={()=>switchPlanning(true)}>{database?'Коллекция и крафт':'Планировщик реликвий'}</button>
+            {#if !database}
+              <button class:active={planning==='farm'} aria-pressed={planning==='farm'} onclick={()=>switchPlanning('farm')}>Маршруты фарма</button>
+            {/if}
           </div>
         {/if}
       </div>
@@ -1520,6 +1523,14 @@
         </section>
         {/if}
       </div>
+    {:else if planning==='farm' && page==='Реликвии и события'}
+      {#await import('./features/farm-routes/FarmScreen.svelte')}
+        <p role="status">Загружаю маршруты…</p>
+      {:then screen}
+        <screen.default {inventoryRevision} {world}/>
+      {:catch}
+        <p role="alert">Не удалось открыть маршруты фарма. Перезапусти приложение.</p>
+      {/await}
     {:else if planning && (page==='База предметов'||page==='Реликвии и события')}
       {#key inventoryRevision}
         {#await import('./features/PlanningScreen.svelte')}

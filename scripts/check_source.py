@@ -42,6 +42,8 @@ def main():
                     return 1
             if os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true':
                 run([node, 'node_modules/electron/cli.js', 'scripts/check-repricing.cjs'], UI)
+                env['TENNO_CHECK_PYTHON'] = sys.executable
+                run([node, 'node_modules/electron/cli.js', 'scripts/check-farm-routes.cjs'], UI)
     except subprocess.CalledProcessError as e:
         return e.returncode
     print('Checks passed. See test output for optional/skipped checks.')

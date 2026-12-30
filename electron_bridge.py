@@ -546,6 +546,10 @@ class Engine:
             for item in self.items:
                 apply_names(item, self.metadata.get(_normalized_ref(item.game_ref)))
 
+    def farm_snapshot(self, args):
+        from features.farm_routes.transport import read_page
+        return read_page(self, args)
+
     def collection_snapshot(self, args):
         from features.collection_crafting.projection import collection_snapshot
         return collection_snapshot(self, local_only=args.get('local_only') is True)
@@ -1162,7 +1166,9 @@ class Engine:
             raise
         log_world('bridge_success', stage='world', cycle_count=len(cycles),
                   fissure_count=len(fissures))
-        return {'cycles':[asdict(x) for x in cycles], 'fissures':[asdict(x) for x in fissures[:120]]}
+        result = {'cycles':[asdict(x) for x in cycles], 'fissures':[asdict(x) for x in fissures[:120]]}
+        self._farm_world = result  # Last public feed only; the planner must never poll here.
+        return result
 
     def _incoming(self, whisper):
         row = self.desk.receive(whisper)
@@ -1441,7 +1447,7 @@ class Engine:
         funcs={'game_bounds':lambda a:warframe_client_bounds(),
                'status':lambda a:self.state(), 'inventory':self.inventory,
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
-               'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,
+               'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,'farm_snapshot':self.farm_snapshot,
                'craft_reserve_preview':self.craft_reserve_preview,'craft_reserve_confirm':self.craft_reserve_confirm,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
