@@ -109,14 +109,16 @@ const safeCaption=item=>{
 };
 const marketPrices=new Map();
 function updateRanking(){
-  const prices=cards.map(card=>({card,price:marketPrices.get(card.dataset.slug)?.sell}))
-    .filter(row=>cardHasReward(row.card)&&Number.isFinite(row.price)&&row.price>=0);
+  // Match the desktop OCR view: cached or unresolved prices remain visible,
+  // but only a unique maximum among fresh positive quotes is a recommendation.
+  const prices=cards.map(card=>{
+    const market=marketPrices.get(card.dataset.slug);
+    return {card,price:market?.sell,eligible:card.dataset.rankable==='true' && market?.status==='fresh'};
+  }).filter(row=>row.eligible&&Number.isFinite(row.price)&&row.price>0);
   const best=prices.length?Math.max(...prices.map(row=>row.price)):null;
-  const unique=best!==null&&prices.filter(row=>row.price===best).length===1;
-  for(const card of cards)card.classList.toggle('best',unique&&
-    cardHasReward(card)&&marketPrices.get(card.dataset.slug)?.sell===best);
+  const winners=prices.filter(row=>row.price===best);
+  for(const card of cards)card.classList.toggle('best',winners.length===1&&winners[0].card===card);
 }
-function cardHasReward(card){return typeof card.dataset.slug==='string'&&card.dataset.slug.length>0;}
 function setPrices(card,market){
   card.dataset.stale=String(market?.status==='stale');
   card.querySelector('.sell').textContent=value(market?.sell);
@@ -167,6 +169,7 @@ window.tradeOverlay.onRelic(payload=>{
     }
     const slug=typeof item?.slug==='string'?item.slug:'';
     card.dataset.slug=slug;
+    card.dataset.rankable=String(!!slug && !item?.problem);
     card.classList.toggle('unresolved',!slug);
     // A readable OCR caption is useful even if WFM does not list the item
     // (e.g. Forma blueprint). Never invent a market price for that caption.
