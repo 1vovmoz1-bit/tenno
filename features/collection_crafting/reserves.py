@@ -26,7 +26,24 @@ def preview(engine, args, path):
             keys = sales_keys(snapshot, needs)
             return _offer(engine, path, snapshot, ((ref, None, keys.get(ref), count) for ref, count in needs.items()))
         from features.build_completeness.reserves import build_keys, checked_stock
+        from features.build_completeness import check_build
+        from item_metadata import _normalized_ref
         requested = list(build_keys(snapshot, args['build']))
+        loadout = args.get('loadout')
+    check_build(engine, {'build': loadout})
+    # Allocate each requested copy to a distinct target of at least its rank.
+    targets = {}
+    for gear in loadout['equipment']:
+        for slot in gear['slots']:
+            if slot['id']:
+                targets.setdefault(_normalized_ref(slot['id']), []).append(slot['rank'])
+    for ref, rank, _, count in requested:
+        available = targets.get(_normalized_ref(ref), [])
+        for _ in range(count):
+            target = min((n for n in available if n >= rank), default=None)
+            if target is None:
+                raise ValueError('Резерв не соответствует модам выбранного билда.')
+            available.remove(target)
     with checked_stock(engine, snapshot) as (stock, session):
         return _offer(engine, path, snapshot, requested, stock=stock, session=session)
 

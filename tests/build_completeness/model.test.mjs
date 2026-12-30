@@ -7,23 +7,23 @@ import {planFarm} from '../../electron_ui/src/features/farm-routes/planner.mjs';
 import {searchCollection} from '../../electron_ui/src/features/collection-crafting/labels.mjs';
 import ipc from '../../electron_ui/native/api-commands.cjs';
 
-const frame={id:'/Lotus/Frame',kind:'equipment',stacks:[{rank:null,quantity:1}]};
-const mod={id:'/Lotus/Boost',kind:'mod',name_ru:'Усиление',name_en:'Intensify',max_rank:5,
+const frame={id:'/Lotus/Frame',kind:'equipment',accepts:['warframe'],sockets:['aura','exilus'],max_capacity:60,stacks:[{rank:null,quantity:1}]};
+const mod={id:'/Lotus/Boost',kind:'mod',fits:'warframe',family:'boost',socket:'normal',polarity:'madurai',base_drain:6,name_ru:'Усиление',name_en:'Intensify',max_rank:5,
   aliases:['Сила'],stacks:[{rank:0,quantity:1}],sources:[]};
 const items=[frame,mod], catalog=new Map(items.map(item=>[item.id,item]));
-const slot={id:mod.id,rank:3,polarity:null};
-const build={name:'Стальной путь',equipment:[{id:frame.id,capacity:null,slots:[slot]}]};
+const slot={id:mod.id,rank:3,polarity:'none'};
+const build={name:'Стальной путь',equipment:[{id:frame.id,capacity:30,slots:[slot]}]};
 const memory=()=>({value:null,getItem(){return this.value;},setItem(_,value){this.value=value;}});
 
 test('multiple builds survive editing and reopening, without prices or stock',()=>{
   const storage=memory(), store=openLibrary(storage);
-  const a=store.save('',build), b=store.save('',{...build,name:'Второй'});
-  store.save(a,{...build,name:'Первый'});
+  const a=store.save('',build,catalog), b=store.save('',{...build,name:'Второй'},catalog);
+  store.save(a,{...build,name:'Первый'},catalog);
   assert.deepEqual(openLibrary(storage).list().map(x=>[x.id,x.build.name]),[[a,'Первый'],[b,'Второй']]);
   assert.doesNotMatch(storage.value,/stacks|prices|fingerprint/);
   storage.value='{';
   assert.throws(()=>openLibrary(storage));
-  assert.throws(()=>store.save(a,build));
+  assert.throws(()=>store.save(a,build,catalog));
   assert.equal(storage.value,'{');
 });
 
@@ -34,7 +34,7 @@ test('v1 round trip, RU/EN and aliases, reject invalid fields, IDs, variants, ra
   for(const bad of ['{','a'.repeat(262145),text.replace('"version": 1','"version": 2'),
     text.replace('Boost','Missing'),text.replace('Boost','Frame'),text.replace('Frame','Boost'),
     text.replace('"rank": 3','"rank": 6'),text.replace('"rank": 3','"rank": -1'),
-    text.replace('"polarity": null','"polarity": "invalid"'),text.replace('"name":','"stock": 1, "name":')])
+    text.replace('"polarity": "none"','"polarity": "invalid"'),text.replace('"name":','"stock": 1, "name":')])
     assert.throws(()=>importBuild(bad,catalog));
 });
 
@@ -77,7 +77,7 @@ test('legacy wrappers and case migrate by asset ID, including saved builds, impo
   const wrapped = '/Lotus/StoreItems/Boost', differentlyCased = '/Lotus/boost';
   const legacy = {...build,equipment:[{...build.equipment[0],slots:[{...slot,id:wrapped}]}]};
   const storage=memory(), store=openLibrary(storage);
-  store.save('',legacy);
+  storage.value=JSON.stringify([{id:'legacy',build:legacy}]);
   const reopened=resolveBuildIds(openLibrary(storage).list()[0].build,indexIds(items));
   assert.deepEqual(reopened,build);
   assert.deepEqual(importBuild(exportBuild(legacy),catalog),build);

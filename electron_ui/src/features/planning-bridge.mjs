@@ -44,3 +44,11 @@ export async function call(command, args = {}) {
   if (!reply?.ok) throw new Error(reply?.error || 'Нет ответа от приложения.');
   return reply.data;
 }
+
+// Keep the first render local. When the encyclopedia has never been opened,
+// share one public refresh across planning tabs without sending the whole catalog.
+let warming;
+export function warmPlanningCatalog() {
+  warming ??= call('collection_snapshot',{warm_only:true}).finally(()=>{warming=undefined;});
+  return warming;
+}

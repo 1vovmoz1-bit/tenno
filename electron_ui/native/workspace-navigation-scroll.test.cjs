@@ -14,6 +14,7 @@ function navigationContext() {
   assert.ok(start !== -1 && end > start, 'navigation handler is available');
   const context = {
     routes, route: 'overview', keyword: 'old', confirmed: 'old',
+    quantity: 1, platinum: 1, inactiveEditor: {quantity:1, platinum:1},
     navigationRevision: 0, confirmedOrder: null, publishConfirmation: null,
     orderDialog: {open:false,close(){this.open=false;}},
     workspaceElement: {scrollTop: 235},
@@ -34,6 +35,22 @@ test('all tab transitions return shared workspace scroll to the page header', as
     assert.equal(context.workspaceElement.scrollTop, 0, `${name} begins at top`);
     assert.equal(context.route, name);
   }
+});
+
+test('switching between orders and inventory preserves the two different prices and quantities', async () => {
+  const context = navigationContext();
+  await context.navigate('items');
+  Object.assign(context, {quantity:2, platinum:11});
+  await context.navigate('collection');
+  await context.navigate('orders');
+  Object.assign(context, {quantity:7, platinum:43});
+  await context.navigate('items');
+  await context.navigate('items');
+  assert.deepEqual([context.quantity, context.platinum], [2, 11]);
+  await context.navigate('overview');
+  assert.deepEqual([context.quantity, context.platinum], [7, 43]);
+  await context.navigate('orders');
+  assert.deepEqual([context.quantity, context.platinum], [7, 43]);
 });
 
 test('workspace binding and relic shortcut use the same navigation reset', () => {

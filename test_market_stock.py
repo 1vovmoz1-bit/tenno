@@ -55,6 +55,21 @@ class MarketStockTests(unittest.TestCase):
         self.engine._sale_stock([], {'item': dict(key=key, manual=manual, craft=craft,
                                                    mastery=mastery, keep_last=keep_last)})
 
+    def test_inventory_detail_keeps_physical_quantity_and_updates_local_sale_limit(self):
+        self.reserve('mod', manual=2, craft=3, mastery=1, keep_last=True)
+        row = self.engine.dispatch('detail', {'key':'mod'})
+        self.assertEqual((row['quantity'], row.get('item_reserve_limit')), (10, 4))
+        self.reserve('mod', craft=10)
+        row = self.engine.dispatch('detail', {'key':'mod'})
+        self.assertEqual(row['item_reserve_limit'], 0)
+        self.assertFalse(row['publish_eligible'])
+        self.reserve('mod', keep_last=True)
+        self.assertEqual(self.engine.detail({'key':'mod'})['item_reserve_limit'], 9)
+        self.engine.items[0].equipped_quantity = 1
+        self.assertEqual(self.engine.detail({'key':'mod'})['item_reserve_limit'], 10)
+        self.engine.items[0].game_tradable = False
+        self.assertFalse(self.engine.detail({'key':'mod'})['publish_eligible'])
+
     def test_exact_planner_available_includes_all_reserves_and_untradeable_copies_once(self):
         self.load(mod('mod', 10, equipped_quantity=2, unverified_quantity=3))
         self.reserve('mod', manual=2, craft=1, mastery=1, keep_last=True)

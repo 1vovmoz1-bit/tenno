@@ -40,6 +40,29 @@ export function isFreshCycle(cycle, now) {
     Number.isFinite(Number(cycle.expiry)) && Number(cycle.expiry)>now);
 }
 
+export function nextCycleExpiry(cycles, now) {
+  const deadlines = cycles
+    .filter(cycle => mainCycleNames.some(({key}) => key === cycle?.key) && isFreshCycle(cycle, now))
+    .map(cycle => Number(cycle.expiry));
+  return deadlines.length ? Math.min(...deadlines) : null;
+}
+
+export function cycleCountdown(expiry, now) {
+  const value=Number(expiry);
+  if(!Number.isFinite(value) || value<=0)return 'нет данных';
+  if(value<=now)return '—';
+  const remaining=Math.max(1,Math.floor(value-now));
+  const days=Math.floor(remaining/86400);
+  const hours=Math.floor(remaining/3600)%24;
+  const minutes=Math.floor(remaining/60)%60;
+  const seconds=remaining%60;
+  const pad=n=>String(n).padStart(2,'0');
+  if(days)return `${days} д ${hours} ч`;
+  if(hours)return `${hours}:${pad(minutes)}:${pad(seconds)}`;
+  if(minutes)return `${minutes} мин ${pad(seconds)} с`;
+  return `${seconds} с`;
+}
+
 export function mergeWorldSnapshots(previous, incoming, now) {
   const old = previous ?? {cycles:[],fissures:[]};
   const next = incoming ?? {cycles:[],fissures:[]};

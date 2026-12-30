@@ -368,7 +368,8 @@ class MarketOrders:
                 raise ValueError('Ордер изменился. Обнови список WFM.')
         with engine.lock:
             limit, reason = sell_capacity(engine, row['itemId'], _variant(row), orders,
-                                          exclude_id=row.get('id', ''), catalog_item=change.catalog_item)
+                                          exclude_id=row.get('id', ''), catalog_item=change.catalog_item,
+                                          inventory_key=args.get('key') if change.action == 'create' else None)
             if change.body.get('quantity', row['quantity']) > limit:
                 raise ValueError(f'Лимит SELL — {limit} шт. {reason}')
             change.available = limit

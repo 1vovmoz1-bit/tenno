@@ -52,7 +52,7 @@
   </div>
   <div class="shelf" bind:this={shelf}>
     {#if loading}<p>Читаю локальный каталог…</p>
-    {:else if !options.length}<p>Нет локальных данных. Обнови каталог и метаданные инвентаря.</p>
+    {:else if !options.length}<p>{mode==='mod'?'Нет совместимых модов для свободного слота. Выбери другой слот.':'Нет доступного снаряжения. Обнови каталог.'}</p>
     {:else if !filtered.length}<p>Совпадений нет.</p>{/if}
     {#each filtered.slice(0,limit) as item (item.id)}
       {@const status=availability(item,assigned.get(item.id))}
@@ -78,7 +78,7 @@
                 {:else}<path d="m8 1 7 7-7 7-7-7Z M5.5 8h5"/>{/if}
               </svg>
             {/if}
-            {status.text}
+            {status.text}{item.max_rank!=null?' · до '+item.max_rank:''}
           </small>
         </span>
         <svg class="add" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>

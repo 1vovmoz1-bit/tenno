@@ -5,7 +5,7 @@
   import {call} from '../planning-bridge.mjs';
   import {evaluate} from './engine.mjs';
   import {polarities, newSlot, newBuild, maxBytes, exportBuild, importBuild, openLibrary,
-          loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
+          compatible, socketAt, validate, loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
   import {describeSlot} from './details.mjs';
   import LibraryShelf from './LibraryShelf.svelte';
   import BuildCard from './BuildCard.svelte';
@@ -21,7 +21,12 @@
   let group=$state(0), position=$state(-1), mode=$state('equipment'), query=$state(''), limit=$state(40);
   let more=$state(), shelf=$state(), input=$state(), transfer=$state(), review=$state(), preview=$state.raw(null), busy=$state(false);
   let text=$state(''), importError=$state(''), exporting=$state(false), reviewError=$state('');
-  const saveStatus=$derived(!library?'Только чтение':dirty?'Не сохранён':current?'Сохранён':'Черновик');
+  let saving=$state(false), warning=$state('');
+  const invalid=$derived.by(()=>{
+    if (loading || !draft.equipment.length) return '';
+    try {validate(draft,catalog);return '';} catch(e){return e.message;}
+  });
+  const saveStatus=$derived(loading?'Загрузка…':saving?'Проверка…':invalid?'Не проверен':!library?'Только чтение':dirty?'Не сохранён':current?'Сохранён':'Черновик');
   function closeActions(event) {
     if(more?.open && !more.contains(event.target))more.open=false;
   }
@@ -32,7 +37,16 @@
     else jsonDialog(action==='export');
   }
   const catalog=$derived(new Map(snapshot.items.map(item=>[item.id,item])));
-  const options=$derived(snapshot.items.filter(row=>row.kind===mode)
+  const equipment=$derived(catalog.get(gear?.id));
+  const destination=$derived(!gear ? -1 : !selected?.id ? position :
+    Array.from({length:8+(equipment?.sockets?.length ?? 0)},(_,i)=>i).find(i=>!gear.slots[i]?.id) ?? -1);
+  const families=$derived(new Set((gear?.slots ?? []).map(slot=>catalog.get(slot.id)?.family)));
+  function allowed(row) {
+    if (row?.kind!==mode) return false;
+    if (mode==='equipment') return row.accepts?.length && !draft.equipment.some(g=>g.id===row.id);
+    return destination>=0 && compatible(equipment,row,destination) && !families.has(row.family);
+  }
+  const options=$derived(snapshot.items.filter(allowed)
     .sort((a,b)=>name(a).localeCompare(name(b),'ru')));
   const filtered=$derived(searchCollection(options,query));
   const report=$derived(evaluate(draft,snapshot,now));
@@ -74,11 +88,17 @@
     void inventoryRevision; void revision;
     const token=++serial;
     untrack(()=>{
-      loading=true; error=''; preview=null;
+      loading=true; error=''; warning=''; preview=null;
       if (review?.open && !busy) review.close();
-      loadSnapshot().then(value=>{
+      call('build_catalog').then(result=>{
+        if(token!==serial)return;
+        if(result.missing?.length) warning='Часть метаданных WFCD недоступна. Показаны только подтверждённые варианты.';
+        return loadSnapshot();
+      }).then(value=>{
         if(token!==serial)return;
         snapshot=value;
+        if(!warning && value.verified===false) warning=value.fingerprint ?
+          'Остатки из сохранённого снимка. Текущее наличие не подтверждено.' : 'Инвентарь не синхронизирован. Наличие неизвестно.';
         resolveBuildIds(draft,indexIds(value.items));
         now=clock();
       }).catch(e=>{
@@ -109,23 +129,34 @@
     replace(saved.find(row=>row.id===id)?.build ?? newBuild(),id);
   }
   function changed() { dirty=true; message=''; }
-  function save(copy=false) {
+  async function verified(next) {
+    validate(next,catalog);
+    const token=serial;
+    const result=await call('build_validate',{build:next});
+    if (token!==serial || !result?.valid) throw new Error('Каталог изменился. Проверь билд заново.');
+  }
+  async function save(copy=false) {
+    if(saving || loading)return false;
+    saving=true;
     try {
-      current=library.save(copy?'':current,draft);
+      const next=$state.snapshot(draft), id=current;
+      await verified(next);
+      if(id!==current || JSON.stringify(next)!==JSON.stringify(draft))throw new Error('Билд изменился. Сохрани его заново.');
+      current=library.save(copy?'':id,next,catalog);
       saved=library.list(); dirty=false; message='';
       return true;
     } catch(e) {message=e.name==='Error'?e.message:'Сохранение недоступно. Экспортируй билд в JSON.'; return false;}
+    finally {saving=false;}
   }
   function add(item) {
+    if(!allowed(item))return;
     if(item.kind==='equipment') {
       if(draft.equipment.length>=16)return;
       draft.equipment.push({id:item.id,capacity:null,slots:[]});
       focusGear(draft.equipment.length-1);
     } else {
       if(!gear)return;
-      const free=!selected?.id ? position : gear.slots.findIndex(slot=>!slot.id);
-      if(free<0 && gear.slots.length>=16)return;
-      position=free<0 ? gear.slots.length : free;
+      position=destination;
       ensureSlot();
       gear.slots[position]={...newSlot(),polarity:gear.slots[position].polarity,id:item.id};
     }
@@ -155,15 +186,18 @@
     if(file.size>maxBytes){importError='Файл больше 256 КБ.';return;}
     try {text=await file.text();importError='';} catch {importError='Файл недоступен.';}
   }
-  function accept() {
+  async function accept() {
     try {
       const next=importBuild(text,catalog);
+      const inputText=text;
+      await verified(next);
+      if(!transfer.open || inputText!==text)return;
       if(!mayLeave())return;
       replace(next); transfer.close(); message='Импортирован новый черновик. Сохрани его в «Моих билдах».';
     } catch(e){importError=e.message;}
   }
-  function farm() {
-    if(dirty && !save())return;
+  async function farm() {
+    if(invalid || (dirty && !await save()))return;
     try {
       const key='tenno.farm.targets.v1';
       const previous=JSON.parse(window.localStorage.getItem(key) ?? '[]');
@@ -179,7 +213,9 @@
     const token=serial;
     busy=true; reviewError=''; preview=null; review.showModal();
     try {
-      const offer=await call('craft_reserve_preview',{fingerprint:snapshot.fingerprint,build:reserve});
+      const loadout=$state.snapshot(draft);
+      await verified(loadout);
+      const offer=await call('craft_reserve_preview',{fingerprint:snapshot.fingerprint,build:reserve,loadout});
       if(!review.open)return;
       if(token!==serial)throw new Error('Снимок обновлён. Проверь резерв заново.');
       if(offer.rows.length)preview=offer;
@@ -216,10 +252,10 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16 12-12 4 4L8 20l-5 1Z M13 7l4 4"/></svg>
       <span id="full-build-name" role="tooltip">{draft.name}</span>
     </div>
-    <span class="save-state" class:saved={library && current && !dirty} aria-live="polite">
+    <span class="save-state" class:saved={library && current && !dirty && !invalid && !loading} aria-live="polite">
       <svg viewBox="0 0 20 20" aria-hidden="true">
         <path d="M10 1 17 4v7l-2 4-5 4-5-4-2-4V4Z" fill="currentColor" fill-opacity=".12"/>
-        {#if library && current && !dirty}<path d="m6 10 3 3 5-6"/>
+        {#if library && current && !dirty && !invalid && !loading}<path d="m6 10 3 3 5-6"/>
         {:else}<path d="M10 6v5m0 3v.1"/>{/if}
       </svg>
       {saveStatus}
@@ -242,19 +278,19 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h.1M12 12h.1M20 12h.1" stroke-width="4"/></svg>
         </summary>
         <div class="action-list">
-          {#if current}<button disabled={!library} onclick={()=>secondary('copy')}>Сохранить копию</button>{/if}
+          {#if current}<button disabled={!library || saving || loading} onclick={()=>secondary('copy')}>Сохранить копию</button>{/if}
           <button onclick={()=>secondary('import')} disabled={loading}>Импорт JSON</button>
           <button onclick={()=>secondary('export')}>Экспорт JSON</button>
         </div>
       </details>
     </div>
-    <button class="gold save" disabled={!library} onclick={()=>save()}>
+    <button class="gold save" disabled={!library || saving || loading} onclick={()=>save()}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3Z M7 3v6h9V3 M7 21v-8h10v8"/></svg>
       Сохранить
     </button>
   </header>
-  {#if error || message || stale}
-    <div role="status">{error || message} {stale?'Есть устаревшие цены WFM. Общая стоимость неизвестна.':''}</div>
+  {#if error || message || warning || stale || invalid}
+    <div role="status">{error || message || invalid || warning} {stale?'Есть устаревшие цены WFM. Общая стоимость неизвестна.':''}</div>
   {/if}
   <div class="columns">
     <LibraryShelf {mode} {gear} {part} {selected} {draft} {loading} {options} {filtered}
@@ -293,8 +329,8 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 13v3h12v-3M10 12V3m-4 4 4-4 4 4"/></svg>
             Снять
           </button>
-          {#if gear.slots.length>8 || position>=8}
-            <button title="Переключить группу слотов" onclick={()=>selectSlot(position>=8?0:8)}>{position>=8?'‹ 1–8':'9–16 ›'}</button>
+          {#if equipment?.sockets?.length || gear.slots.length>8 || position>=8}
+            <button title="Переключить группу слотов" onclick={()=>selectSlot(position>=8?0:8)}>{position>=8?'‹ 1–8':socketAt(equipment,8)==='aura'?'Аура / Эксилус ›':socketAt(equipment,8)==='stance'?'Стойка / Эксилус ›':'Эксилус ›'}</button>
           {/if}
         </div>
       {:else}
@@ -354,8 +390,8 @@
           <p>Цены продавцов онлайн из локального кэша WFM. Для модов нужен точный ранг. Ранг выше целевого не засчитывается.</p>
         {/if}
       </div>
-      <button class="gold" disabled={loading || !report.missing.length} title={dirty?'Сохранить билд и добавить дефицит к целям фарма':'Добавить дефицит к целям фарма'} onclick={farm}>В маршруты фарма · {report.missing.length}</button>
-      <button disabled={busy || loading || !reserve.length} onclick={check}>Проверить резерв · {reserve.length}</button>
+      <button class="gold" disabled={loading || saving || !!invalid || !report.missing.length} title={dirty?'Сохранить билд и добавить дефицит к целям фарма':'Добавить дефицит к целям фарма'} onclick={farm}>В маршруты фарма · {report.missing.length}</button>
+      <button disabled={busy || loading || !!invalid || !reserve.length} onclick={check}>Проверить резерв · {reserve.length}</button>
     </aside>
   </div>
 

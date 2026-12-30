@@ -211,10 +211,10 @@ def _offers(bridge, inventory, issue):
     if stock:
         for key, row in stock.rows.items():
             item = stock.items[key]
-            free = row['available']
-            # No SELL eligibility is needed to craft with a non-tradable resource.
-            if row['listed'] is not None and (not item.market_id or item.game_tradable is False or item.tradable is False):
-                free = max(0, item.quantity - row['listed'] - row['reserved'])
+            # Crafting uses physical copies, even if WFM trading permission is
+            # missing. Keep unknown commitments unknown and sale checks separate.
+            free = (None if row['listed'] is None else
+                    max(0, item.quantity - row['listed'] - row['reserved']))
             indexed[_normalized_ref(item.game_ref)].append(dict(row, free=free))
     return sales, dict(indexed), commitment, warnings
 
@@ -315,7 +315,8 @@ def snapshot(bridge, args, *, projections=None):
                 or (not issue and snapshot_issue(bridge))):
             raise ValueError('Остатки или ордера изменились. Пересчитай план.')
     order_expiry = order_record[2] + 300 if order_record and _orders_valid(bridge, order_record) else None
-    return dict(items=items, sales=sales, ordersExpire=order_expiry, build=dict(items=list(gear.values()), price_ttl=build['price_ttl']),
+    return dict(items=items, sales=sales, catalog_incomplete=bool(routes.get('catalog_incomplete')),
+                ordersExpire=order_expiry, build=dict(items=list(gear.values()), price_ttl=build['price_ttl']),
                 platinum=None, buyCommitment=commitment, verified=not issue, warnings=warnings,
                 sourceExpires=min(deadlines, default=None),
                 defaultMasteryId=records[mastery]['id'] if mastery in candidates else '',

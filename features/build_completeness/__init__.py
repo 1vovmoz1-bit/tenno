@@ -8,6 +8,7 @@ import time
 from collections import defaultdict, deque
 from threading import Timer
 
+from .rules import PRODUCTS, equipment_rules, mod_rules, validate
 from categories import item_category
 from core import EQUIPMENT_SECTIONS, Item
 from features.collection_crafting.projection import _SECTIONS
@@ -175,6 +176,8 @@ def build_snapshot(engine, *, selected=None, farm=False):
                 continue  # Charges and individual Rivens are not fusion ranks.
             visual = mod_display_metadata(probe, market, art)
             row.update({k: v for k, v in visual.items() if not row.get(k)})
+        if market.get('setRoot'):
+            market = {}  # A WFM bundle can share gameRef with the assembled equipment.
         names = localized_names(translations.get(key), row, market, *copies[key], fallback='')
         if not names['name']:
             continue
@@ -190,6 +193,10 @@ def build_snapshot(engine, *, selected=None, farm=False):
             image=catalog_image_key(row.get('image') or row.get('imageName')),
             stacks=stacks, stacks_complete=complete,
             prices=[] if farm else _prices(engine.price_cache, market, ref, mod, limit, now))
+        if mod and type(row.get('baseDrain')) is int and -100 <= row['baseDrain'] < 0:
+            entry['base_drain'] = row['baseDrain']
+        row['uniqueName'] = ref
+        entry.update(mod_rules(row) if mod else equipment_rules(row))
         if mod:
             for copy in copies[key]:
                 if copy.equipped_quantity and copy.rank is not None:
@@ -204,6 +211,7 @@ def build_snapshot(engine, *, selected=None, farm=False):
     if farm:
         return {'items': items}
     return dict(fingerprint=snapshot.fingerprint if snapshot else '', price_ttl=PRICE_TTL,
+                verified=bool(snapshot and snapshot.verified_for_trading),
                 items=items, equipped=equipped, sales_keys=sales_keys(snapshot, (i['id'] for i in items)))
 
 
@@ -213,6 +221,33 @@ def _release(engine, token):
         if current and current[0] == token:
             engine._build_pages = None
             current[2].cancel()
+
+
+def check_build(engine, args):
+    if not isinstance(args, dict) or set(args) != {'build'}:
+        raise ValueError('Ожидался полный билд.')
+    return validate(args['build'], build_snapshot(engine)['items'])
+
+
+def prepare_catalog(engine, args):
+    # Explicit build screen open, independent of player inventory and WFM auth.
+    from item_metadata import _read_data
+    if args:
+        raise ValueError('Проверь параметры каталога.')
+    missing, refs = [], []
+    with engine._metadata_refresh_lock:
+        for category in ('Mods', *PRODUCTS):
+            try:
+                rows = _read_data(category, directory=DATA_DIR, refresh=False, build_rules=True)
+                refs.extend(r['uniqueName'] for r in rows if isinstance(r,dict) and r.get('uniqueName'))
+                if not any(('compatName' if category == 'Mods' else 'productCategory') in r for r in rows):
+                    missing.append(category)
+            except (OSError, ValueError):
+                missing.append(category)
+                break  # Don't multiply network timeouts.
+        if refs and not missing and not load_mod_russian(refs):
+            missing.append('RU')
+    return dict(missing=missing)
 
 
 def read_page(engine, args):

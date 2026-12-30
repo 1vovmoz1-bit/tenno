@@ -24,3 +24,15 @@ export function inventoryValuation(items){
   return {totalItems,totalUnits,pricedItems,unpricedItems,
     value:Math.round(value*100)/100,top:rows.slice(0,8),byCategory};
 }
+
+// Null means the corresponding source has not established a number.
+export function overviewMetrics(state, stats, orders) {
+  const hasInventory=state.verified || state.cached_inventory || state.inventory_count>0;
+  const known=hasInventory && stats && (state.inventory_count===0 || stats.totalItems>0);
+  return {
+    inventory:hasInventory ? state.inventory_count : null,
+    priced:known ? stats.pricedItems : null,
+    value:known && (stats.pricedItems>0 || !stats.totalItems) ? stats.value : null,
+    active:state.connected && Array.isArray(orders) ? orders.filter(o=>o.visible!==false).length : null
+  };
+}

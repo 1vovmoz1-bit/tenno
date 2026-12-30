@@ -23,6 +23,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from core import attach_catalog, fetch_top_orders, load_catalog, read_catalog_cache, load_order_catalog, Item, CACHE_DIR
+from core import inventory_quote_variant
 from inventory_provider import load_inventory_file, configured_helper, ensure_helper, acquire_with_helper
 from snapshot_cache import save_last_snapshot, load_last_snapshot, last_sale_time, _atomic_json
 from item_metadata import apply_item_metadata, resolve_metadata, _normalized_ref
@@ -36,7 +37,7 @@ from planner import make_draft, suggest_price, clean_export, auto_confirm_synced
 from core import fetch_item_detail, load_detail_cache, apply_item_detail
 from prime_sets import PrimeSetCatalog
 from sales_planner import ReserveBook, SaleStock
-from market_stock import require_snapshot, sell_capacity, snapshot_issue
+from market_stock import POST_TRADE_BLOCK, require_snapshot, sell_capacity, snapshot_issue
 from market_history import MarketHistory
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, compatible_order, name_with_rank, canonical_item
@@ -609,7 +610,11 @@ class Engine:
 
     def collection_snapshot(self, args):
         from features.collection_crafting.projection import collection_snapshot
-        return collection_snapshot(self, local_only=args.get('local_only') is True)
+        result = collection_snapshot(self, local_only=args.get('local_only') is True)
+        if args.get('warm_only') is True:
+            # Farm and goals only need to know when to re-read their projections.
+            return dict(count=len(result['items']), failed=result['failed'], stale=result['stale'])
+        return result
 
     @_serial_sales
     def goal_snapshot(self, args):
@@ -623,6 +628,14 @@ class Engine:
                 or args['action'] not in ('start', 'pause', 'resume')):
             raise ValueError('Проверь действие денежной цели.')
         return self.goal_ledger.capture(self.sessions, args['action'])
+
+    def build_validate(self, args):
+        from features.build_completeness import check_build
+        return check_build(self, args)
+
+    def build_catalog(self, args):
+        from features.build_completeness import prepare_catalog
+        return prepare_catalog(self, args)
 
     def build_snapshot(self, args):
         from features.build_completeness import read_page
@@ -799,12 +812,10 @@ class Engine:
             raise ValueError('Предмет отсутствует в синхронизированном инвентаре')
         if not item.market_id and not item.market_candidate_slug:
             raise ValueError('Предмет не сопоставлен с товаром WFM')
-        rank = item.rank if type(item.max_rank) is int and item.max_rank > 0 else None
-        charges = item.charges if is_requiem_mod(item) else None
         return self.public_order_market.fetch(
             item_id=item.market_id,
             slug=item.market_candidate_slug if not item.market_id else '',
-            rank=rank, charges=charges, own_name=username)
+            own_name=username, exact_variant=is_requiem_mod(item), **inventory_quote_variant(item))
 
     def order_market(self, args):
         """Read live listings for a verified owned order, never query an arbitrary URL."""
@@ -878,8 +889,7 @@ class Engine:
             summary=self.public_order_market.fetch(
                 item_id=item.market_id if item.market_id else '',
                 slug=item.slug if item.market_id else item.market_candidate_slug,
-                rank=item.rank if isinstance(item.max_rank,int) and item.max_rank>0 else None,
-                charges=item.charges if item.max_charges else None)
+                exact_variant=is_requiem_mod(item), **inventory_quote_variant(item))
             item.best_sell=summary['best_sell'] if summary['best_sell'] is not None else summary['best_sell_visible']
             item.best_buy=summary['best_buy'] if summary['best_buy'] is not None else summary['best_buy_visible']
             if item.best_sell is not None or item.best_buy is not None:
@@ -928,6 +938,16 @@ class Engine:
             if item is None: raise ValueError('Предмет не найден')
             row = self._row(item)
             if item.market_id:
+                # Only a local upper bound. Market preview/confirm still check
+                # every set commitment and the latest private SELL orders.
+                try:
+                    book = ReserveBook(CACHE_DIR / 'sale_reserves_v1.json')
+                    reserved, _ = book.requested(item)
+                    row['item_reserve_limit'] = max(0, item.quantity - reserved)
+                    if row['publish_eligible'] and not row['item_reserve_limit']:
+                        row.update(publish_eligible=False, publish_block_reason='Все копии в резерве.')
+                except ValueError as exc:
+                    row.update(publish_eligible=False, publish_block_reason=str(exc))
                 market = next((x for x in self.catalog if x.get('id') == item.market_id), None)
                 if market: row['market_image'] = market_media(market)
             return row
@@ -1646,7 +1666,9 @@ class Engine:
                     request = requests[0]
                     already_closed = request.get('closed') or request.get('uncertain')
                     request.update(exchange=primary, actual_total=amount, exchanged=trade.items[0][1])
-        send({'event':'game_trade','value':{'exchange':primary,'player':trade.player,'name':name,'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,'order_id':oid}})
+        send({'event':'game_trade','value':{'exchange':primary,'player':trade.player,'name':name,
+              'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,
+              'order_id':oid,'sell_block_reason':POST_TRADE_BLOCK if trade.offered else ''}})
         if already_closed or len(candidates)!=1 or not self.auto or not self.trade.connected:
             return
         o,qty = candidates[0]
@@ -1666,6 +1688,7 @@ class Engine:
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
                'sessions_events':self.sessions_events,
                'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,'farm_snapshot':self.farm_snapshot,
+               'build_validate':self.build_validate, 'build_catalog':self.build_catalog,
                'build_snapshot':self.build_snapshot, 'goal_snapshot':self.goal_snapshot, 'goal_money':self.goal_money,
                'craft_reserve_preview':self.craft_reserve_preview,'craft_reserve_confirm':self.craft_reserve_confirm,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,

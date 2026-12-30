@@ -91,6 +91,14 @@ class Goals(unittest.TestCase):
                 shared = next(i for i in first['items'] if i['id'] == ref)
                 self.assertEqual((shared['listed'], shared['free'], shared['stale']), (1, 1, True))
                 self.assertEqual(first['buyCommitment'], 10)
+                # Missing WFM permission affects selling, not using the remaining
+                # unlisted blueprint for a crafting goal.
+                part.tradable = None
+                unconfirmed = refresh()
+                ingredient = next(i for i in unconfirmed['items'] if i['id'] == ref)
+                self.assertEqual((ingredient['listed'], ingredient['free']), (1, 1))
+                self.assertFalse(unconfirmed['sales'])
+                part.tradable = True
                 restart()
                 engine.journal.add('game_trade', event_id='one', direction='sell', price=100)
                 second = refresh()

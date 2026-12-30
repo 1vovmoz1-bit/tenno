@@ -7,10 +7,11 @@
   const title=$derived(collectionName(item));
   const image=$derived(catalogImage(item?.image));
   const known=$derived(Number.isInteger(gear.capacity) && gear.capacity>=0 && part.drain!=null);
-  const over=$derived(known && part.drain>gear.capacity);
-  const fill=$derived(!known ? 0 : gear.capacity===0 ? (over?100:0) : Math.min(100,100*part.drain/gear.capacity));
-  const hint=$derived(!known?'Для расчёта укажи исходную ёмкость и полярности занятых слотов. Ауры и стойки не учитываются.'
-    :over?'Не хватает ёмкости · '+(part.drain-gear.capacity):'Свободно · '+(gear.capacity-part.drain));
+  const total=$derived(gear.capacity+(part.bonus ?? 0));
+  const over=$derived(known && part.drain>total);
+  const fill=$derived(!known ? 0 : total===0 ? (over?100:0) : Math.min(100,100*part.drain/total));
+  const hint=$derived(!known?'Для расчёта укажи исходную ёмкость и полярности занятых слотов.'
+    :over?'Не хватает ёмкости · '+(part.drain-total):'Свободно · '+(total-part.drain));
 </script>
 
 <section class="passport" aria-label="Снаряжение и ёмкость">
@@ -60,10 +61,11 @@
     <div class="capacity" class:over>
       <label title="Занято / исходная ёмкость. Измени значение справа, чтобы пересчитать билд.">
         Ёмкость <strong>{part.drain ?? '?'}</strong><span class="slash">/</span>
-        <input type="number" aria-label="Исходная ёмкость" min="0" max="999" placeholder="?"
+        <input type="number" aria-label="Исходная ёмкость" min="0" max={catalog.get(gear.id)?.max_capacity ?? 60} placeholder="?"
           value={gear.capacity ?? ''} oninput={e=>oncapacity(e.currentTarget.value===''?null:e.currentTarget.valueAsNumber)}/>
+        {#if part.bonus}<span>+{part.bonus}</span>{/if}
       </label>
-      <span class="meter" class:unknown={!known} role="img" aria-label={known?'Занято '+part.drain+' из '+gear.capacity:'Ёмкость неизвестна'} title={hint}>
+      <span class="meter" class:unknown={!known} role="img" aria-label={known?'Занято '+part.drain+' из '+total:'Ёмкость неизвестна'} title={hint}>
         <span class="charge" style:width={fill+'%'}></span>
       </span>
       <span class="forma" title="Минимум обычных Форм при фиксированных слотах">

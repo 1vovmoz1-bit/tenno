@@ -5,7 +5,7 @@ const path=require('node:path');
 const {PythonEngine}=require('./backend.cjs');
 
 test('Python desktop bridge: safe request/response and no secret in public state',async()=>{
-  const e=new PythonEngine({root:path.resolve(__dirname,'..','..'),python:process.env.TENNO_PYTHON||'python3'});
+  const e=new PythonEngine({root:path.resolve(__dirname,'..','..')});
   e.start();
   try{
     const state=await e.request('status',{},15000);

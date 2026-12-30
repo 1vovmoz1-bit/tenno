@@ -100,7 +100,7 @@ export function controller(storage,request) {
     else if (!build && prefs.buildId) data.warnings.push('Выбранный билд удалён. Выбери другой.');
     await applyMarks(data,storage);
     prefs.masteryId ||= data.defaultMasteryId || '';
-    const result=plan(data,prefs,build);
+    const result=plan(data,prefs,reply.buildInvalid ? undefined : build);
     // Recalculate from local data only when a previously usable quote or order expires.
     const expiry=[];
     for (const row of [...data.sales,...data.items]) {
@@ -119,7 +119,7 @@ export function controller(storage,request) {
     if (Object.keys(change).length && next!==raw) storage.setItem(key,next);
     snapshot=reply.versions ? merged : undefined;
     signature=nextSignature;
-    last={...result,buildId:build?prefs.buildId:'',builds:saved.map(row=>({id:row.id,name:row.build.name}))};
+    last={...result,catalogIncomplete:reply.catalog_incomplete,buildId:build?prefs.buildId:'',builds:saved.map(row=>({id:row.id,name:row.build.name}))};
     return last;
   };
 }

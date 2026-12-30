@@ -142,6 +142,14 @@ def read(engine, args, directory):
     engine._goal_cache = current
     plan = current.entries['plan']
     result = dict(plan, warnings=list(plan['warnings']))
+    # Ranks, placement and capacity can change without changing the set of IDs.
+    if selected:
+        from features.build_completeness.rules import validate
+        try:
+            validate(args['build'], plan['build']['items'])
+        except ValueError as exc:
+            result['buildInvalid'] = True
+            result['warnings'].append(f'Исправь сохранённый билд: {exc}')
     if current.stock_expiry < (result['sourceExpires'] or float('inf')):
         result['sourceExpires'] = current.stock_expiry
     for name, version in plan['versions'].items():

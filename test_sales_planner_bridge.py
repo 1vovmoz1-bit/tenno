@@ -105,6 +105,19 @@ class SalesPlannerBridgeTests(unittest.TestCase):
         self.assertEqual((part['name_ru'], part['name_en']), ('Ствол', 'Barrel'))
         self.assertIn('Ствол оружия', part['aliases'])
 
+    def test_missing_order_rank_blocks_duplicate_proposals_without_charging_every_rank(self):
+        basic, ranked = mod('Copy', rank=0), mod('Copy', rank=3)
+        self.load_items(basic, ranked)
+        hidden = order(basic, 'sell', 2, visible=False)
+        del hidden['rank']
+        self.orders = [hidden]
+        plan = self.plan()
+        self.assertEqual(sum(row['listed'] for row in plan['rows']), 2)
+        self.assertEqual(plan['drafts'], [])
+        self.assertFalse(plan['can_publish'])
+        hidden['rank'] = 0
+        self.assertEqual([draft['rank'] for draft in self.plan()['drafts']], [3])
+
     def test_one_hidden_order_spanning_two_stacks_is_charged_once_after_reserves(self):
         from market_stock import sell_capacity
         loose = mod('Copy', quantity=3, rank=0, source='RawUpgrades')

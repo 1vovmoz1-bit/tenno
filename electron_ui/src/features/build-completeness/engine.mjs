@@ -62,16 +62,33 @@ function take(ranks, target) {
   return undefined;
 }
 
-function capacity(group, slots, catalog) {
+export function specialBase(item, rank) {
+  return ['aura','stance'].includes(item?.socket) && Number.isInteger(item.base_drain) &&
+    item.base_drain < 0 && validRank(rank,item) ? rank - item.base_drain : null;
+}
+
+export function capacity(group, slots, catalog) {
+  let bonus = 0;
   const savings = [];
   if (!count(group.capacity) || !group.slots.some(slot => slot.id)) return { drain: null, forma: null };
   group.slots.forEach(({ id, rank, polarity }, index) => {
     if (!id) return;
     const item = catalog.get(id);
-    if (item?.kind !== 'mod' || !polarities.has(item.polarity) || !polarities.has(polarity)) return;
-    const base = modCapacityDrain({ ...item, rank, fusion_limit: item.max_rank });
+    if (item?.kind !== 'mod' || !polarities.has(polarity)) return;
+    const anyAura = item.socket === 'aura' && item.polarity === 'aura';
+    if (!anyAura && !polarities.has(item.polarity)) return;
+    const matches = anyAura || item.polarity === polarity || (polarity === 'universal' && regular.has(item.polarity));
+    const extra = specialBase(item,rank);
+    if (extra !== null) {
+      const gain = matches ? 2*extra : polarity === 'none' ? extra : Math.round(extra*0.8);
+      slots[index].drain = -gain;
+      bonus += gain;
+      if (!matches) savings.push(2*extra-gain);
+      return;
+    }
+    const base = item.base_drain === 0 && item.fits && validRank(rank,item) ? rank :
+      modCapacityDrain({ ...item, rank, fusion_limit: item.max_rank });
     if (base === null) return;
-    const matches = item.polarity === polarity || (polarity === 'universal' && regular.has(item.polarity));
     const neutral = polarity === 'none' || item.polarity === 'none';
     const drain = neutral ? base : matches ? Math.ceil(base / 2) : Math.round(base * 1.25);
     slots[index].drain = drain;
@@ -79,13 +96,13 @@ function capacity(group, slots, catalog) {
     const minimum = regular.has(item.polarity) ? Math.ceil(base / 2) : base;
     if (drain > minimum) savings.push(drain - minimum);
   });
-  const drain = sum(slots, 'drain');
+  const drain = sum(slots.map(row=>({drain:row.drain < 0 ? 0 : row.drain})), 'drain');
   if (drain === null) return { drain, forma: null };
-  let excess = drain - group.capacity, forma = 0;
+  let excess = drain - group.capacity - bonus, forma = 0;
   // With fixed ordinary slots each Forma affects one independent drain.
   savings.sort((a, b) => b - a);
   while (excess > 0 && forma < savings.length) excess -= savings[forma++];
-  return { drain, forma: excess > 0 ? null : forma };
+  return { drain, bonus, forma: excess > 0 ? null : forma };
 }
 
 /** Read-only snapshot. All quote timestamps and the injected clock are Unix seconds. */

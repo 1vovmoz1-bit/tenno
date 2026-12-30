@@ -1,4 +1,5 @@
 <script>
+  import {specialBase} from './engine.mjs';
   import {catalogImage} from '../../catalog-search.mjs';
   import {collectionName} from '../collection-crafting/labels.mjs';
   import {modCapacityDrain, modCardTheme, modFramePresentation, modFrameTypeLabel,
@@ -21,7 +22,7 @@
       <div class="tenno-mod-rank">
         <span class="tenno-mod-polarity">{polarity?.glyph ?? '?'}</span>
         <span class="tenno-mod-rank-value">РАНГ {rank}</span>
-        <span class="tenno-mod-drain" title="Базовая ёмкость мода на целевом ранге">{modCapacityDrain(item) ?? '?'}</span>
+        <span class="tenno-mod-drain" title="Базовая ёмкость мода на целевом ранге">{specialBase(item,rank)!=null ? -specialBase(item,rank) : item.base_drain===0 ? rank : modCapacityDrain(item) ?? '?'}</span>
       </div>
       <div class="tenno-mod-image">
         <span aria-hidden="true">◇</span>

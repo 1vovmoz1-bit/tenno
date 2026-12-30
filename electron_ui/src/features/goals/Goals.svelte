@@ -1,5 +1,6 @@
 <script>
   import {onMount} from 'svelte';
+  import {warmPlanningCatalog} from '../planning-bridge.mjs';
   import {loadGoals} from './controller.mjs';
 
   const marks = {
@@ -28,6 +29,7 @@
   }
 
   let model = $state.raw(null), selected = $state('money');
+  let attempted=false;
   let pending = $state(false), error = $state('');
   let query = $state(''), targetQuery = $state(''), limit = $state(12);
   let budget = $state();
@@ -47,6 +49,12 @@
       const next = await loadGoals(change);
       if (!model || 'budget' in change || (budget ?? null) === model.budget) budget = next.budget ?? undefined;
       model = next;
+      if(next.catalogIncomplete && !attempted) {
+        attempted=true;
+        warmPlanningCatalog().then(result=>{
+          if(!disposed && result.count)update();
+        }).catch(reason=>{if(!disposed)error=reason.message;});
+      }
       clearTimeout(timer);
       if (!disposed && Number.isFinite(next.expires))
         timer=setTimeout(() => update(), Math.max(100, next.expires*1000 - Date.now() + 100));
