@@ -621,6 +621,10 @@ class Engine:
             result = collection_snapshot(self, local_only=local, cancelled=cancelled)
             if cancelled and cancelled.is_set():
                 return {'cancelled': True}
+            # A matching offline result must not prevent recovery on a later visit.
+            if local and (result['failed'] or not result['items'] or
+                          (result['stale'] and not any(row['recipe'] for row in result['items']))):
+                continue
             # Category workers finish in arbitrary order. Include stock, labels,
             # recipes and freshness in the validator, not just the sync fingerprint.
             result['items'].sort(key=lambda row: row['id'])
@@ -629,9 +633,6 @@ class Engine:
                                                  separators=(',', ':')).encode()).hexdigest()
             if version == args.get('known'):
                 return {'unchanged': True}
-            if local and (result['failed'] or not result['items'] or
-                          (result['stale'] and not any(row['recipe'] for row in result['items']))):
-                continue
             return dict(result, version=version)
 
     @_serial_sales

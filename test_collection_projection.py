@@ -34,6 +34,16 @@ def catalog():
 
 
 class CollectionProjection(unittest.TestCase):
+    def test_incomplete_offline_snapshot_can_recover_on_reopen(self):
+        engine = Engine.__new__(Engine)
+        incomplete = dict(items=[], failed=['Primary'], stale=[])
+        recovered = dict(items=[{'id': GUN}], failed=[], stale=[])
+        with patch('features.collection_crafting.projection.collection_snapshot',
+                   side_effect=[incomplete, incomplete, incomplete, recovered]):
+            first = engine.collection_snapshot({'planner': True})
+            retry = engine.collection_snapshot({'planner': True, 'known': first['version']})
+            self.assertEqual(retry['items'], recovered['items'])
+
     def test_leave_before_worker_starts_skips_projection_and_replies_small(self):
         requests = [json.dumps(dict(id=i, command='collection_snapshot',
                                     args=dict(planner=True, request='a', cancel=bool(i))))
