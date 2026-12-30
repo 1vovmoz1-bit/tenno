@@ -41,7 +41,8 @@ from market_history import MarketHistory
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, compatible_order
 from trade_desk import TradeDesk, check_request
-from activity import ChatLogTail
+from activity import ChatLogTail, native_toast
+from features.sessions_events.book import SessionBook
 from world_events import fetch_worldstate
 from worldstate_diagnostics import log_world, log_world_start
 from wfm_trade import WFMTradeClient, MarketUncertainError, requiem_candidates, publish_batch
@@ -121,6 +122,7 @@ class Engine:
         self.trade = WFMTradeClient()
         self.journal = TradeJournal()
         self.costs = CostBasis()
+        self.sessions = SessionBook(CACHE_DIR / 'sessions_v1.json', self.journal, self.costs)
         self.catalog = []
         self.market_by_id = {}
         self.market_by_slug = {}
@@ -437,6 +439,7 @@ class Engine:
     def state(self):
         with self.lock:
             return {'connected': self.trade.connected, 'username': self.trade.username,
+                    'baro_reminders': self.sessions.baro_enabled,
                     'inventory_count': len(self.items),
                     'verified': bool(self.snapshot and self.snapshot.verified_for_trading),
                     'sell_block_reason': snapshot_issue(self),
@@ -545,6 +548,17 @@ class Engine:
         elif self.metadata:
             for item in self.items:
                 apply_names(item, self.metadata.get(_normalized_ref(item.game_ref)))
+
+    def sessions_events(self, args):
+        result = self.sessions.handle(args, getattr(self, '_farm_world', None))
+        if args.get('action') == 'settings':
+            send({'event': 'calendar_settings', 'value': self.sessions.baro_enabled})
+        return result
+
+    @staticmethod
+    def _calendar_alert(title, body):
+        if not native_toast(title, body):
+            send({'event': 'calendar_alert', 'value': f'{title} · {body}'})
 
     def farm_snapshot(self, args):
         from features.farm_routes.transport import read_page
@@ -1142,6 +1156,7 @@ class Engine:
     def cost(self, args):
         name = string(args.get('name'),160,'Предмет')
         value = self.costs.set(name,args.get('value'))
+        send({'event': 'sessions_changed'})
         return {'name':name,'cost':value}
 
     def market_week(self, args):
@@ -1395,6 +1410,7 @@ class Engine:
 
     def _watch_game(self):
         health = None
+        calendar_error = False
         while not self.stopping.wait(1.2):
             try:
                 whispers, trades = self.tail.poll()
@@ -1412,8 +1428,23 @@ class Engine:
             except Exception as exc:
                 send({'event':'notice','value':'Ошибка обработки EE.log: '+str(exc)[:170]})
 
+            # The existing tail loop owns reminders even when the screen is closed.
+            # Keep failures independent of EE.log and never block it on a toast.
+            try:
+                for title, body in self.sessions.tick(getattr(self, '_farm_world', None)):
+                    self.pool.submit(self._calendar_alert, title, body)
+                calendar_error = False
+            except Exception:
+                if not calendar_error:
+                    send({'event': 'notice', 'value': 'Не удалось обновить сессию и календарь.'})
+                calendar_error = True
+
     @_serial_sales
     def _record_game(self, trade):
+        # Suppress the whole replay, including inventory invalidation and any
+        # close suggestion. A new sale must still invalidate before fallible I/O.
+        if self.sessions.has_trade(trade):
+            return
         if trade.offered:
             with self.lock:
                 self._invalidate_sales()
@@ -1425,10 +1456,15 @@ class Engine:
         oid=str(candidates[0][0]['id']) if len(candidates)==1 else ''
         name=trade.items[0][0] if len(trade.items)==1 else 'Несколько предметов'
         amount=trade.received_platinum if trade.side=='sell' else trade.offered_platinum
-        self.journal.add('game_trade',player=trade.player,name=name,
-                         quantity=trade.items[0][1] if len(trade.items)==1 else None,
-                         price=amount,direction=trade.side,trade_token=trade.token,
-                         offered=list(trade.offered),received=list(trade.received),order_id=oid)
+        saved = self.sessions.record_trade(
+            trade, player=trade.player, name=name,
+            quantity=trade.items[0][1] if len(trade.items)==1 else None,
+            price=amount, direction=trade.side, trade_token=trade.token,
+            offered=list(trade.offered), received=list(trade.received), order_id=oid)
+        if saved is None:
+            return
+        if saved is False:
+            send({'event':'notice','value':'Обмен записан в журнал, но не удалось сохранить сессию.'})
         send({'event':'game_trade','value':{'player':trade.player,'name':name,'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,'order_id':oid}})
         if len(candidates)!=1 or not self.auto or not self.trade.connected:
             return
@@ -1436,7 +1472,7 @@ class Engine:
         now=time.time()
         matched = any(x.get('sender','').casefold()==trade.player.casefold() and x.get('order_id')==str(o['id'])
                       and 0 <= now-x.get('stamp',0) <= 3600 for x in self.inquiries)
-        token = (trade.token,int(trade.seen_at//12))
+        token = trade.event_id or (trade.token,int(trade.seen_at//12))
         if not matched or token in self.consumed:
             return
         self.consumed.add(token)
@@ -1447,6 +1483,7 @@ class Engine:
         funcs={'game_bounds':lambda a:warframe_client_bounds(),
                'status':lambda a:self.state(), 'inventory':self.inventory,
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
+               'sessions_events':self.sessions_events,
                'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,'farm_snapshot':self.farm_snapshot,
                'craft_reserve_preview':self.craft_reserve_preview,'craft_reserve_confirm':self.craft_reserve_confirm,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
@@ -1470,6 +1507,10 @@ class Engine:
 
     def shutdown(self):
         self.stopping.set()
+        try:
+            self.sessions.close()
+        except (OSError, ValueError):
+            log_event('sessions', 'checkpoint_failed', level='WARNING')
         with self._relic_lock:
             self._stop_relic_monitor()
         self.relic_prices.stop()

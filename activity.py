@@ -9,7 +9,8 @@ import os
 import re
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from hashlib import sha256
 from pathlib import Path
 
 from trade_center import TradeDetector
@@ -245,12 +246,17 @@ class ChatLogTail:
         current = self.now()
         alerts = []
         trades = []
+        offset = self.position - len(data)
         for row in rows:
+            offset += len(row) + 1
             line = row.decode('utf-8', errors='replace').strip('\r')
             self.lines_seen += 1
-            completed = self.trade_detector.feed(line)
+            completed = self.trade_detector.feed(line, source_position=(identity, offset))
             if completed is not None:
-                trades.append(completed)
+                # The offer token repeats for identical purchases. Anchor the
+                # primary event to the success line, even across split reads.
+                key = f'{identity}:{offset}:{completed.token}:'.encode() + row
+                trades.append(replace(completed, event_id=sha256(key).hexdigest()))
             whisper = self._find_whisper(line)
             if whisper is None:
                 continue

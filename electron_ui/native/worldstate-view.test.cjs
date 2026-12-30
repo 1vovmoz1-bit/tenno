@@ -39,7 +39,10 @@ test('events table renders explicit fissure schema and verified time',()=>{
   assert.match(component,/e\.mission\|\|e\.state/);
   assert.match(component,/e\.node\|\|'—'/);
   assert.match(component,/cycleRemaining\(e\.expiry\)/);
-  assert.match(component,/page==='Реликвии и события'\) && isDesktop\(\)\)fetchWorld/);
+});
+test('world refresh covers both event pages and background Baro reminders in Electron',()=>{
+  assert.match(component,/const worldTicker\s*=\s*setInterval\(\(\)=>\{\s*if\(\(page==='Обзор'\s*\|\|\s*page==='Реликвии и события'\s*\|\|\s*state\.baro_reminders\)\s*&&\s*isDesktop\(\)\)\s*fetchWorld\(true\);\s*\},60_000\);/);
+  assert.match(component,/if\(x\.event==='calendar_settings'\)state=\{\.\.\.state,baro_reminders:x\.value\};/);
 });
 
 
