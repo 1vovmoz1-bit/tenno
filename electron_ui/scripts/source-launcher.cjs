@@ -9,7 +9,7 @@ const {spawn,spawnSync}=require('node:child_process');
 // Vite derives its root from cwd but resolves HTML entries to real paths.
 // Windows 8.3 usernames / junctions must not turn index.html into ../../...
 const ROOT=fs.realpathSync.native(path.resolve(__dirname,'..'));
-const ENTRYPOINTS=['index.html','game-guide.html'];
+const ENTRYPOINTS=['index.html','game-guide.html','trade-desk.html'];
 const STAMP='.tenno-source-build.json';
 const SCHEMA=1;
 

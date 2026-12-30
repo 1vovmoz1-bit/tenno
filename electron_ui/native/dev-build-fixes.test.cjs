@@ -44,7 +44,7 @@ test('source launch and renderer build remain available without installer machin
   const main=read('electron_ui/native/main.cjs');
   assert.match(vite,/base: '\.\/'/);
   assert.match(vite,/outDir: 'dist'/);
-  assert.match(vite,/input: \['index\.html', 'game-guide\.html'\]/);
+  assert.match(vite,/input: \['index\.html', 'game-guide\.html', 'trade-desk\.html'\]/);
   assert.match(main,/mainWindow\.loadFile\(/);
   assert.match(pkg.scripts['dev:desktop'],/dev-launcher\.cjs/);
   assert.match(pkg.scripts.start,/node scripts\/source-launcher\.cjs/);
@@ -55,7 +55,7 @@ test('source launch and renderer build remain available without installer machin
     assert.ok(!fs.existsSync(path.join(root,removed)), removed);
   }
   assert.deepEqual(fs.readdirSync(root).filter(name=>/\.cmd$/i.test(name)),['RUN_UI_DEV_WINDOWS.cmd']);
-  for(const file of ['src/App.svelte','src/theme.css','game-guide.html','build/tenno_trade.ico']){
+  for(const file of ['src/App.svelte','src/theme.css','game-guide.html','trade-desk.html','build/tenno_trade.ico']){
     assert.ok(fs.statSync(path.join(ui,file)).size>100);
   }
 });

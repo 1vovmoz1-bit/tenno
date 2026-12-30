@@ -17,7 +17,7 @@ function normalizeHotkey(value){
 function rebindHotkey({value,old,other,active,register,save,unregister}){
   const key=normalizeHotkey(value);
   if(!key)return {ok:false,error:'Нужно Ctrl+Shift и буква или F1–F12. Ctrl+Shift+R открывает награды.'};
-  if(key===other)return {ok:false,error:'Сочетание назначено другому оверлею'};
+  if([].concat(other).includes(key))return {ok:false,error:'Сочетание назначено другому оверлею'};
   if(key===old && active)return {ok:true,hotkey:key};
   if(!register(key))return {ok:false,error:'Сочетание занято другой программой'};
   try{save(key);}
@@ -27,17 +27,22 @@ function rebindHotkey({value,old,other,active,register,save,unregister}){
 }
 const validHotkey=value=>!!normalizeHotkey(value);
 const GUIDE_DEFAULT='Control+Shift+G';
-function loadHotkey(dir,guide=false){
-  try{
-    const filename=guide?'guide-hotkey.json':'world-overlay-hotkey.json';
-    const value=JSON.parse(fs.readFileSync(path.join(dir,filename),'utf8')).hotkey;
-    return normalizeHotkey(value)||(guide?GUIDE_DEFAULT:DEFAULT);
-  }catch{return guide?GUIDE_DEFAULT:DEFAULT;}
+const DESK_DEFAULT='Control+Shift+T';
+function hotkeyFile(kind){
+  if(kind==='desk')return 'trade-desk-hotkey.json';
+  return kind?'guide-hotkey.json':'world-overlay-hotkey.json';
 }
-function saveHotkey(dir,value,guide=false){
+function loadHotkey(dir,kind=false){
+  const fallback=kind==='desk'?DESK_DEFAULT:kind?GUIDE_DEFAULT:DEFAULT;
+  try{
+    const value=JSON.parse(fs.readFileSync(path.join(dir,hotkeyFile(kind)),'utf8')).hotkey;
+    return normalizeHotkey(value)||fallback;
+  }catch{return fallback;}
+}
+function saveHotkey(dir,value,kind=false){
   if(!validHotkey(value))throw new Error('invalid_overlay_hotkey');
   fs.mkdirSync(dir,{recursive:true});
-  const dest=path.join(dir,guide?'guide-hotkey.json':'world-overlay-hotkey.json');
+  const dest=path.join(dir,hotkeyFile(kind));
   const temp=dest+'.tmp';
   fs.writeFileSync(temp,JSON.stringify({hotkey:value}),'utf8');
   fs.renameSync(temp,dest);
@@ -60,4 +65,4 @@ function safeWorldOverlay(payload,now=Math.floor(Date.now()/1000)){
     }));
   return {cycles,fissures,now};
 }
-module.exports={DEFAULT,GUIDE_DEFAULT,normalizeHotkey,rebindHotkey,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay};
+module.exports={DEFAULT,DESK_DEFAULT,GUIDE_DEFAULT,normalizeHotkey,rebindHotkey,validHotkey,loadHotkey,saveHotkey,safeWorldOverlay};

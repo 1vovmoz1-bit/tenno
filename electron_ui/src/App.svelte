@@ -8,6 +8,7 @@
   import SalesPlanner from './SalesPlanner.svelte';
   import ItemDatabase from './ItemDatabase.svelte';
   import MarketTerminal from './MarketTerminal.svelte';
+  import Rivens from './features/rivens-contracts/Rivens.svelte';
   import {variantText} from './market-terminal.mjs';
   import {tradeName, tradeMatches, publicationResult} from './trade-labels.mjs';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
@@ -85,13 +86,15 @@
   let unsubs=[];
   let overviewOrdersLoaded=$state(false);
   let staleOrdersWarning=$state('');
-  let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false), showHistory=$state(false);
+  let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false);
+  let showRivens=$state(false), importedRivens=$state.raw([]);
+  const rivenSession=$state({manual:[],edits:{},offers:[],selected:''});
   let closeSuggestion=$state(null);
   const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
     o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
   const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
-  function showOrders(market, historyMode=false){
-    showHistory=historyMode;
+  function showOrders(market,rivens=false){
+    showRivens=rivens;
     showMarket=market;confirmed='';
     if(workspaceElement)workspaceElement.scrollTop=0;
   }
@@ -126,6 +129,7 @@
   let settingsSection=$state('signal');
   let analyticsMode=$state('summary'), analyticsFocus=$state('inventory'), marketMode=$state('top'), costExpanded=$state(false);
   let worldOverlayHotkey=$state('Control+Shift+O');
+  let deskHotkey=$state('Control+Shift+T'),deskKeyActive=$state(false);
   let guideHotkey=$state('Control+Shift+G');
   let guideKeyActive=$state(true);
   const worldHotkeys=['Control+Shift+O','Control+Shift+P','Control+Shift+U','Control+Shift+Y','Control+Shift+F9','Control+Shift+F10','Control+Shift+F11','Control+Shift+F12'];
@@ -386,6 +390,10 @@
   }
   function applyInventory(payload){
     if(!payload)return;
+    if(Array.isArray(payload.rivens)){
+      importedRivens=payload.rivens;
+      rivenSession.edits={};
+    }
     applyInventoryState(payload.state);
     preparedId='';prepared=[];preparedWarning='';publishConfirmation=null;
     inventoryPriceErrors={};modDescriptionStatus={};
@@ -394,6 +402,19 @@
       selected={...selected,sell:null,buy:null,price_checked:null,description:undefined,stats:undefined,ru_description_ready:false,publish_eligible:false,publish_block_reason:'Проверяем предмет после обновления…'};
       void loadSelectedDetail(selected);
     }
+  }
+  async function chooseInventoryFile(){
+    if(busy||publishing)return;
+    busy='Импорт инвентаря';
+    try{
+      const result=await window.tenno.chooseInventory();
+      if(result?.cancelled)return;
+      if(!result?.ok)throw new Error(result?.error||'Не удалось импортировать инвентарь');
+      applyInventory(result.data);
+      closePlanner();
+      notice(state.verified?'Инвентарь импортирован':'Неполный снимок. Моды Разлома не загружены.',!state.verified);
+    }catch(e){notice(e.message,true);}
+    finally{busy='';}
   }
   async function helperSync(){
     const result=await request('sync_helper',{invalidate_only:true},'Синхронизация из игры — может занять до 2 минут');
@@ -765,6 +786,12 @@
     if(r?.ok){worldOverlayHotkey=r.hotkey;notice('Горячая клавиша сохранена: '+r.hotkey);}
     else{notice(r?.error||'Невозможно зарегистрировать сочетание',true);const old=await window.tenno.overlayHotkeyGet();if(old?.ok)worldOverlayHotkey=old.hotkey;}
   }
+  async function saveDeskHotkey(input){
+    const r=await window.tenno.deskHotkeySet(input.value.trim());
+    if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=true;notice('Клавиша торгового стола сохранена');}
+    else notice(r?.error||'Не удалось назначить клавишу',true);
+    input.value=deskHotkey;
+  }
   async function saveGuideHotkey(input){
     const r=await window.tenno.guideHotkeySet(input.value.trim());
     if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=true;notice('Клавиша справочника сохранена');}
@@ -778,6 +805,7 @@
     const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
+    window.tenno.deskHotkeyGet?.().then(r=>{if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=r.active;}}).catch(()=>{});
     window.tenno.guideHotkeyGet?.().then(r=>{if(r?.ok){guideHotkey=r.hotkey;guideKeyActive=r.active;}}).catch(()=>{});
     window.tenno.overlayHotkeyGet().then(r=>{if(r?.ok)worldOverlayHotkey=r.hotkey;}).catch(()=>{});
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
@@ -1024,9 +1052,9 @@
         <div><h1>{page==='Мои ордера'?'Торговый терминал':page}</h1></div>
         {#if page==='Мои ордера'}
           <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label="Режим торговли">
-            <button class:active={!showMarket} aria-pressed={!showMarket} onclick={()=>showOrders(false)}>Мои ордера</button>
-            <button class:active={showMarket && !showHistory} aria-pressed={showMarket && !showHistory} onclick={()=>showOrders(true)}>Рынок WFM</button>
-            <button class:active={showHistory} aria-pressed={showHistory} onclick={()=>showOrders(true,true)}>История и наблюдение</button>
+            <button class:active={!showMarket&&!showRivens} aria-pressed={!showMarket&&!showRivens} onclick={()=>showOrders(false)}>Мои ордера</button>
+            <button class:active={showMarket} aria-pressed={showMarket} onclick={()=>showOrders(true)}>Рынок WFM</button>
+            <button class:active={showRivens} aria-pressed={showRivens} onclick={()=>showOrders(false,true)}>Моды Разлома</button>
           </div>
         {:else if page==='База предметов'||page==='Реликвии и события'}
           {@const database=page==='База предметов'}
@@ -1276,8 +1304,10 @@
       </div>
     {:else if page==='Мои ордера'}
       <div class="ux-page tt-orders" aria-label="Управление ордерами">
-        {#if showMarket}
-          <MarketTerminal {state} {busy} historyMode={showHistory} onresult={applyMarketResult}/>
+        {#if showRivens}
+          <Rivens session={rivenSession} imported={importedRivens} onImport={chooseInventoryFile} busy={!!busy||publishing}/>
+        {:else if showMarket}
+          <MarketTerminal {state} {busy} onresult={applyMarketResult}/>
         {:else}
         <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders(true)}>+ Новый ордер</button></div>
         {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning} <a href="https://warframe.market/" target="_blank" rel="noreferrer">WFM ↗</a></p>{/if}
@@ -1493,6 +1523,8 @@
               <input id="world-overlay-key" value={worldOverlayHotkey} placeholder="Control+Shift+O" onchange={async e=>{const input=e.currentTarget;await saveOverlayHotkey(input.value.trim());input.value=worldOverlayHotkey;}}/></div>
             <div class="tt-pref-row"><div><label for="guide-key">Поиск по справочнику</label><p>{guideKeyActive?'Нажми сочетание в игре, введи название предмета. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</p></div>
               <input id="guide-key" value={guideHotkey} placeholder="Control+Shift+G" onchange={e=>saveGuideHotkey(e.currentTarget)}/></div>
+            <div class="tt-pref-row"><div><label for="desk-key">Торговый стол</label><p>{deskKeyActive?'В игре открой обращения WFM. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</p></div>
+              <input id="desk-key" value={deskHotkey} placeholder="Control+Shift+T" onchange={e=>saveDeskHotkey(e.currentTarget)}/></div>
           </section>
         {:else if settingsSection==='trade'}
           <section class="tt-trade-settings"><h2>Торговля и безопасность</h2>

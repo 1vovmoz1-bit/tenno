@@ -14,7 +14,7 @@ function fixture(t){
     fs.mkdirSync(path.dirname(target),{recursive:true});
     fs.writeFileSync(target,contents);
   };
-  for(const name of ['package.json','package-lock.json','index.html','game-guide.html','vite.config.js','scripts/dev-csp.cjs'])
+  for(const name of ['package.json','package-lock.json','index.html','game-guide.html','trade-desk.html','vite.config.js','scripts/dev-csp.cjs'])
     write(name,'source '+name);
   write('src/App.svelte','source');
   write('public/icon.svg','icon');
@@ -24,12 +24,13 @@ function fixture(t){
     fs.rmSync(path.join(root,'dist'),{recursive:true,force:true});
     write('dist/index.html','built index');
     write('dist/game-guide.html','built guide');
+    write('dist/trade-desk.html','built desk');
     write('dist/assets/app.js','built js');
   };
   const ensure=(custom=build)=>ensureRenderer(root,{build:custom,log:()=>{}});
   return {root,write,ensure,build,get builds(){return builds;}};
 }
-test('first source run builds, later unchanged runs reuse both entrypoints',t=>{
+test('first source run builds, later unchanged runs reuse all entrypoints',t=>{
   const f=fixture(t);
   assert.equal(f.ensure(),true);
   assert.equal(f.ensure(),false);
@@ -38,7 +39,7 @@ test('first source run builds, later unchanged runs reuse both entrypoints',t=>{
 test('source changes, additions, deletions and dependency/config changes invalidate',t=>{
   const f=fixture(t);
   assert.equal(f.ensure(),true);
-  for(const file of ['src/App.svelte','public/icon.svg','vite.config.js','package-lock.json','game-guide.html','scripts/dev-csp.cjs','src/Added.svelte','.env.production','svelte.config.js']){
+  for(const file of ['src/App.svelte','public/icon.svg','vite.config.js','package-lock.json','game-guide.html','trade-desk.html','scripts/dev-csp.cjs','src/Added.svelte','.env.production','svelte.config.js']){
     f.write(file,'new '+file);
     assert.equal(f.ensure(),true,file);
     assert.equal(f.ensure(),false,file);
@@ -46,16 +47,17 @@ test('source changes, additions, deletions and dependency/config changes invalid
   fs.unlinkSync(path.join(f.root,'src/Added.svelte'));
   assert.equal(f.ensure(),true);
 });
-test('missing guide or asset, modified bundle and stale metadata never launch stale output',t=>{
+test('missing overlay or asset, modified bundle and stale metadata never launch stale output',t=>{
   const f=fixture(t);
   f.ensure();
-  for(const file of ['dist/game-guide.html','dist/assets/app.js']){
+  const outputs=['dist/game-guide.html','dist/trade-desk.html','dist/assets/app.js'];
+  for(const file of outputs){
     fs.unlinkSync(path.join(f.root,file));
     assert.equal(f.ensure(),true);
   }
   f.write('dist/index.html','tampered');
   assert.equal(f.ensure(),true);
-  assert.equal(f.builds,4);
+  assert.equal(f.builds,2+outputs.length);
 });
 test('failed or incomplete build is not marked fresh; retry builds again',t=>{
   const f=fixture(t);
@@ -122,14 +124,14 @@ test('Vite uses a canonical source root instead of an alternate filesystem spell
     '../../../../../runneradmin/AppData/Local/Temp/tenno-source-real-2EUzw0/index.html');
   assert.equal(path.win32.relative(real,html),'index.html');
 });
-test('real production build-only CLI builds both entrypoints and exits; next call reuses it',t=>{
+test('real production build-only CLI builds all entrypoints and exits; next call reuses it',t=>{
   const ui=fs.realpathSync.native(path.resolve(__dirname,'..'));
   if(!fs.existsSync(path.join(ui,'node_modules','vite','bin','vite.js')))return t.skip('Run npm ci first');
   // Keep dependencies and the fixture on the checkout volume, not in a
   // Windows TEMP directory that may use a short (8.3) path alias.
   const root=fs.realpathSync.native(fs.mkdtempSync(path.join(ui,'.tenno-source-real-')));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
-  for(const name of ['package.json','package-lock.json','index.html','game-guide.html','vite.config.js','scripts','src','public'])
+  for(const name of ['package.json','package-lock.json','index.html','game-guide.html','trade-desk.html','vite.config.js','scripts','src','public'])
     fs.cpSync(path.join(ui,name),path.join(root,name),{recursive:true});
   fs.symlinkSync(path.join(ui,'node_modules'),path.join(root,'node_modules'),'junction');
   const child=()=>require('node:child_process').spawnSync(process.execPath,['scripts/source-launcher.cjs','--build-only'],{
@@ -138,7 +140,7 @@ test('real production build-only CLI builds both entrypoints and exits; next cal
   const first=child();
   assert.equal(first.status,0,first.stderr);
   assert.match(first.stdout,/building production renderer/);
-  for(const name of ['index.html','game-guide.html']){
+  for(const name of ['index.html','game-guide.html','trade-desk.html']){
     const html=fs.readFileSync(path.join(root,'dist',name),'utf8');
     assert.match(html,/src="\.\/assets\/[^"]+\.js"/);
     assert.doesNotMatch(html,/unsafe-inline|127\.0\.0\.1:5173/);

@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 from typing import Callable
 
 from core import Snapshot, snapshot_from_root, possible_inventory_preview, verified_inventory_shape
+from riven_instances import extract_rivens
 
 MAX_JSON_BYTES = 64 * 1024 * 1024
 HELPER_FILENAME = 'warframe-api-helper.exe'
@@ -85,6 +86,8 @@ def load_inventory_file(path: str | os.PathLike) -> Snapshot:
     except (ValueError, TypeError, AttributeError) as exc:
         raise InventorySourceError('Не удалось разобрать поля инвентаря.') from exc
     sn.verified_for_trading = complete
+    if complete:
+        sn.rivens = extract_rivens(root)
     return sn
 
 
