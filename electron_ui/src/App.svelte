@@ -804,7 +804,7 @@
   onMount(()=>{
     const wheelListener=installWorkspaceWheel(workspaceElement);
     const secondTicker=setInterval(()=>{clockNow=Math.floor(Date.now()/1000);},1000);
-    const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события') && isDesktop())fetchWorld(true);},60_000);
+    const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события'||state.baro_reminders) && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
     window.tenno.deskHotkeyGet?.().then(r=>{if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=r.active;}}).catch(()=>{});
@@ -889,6 +889,8 @@
       }
       if(x.event==='order_close_suggested')closeSuggestion=x.value;
       if(x.event==='game_trade'){notice('Подтверждён игровой обмен: '+x.value.name);if(page==='Аналитика')fetchStats();}
+      if(x.event==='calendar_alert')notice(x.value);
+      if(x.event==='calendar_settings')state={...state,baro_reminders:x.value};
       if(x.event==='notice')notice(x.value,true);
     }));
     unsubs.push(window.tenno.onNotice(x=>notice(x,true)));
@@ -1065,6 +1067,7 @@
             <button class:active={planning===true} aria-pressed={planning===true} onclick={()=>switchPlanning(true)}>{database?'Коллекция и крафт':'Планировщик реликвий'}</button>
             {#if !database}
               <button class:active={planning==='farm'} aria-pressed={planning==='farm'} onclick={()=>switchPlanning('farm')}>Маршруты фарма</button>
+              <button class:active={planning==='sessions'} aria-pressed={planning==='sessions'} onclick={()=>switchPlanning('sessions')}>Сессии и события</button>
             {/if}
           </div>
         {/if}
@@ -1523,6 +1526,14 @@
         </section>
         {/if}
       </div>
+    {:else if planning==='sessions' && page==='Реликвии и события'}
+      {#await import('./features/sessions-events/SessionsScreen.svelte')}
+        <p role="status">Загружаю сессии…</p>
+      {:then screen}
+        <screen.default {clockNow} {world}/>
+      {:catch}
+        <p role="alert">Не удалось открыть сессии и события. Перезапусти приложение.</p>
+      {/await}
     {:else if planning==='farm' && page==='Реликвии и события'}
       {#await import('./features/farm-routes/FarmScreen.svelte')}
         <p role="status">Загружаю маршруты…</p>
@@ -1693,6 +1704,11 @@
   .tt-journal-table td:first-child,.ux-summary-recent strong{overflow-wrap:anywhere}
   #tenno-archive .pagehead .order-tabs{margin:0 0 0 auto;gap:14px;border:0}
   #tenno-archive .pagehead .order-tabs button{font-size:14px}
+  @media (max-width: 1280px) {
+    #tenno-archive[data-wukong-scene="Реликвии и события"] .pagehead h1{font-size:24px;white-space:nowrap}
+    #tenno-archive[data-wukong-scene="Реликвии и события"] .pagehead .order-tabs{gap:9px;flex-wrap:nowrap}
+    #tenno-archive[data-wukong-scene="Реликвии и события"] .pagehead .order-tabs button{font-size:13px;white-space:nowrap}
+  }
   #tenno-archive .order-review{margin:auto;padding:24px;max-height:92dvh;overflow-y:auto;width:min(540px,90vw);border:1px solid var(--tt-bronze);
     border-radius:4px;background:var(--tt-major);color:var(--tt-paper);box-shadow:var(--tt-panel-shadow)}
   .order-prices{display:grid;grid-template-columns:1fr 1fr;gap:6px}

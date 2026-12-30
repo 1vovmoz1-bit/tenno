@@ -174,7 +174,7 @@ def _summarise(groups):
     return rows, round(priced_total / units, 2) if units else None
 
 
-def personal_report(entries: Iterable[dict], costs: dict | None = None, *, period='30d', today=None):
+def personal_report(entries: Iterable[dict], costs: dict | None = None, *, period='30d', today=None, session_id=None):
     """Confirmed game exchanges only. Manual unit costs override historical FIFO lots."""
     costs = {cost_key(k): v for k, v in (costs or {}).items() if _valid_cost(v)}
     now = today or datetime.now()
@@ -190,6 +190,7 @@ def personal_report(entries: Iterable[dict], costs: dict | None = None, *, perio
     profits = cost_of_sales = 0.0
     known_sales = unknown_sales = 0
     seen = {}
+    primary_ids = set()
     # Replay purchases AND withdrawals before the cutoff without counting their cash flows.
     # Journal order breaks ties between exchanges recorded in the same second.
     dated = [(_good_entry_date(row), row) for row in entries if isinstance(row, dict)]
@@ -207,8 +208,14 @@ def personal_report(entries: Iterable[dict], costs: dict | None = None, *, perio
         if event != 'game_trade':
             continue
         token = row.get('trade_token')
-        # Match the detector's eight-second replay guard.
-        if isinstance(token, str) and token:
+        # Prefer the exact success event. Older journal entries only
+        # have the detector's short-lived offer fingerprint.
+        primary = row.get('event_id')
+        if isinstance(primary, str) and primary:
+            if primary in primary_ids:
+                continue
+            primary_ids.add(primary)
+        elif isinstance(token, str) and token:
             if token in seen and (moment - seen[token]).total_seconds() < 8:
                 continue
             seen[token] = moment
@@ -217,6 +224,11 @@ def personal_report(entries: Iterable[dict], costs: dict | None = None, *, perio
         if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
             amount = None
         name, qty, cost = _apply_exchange(stock, row, amount, costs)
+        # Lots cross session boundaries. Only count the selected cash flows
+        # after consuming purchases and withdrawals outside the session.
+        if session_id is not None and (row.get('session_id') != session_id or
+                                       row.get('session_active') is not True):
+            continue
         if not in_period:
             continue
         if amount is None:

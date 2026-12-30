@@ -50,6 +50,7 @@ class TradeExchange:
     offered_platinum: int
     received_platinum: int
     seen_at: float
+    event_id: str = ''
 
     @property
     def side(self) -> str:
@@ -206,7 +207,7 @@ class TradeJournal:
     def add(self, kind: str, **details) -> dict:
         permitted = ('order_id', 'name', 'player', 'price', 'quantity', 'before', 'after',
                      'status', 'direction', 'trade_token', 'operation', 'note',
-                     'offered', 'received')
+                     'offered', 'received', 'event_id', 'session_id', 'session_active')
         entry = {'event': kind, 'when': time.strftime('%Y-%m-%d %H:%M:%S')}
         entry.update({key: value for key, value in details.items() if key in permitted})
         self.entries.append(entry)
