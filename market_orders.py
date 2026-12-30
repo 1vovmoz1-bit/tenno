@@ -155,7 +155,13 @@ class MarketOrders:
         self.pending = None
 
     def book(self, args):
-        result = self.engine.market_catalog.book(args)
+        # Older callers expect a stock check. Only browsing may opt out.
+        include_stock = args.get('include_stock', True)
+        if type(include_stock) is not bool:
+            raise ValueError('Некорректный режим проверки остатка WFM')
+        result = self.engine.market_catalog.book(args, offers_only=True)
+        if not include_stock:
+            return {**result, 'available': None, 'stock_reason': ''}
         result = {**result, 'available': None, 'stock_reason': 'Для проверки остатка войди в WFM.'}
         client = self.engine.trade
         if client.connected:

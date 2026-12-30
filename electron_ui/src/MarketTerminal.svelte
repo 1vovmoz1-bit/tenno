@@ -43,7 +43,7 @@
   let reason = $derived.by(() => {
     if (!account) return 'Для публикации войди в аккаунт WFM.';
     if (uncertain) return 'Сверь ордера на WFM и обнови предложения перед новой публикацией.';
-    if (loading) return 'Проверяем предложения и доступный остаток…';
+    if (loading) return side === 'sell' ? 'Проверяем предложения и доступный остаток…' : 'Проверяем предложения…';
     if (!book || bookError) return 'Для проверки ордера обнови предложения.';
     if (searching) return 'Обновляем каталог WFM…';
     if (catalogStale) return 'Обнови каталог WFM для публикации.';
@@ -124,10 +124,17 @@
     variant = next; edit();
     void loadBook();
   }
+  function changeSide(next) {
+    if (side === next) return;
+    side = next; edit();
+    if (side === 'sell' && account && !loading) void loadBook();
+  }
   async function loadBook(force = false, explicit = false) {
     if (!selected || historyMode) return;
     const generation = ++bookGeneration;
-    const args = {item_id:selected.item_id, ...variant, force};
+    // Explicit recovery after an uncertain write still needs a private order check.
+    const includeStock = side === 'sell' || (explicit && uncertain);
+    const args = {item_id:selected.item_id, ...variant, force, include_stock:includeStock};
     loading = true; bookError = ''; preview = null; revision++;
     try {
       const data = await call('market_book', args);
@@ -139,7 +146,13 @@
       }
     } catch (e) {
       if (generation === bookGeneration) { bookError = errorText(e); book = null; }
-    } finally { if (generation === bookGeneration) loading = false; }
+    } finally {
+      if (generation === bookGeneration) {
+        loading = false;
+        // A switch during a BUY request must wait for the public snapshot.
+        if (book && !includeStock && side === 'sell' && account) void loadBook();
+      }
+    }
   }
   function expired() {
     return Boolean(preview && Date.now() >= preview.deadline);
@@ -329,7 +342,7 @@
       <section class="composer" aria-label="Создание ордера WFM">
         <div class="composer-head"><h3>Новый ордер</h3><div class="side-switch" role="group" aria-label="Тип нового ордера">
           {#each [['buy','Покупка'],['sell','Продажа']] as choice (choice[0])}
-            <button aria-pressed={side === choice[0]} disabled={locked} onclick={() => { if (side !== choice[0]) { side = choice[0]; edit(); } }}>{choice[1]}</button>
+            <button aria-pressed={side === choice[0]} disabled={locked} onclick={() => changeSide(choice[0])}>{choice[1]}</button>
           {/each}
         </div></div>
         <div class="fields">

@@ -14,7 +14,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -749,33 +750,97 @@ def attach_catalog(items: list[Item], catalog: list[dict], *, metadata=None) -> 
     return recognized, ambiguous
 
 
-def _top_price(orders: list[dict]) -> tuple[float | None, int]:
-    if not orders: return None, 1
-    # The API /top already selects and ranks the best order.
-    for order in orders:
-        if not isinstance(order, dict): continue
-        price = order.get("platinum")
-        per_trade = order.get("perTrade") or 1
-        if isinstance(price, (int, float)) and isinstance(per_trade, int) and per_trade > 0:
-            return float(price), per_trade
-    return None, 1
+def _top_price(orders: list[dict], side: str) -> tuple[float | None, int]:
+    if not isinstance(orders, list):
+        raise RuntimeError("Неверный формат топ-ордеров.")
+    if not orders:
+        return None, 1
+    # WFM ranks /top. An unreadable best offer is not an empty market.
+    order = orders[0]
+    if not isinstance(order, dict) or order.get("type", side) != side:
+        raise RuntimeError("Некорректная сторона котировки WFM.")
+    price = order.get("platinum")
+    per_trade = order.get("perTrade")
+    if per_trade is None:
+        per_trade = 1
+    if (type(price) not in (int, float) or not math.isfinite(price) or price <= 0
+            or type(per_trade) is not int or per_trade <= 0):
+        raise RuntimeError("Некорректная котировка WFM.")
+    return float(price), per_trade
+
+
+EMPTY_TOP_TTL = 30
+_MAX_TOP_FLIGHTS = 32
+_MAX_EMPTY_TOP = 512
+_top_condition = threading.Condition()
+_top_flights = {}
+_empty_top = OrderedDict()
+
+
+def _read_top_quote(uri):
+    response = request_json(uri)
+    data = response.get("data") if isinstance(response, dict) else None
+    if not isinstance(data, dict) or response.get("error") or response.get("errors"):
+        raise RuntimeError("Неизвестный формат ответа по объявлениям.")
+    sell = _top_price(data.get("sell"), "sell")
+    buy = _top_price(data.get("buy"), "buy")
+    return sell, buy, time.time()
+
+
+def top_quote(slug, *, rank=None, charges=None, params=()):
+    """Share only public /top reads. Never share mutable Items or a full book."""
+    uri = BASE + "/orders/item/" + urllib.parse.quote(slug, safe="") + "/top"
+    if params:
+        uri += "?" + urllib.parse.urlencode(sorted(params))
+    key = (uri, rank, charges, tuple(sorted(HEADERS.items())))
+    with _top_condition:
+        while True:
+            cached = _empty_top.get(key)
+            if cached:
+                if time.monotonic() < cached[0]:
+                    return cached[1]
+                del _empty_top[key]
+            flight = _top_flights.get(key)
+            if flight is not None:
+                leader = False
+                break
+            if len(_top_flights) < _MAX_TOP_FLIGHTS:
+                flight = _top_flights[key] = Future()
+                leader = True
+                break
+            _top_condition.wait()
+    if not leader:
+        return flight.result()
+    try:
+        quote = _read_top_quote(uri)
+        if quote[0][0] is None and quote[1][0] is None:
+            with _top_condition:
+                _empty_top[key] = (time.monotonic() + EMPTY_TOP_TTL, quote)
+                if len(_empty_top) > _MAX_EMPTY_TOP:
+                    _empty_top.popitem(last=False)
+        flight.set_result(quote)
+        return quote
+    except BaseException as exc:
+        flight.set_exception(exc)
+        raise
+    finally:
+        with _top_condition:
+            del _top_flights[key]
+            _top_condition.notify_all()
 
 
 def fetch_top_orders(item: Item) -> None:
     if not item.slug:
         raise ValueError("Предмет ещё не сопоставлен с каталогом.")
-    uri = BASE + "/orders/item/" + urllib.parse.quote(item.slug, safe="") + "/top"
+    params = {}
     if is_requiem_mod(item) and item.charges == 3:
-        uri += "?charges=3"
+        params["charges"] = 3
     elif item.rank is not None and isinstance(item.max_rank, int) and item.max_rank > 0:
-        uri += "?rank=" + str(min(max(0, item.rank), item.max_rank))
-    response = request_json(uri)
-    data = response.get("data") if isinstance(response, dict) else None
-    if not isinstance(data, dict):
-        raise RuntimeError("Неизвестный формат ответа по объявлениям.")
-    item.best_sell, item.sell_per_trade = _top_price(data.get("sell") or [])
-    item.best_buy, item.buy_per_trade = _top_price(data.get("buy") or [])
-    item.price_checked = time.time()
+        params["rank"] = min(max(0, item.rank), item.max_rank)
+    sell, buy, checked = top_quote(item.slug, rank=item.rank, charges=item.charges, params=params.items())
+    item.best_sell, item.sell_per_trade = sell
+    item.best_buy, item.buy_per_trade = buy
+    item.price_checked = checked
 
 
 def normalize_public_profile(username: str) -> str:
