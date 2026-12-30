@@ -90,10 +90,10 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 <section class="deck">
   <div class="heading"><strong class="brand"><span class="crest">✧</span>TENNO TRADE <span aria-hidden="true">·</span> НАГРАДЫ РЕЛИКВИЙ</strong><small id="status">WARFRAME MARKET</small></div>
   <div class="grid">
-    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
-    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
-    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
-    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback">◇</span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
+    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback"><img width="34" height="34" alt="" src="../dist/relic-art/reward.svg" onerror="this.onerror=null;this.src='../public/relic-art/reward.svg'"></span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
+    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback"><img width="34" height="34" alt="" src="../dist/relic-art/reward.svg" onerror="this.onerror=null;this.src='../public/relic-art/reward.svg'"></span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
+    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback"><img width="34" height="34" alt="" src="../dist/relic-art/reward.svg" onerror="this.onerror=null;this.src='../public/relic-art/reward.svg'"></span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
+    <article class="reward unresolved"><div class="identity"><div class="art"><span class="art-fallback"><img width="34" height="34" alt="" src="../dist/relic-art/reward.svg" onerror="this.onerror=null;this.src='../public/relic-art/reward.svg'"></span><img class="art-img" alt="" hidden></div><div class="name">Ожидание наград</div></div><div class="stats"><div class="stat primary" title="Цена продажи на WFM"><span class="currency-line"><img class="currency-icon currency-platinum" alt="" aria-hidden="true" hidden><b class="sell">—</b></span></div><div class="stat ducat" title="Стоимость в дукатах"><span class="currency-line"><img class="currency-icon currency-ducats" alt="" aria-hidden="true" hidden><b class="ducats">—</b></span></div></div></article>
   </div>
 </section>
 <script>
@@ -134,11 +134,18 @@ function setCurrencyIcons(card,icons){
     else{icon.hidden=true;icon.removeAttribute('src');}
   }
 }
-function setArtwork(card,key){
+const runes=new Set(['lohk','xata','jahu','vome','ris','fass','netra','khra','oull']);
+function setArtwork(card,key,slug){
   const image=card.querySelector('.art-img');
   const fallback=card.querySelector('.art-fallback');
   image.onload=null;image.onerror=null;image.hidden=true;fallback.hidden=false;
   image.removeAttribute('src');
+  if(runes.has(slug)){
+    image.onload=()=>{image.hidden=false;fallback.hidden=true;};
+    image.onerror=()=>{image.onerror=null;image.src='../public/relic-art/rune-'+slug+'.svg';};
+    image.src='../dist/relic-art/rune-'+slug+'.svg';
+    return;
+  }
   if(typeof key!=='string'||!/^wfm\/[a-z0-9_\/.-]+\.(png|jpe?g|webp)$/i.test(key)||
      key.includes('..')||key.length>220)return;
   image.onload=()=>{image.hidden=false;fallback.hidden=true;};
@@ -178,7 +185,7 @@ window.tradeOverlay.onRelic(payload=>{
     card.querySelector('.ducats').textContent=value(item?.ducats);
     setPrices(card,item?.market);
     setCurrencyIcons(card,payload?.currencyIcons);
-    setArtwork(card,item?.imageKey);
+    setArtwork(card,item?.imageKey,slug);
     if(slug)marketPrices.set(slug,item?.market||{});
   });
   updateRanking();

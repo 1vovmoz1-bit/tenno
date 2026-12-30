@@ -1,4 +1,5 @@
 <script>
+  import RelicSources from './RelicSources.svelte';
   import {onMount, tick} from 'svelte';
   import {sanitizeModCardText} from './mod-card-theme.mjs';
   import {categories, catalogImage, searchCatalog} from './catalog-search.mjs';
@@ -137,7 +138,7 @@
          <div><dt><i class="glyph" data-icon={label} aria-hidden="true"></i>{label}</dt><dd>{value}</dd></div>
         {/each}</dl>
        {:else if item.acquisition}
-        <div class="how"><h2><i class="glyph" data-icon="Локация" aria-hidden="true"></i>Получение</h2><p>{item.acquisition}</p></div>
+        <div class="how"><h2><i class="glyph" data-icon="Локация" aria-hidden="true"></i>Получение</h2><p><RelicSources text={item.acquisition}/></p></div>
        {/if}
        {#if expanded && item.description}
         <p class="description">{sanitizeModCardText(item.description)}</p>

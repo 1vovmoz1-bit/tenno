@@ -1,4 +1,5 @@
 <script>
+  import RelicSources from './RelicSources.svelte';
   import {onMount} from 'svelte';
   import {sanitizeModCardText as cleanText} from './mod-card-theme.mjs';
   import {categories as types, catalogImage as safeImage, searchCatalog} from './catalog-search.mjs';
@@ -164,8 +165,8 @@
               {#each selected.acquisition.split('\n') as line}
                 {@const split=line.indexOf(' — ')}
                 {#if split>0}
-                  <p class="db-source"><span>{line.slice(0,split)}</span>{line.slice(split+3)}</p>
-                {:else}<p>{line}</p>{/if}
+                  <p class="db-source"><span>{line.slice(0,split)}</span><RelicSources text={line.slice(split+3)}/></p>
+                {:else}<p><RelicSources text={line}/></p>{/if}
               {/each}
             </div>
           {/if}

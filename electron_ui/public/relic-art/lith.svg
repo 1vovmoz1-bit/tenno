@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <radialGradient id="stone" cx=".28" cy=".2" r=".83">
+      <stop stop-color="#f8bc79"/><stop offset=".23" stop-color="#884722"/><stop offset=".59" stop-color="#512f27"/><stop offset=".78" stop-color="#1b1519"/><stop offset=".93" stop-color="#3b2521"/><stop offset="1" stop-color="#865035"/>
+    </radialGradient>
+    <linearGradient id="bronze" x2=".28" y2="1">
+      <stop stop-color="#fff5c3"/><stop offset=".16" stop-color="#c4824a"/><stop offset=".32" stop-color="#955537"/><stop offset=".48" stop-color="#ffde99"/><stop offset=".62" stop-color="#a85e33"/><stop offset=".9" stop-color="#43231c"/><stop offset="1" stop-color="#c38552"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".85" y2=".6">
+      <stop stop-color="#fff4cc"/><stop offset=".45" stop-color="#eeb274"/><stop offset=".78" stop-color="#77402d"/><stop offset="1" stop-color="#e9a76b"/>
+    </linearGradient>
+    <radialGradient id="eye" cx=".39" cy=".32" r=".67">
+      <stop stop-color="#fff"/><stop offset=".18" stop-color="#fff8b6"/><stop offset=".52" stop-color="#ffb331"/><stop offset=".78" stop-color="#b54816"/><stop offset="1" stop-color="#ff971d"/>
+    </radialGradient>
+    <g id="shell">
+      <path d="M22 30C41 3 82 1 101 32Q97 44 82 54C71 25 43 20 22 30Z" fill="url(#bronze)" stroke="#301d18" stroke-width="2"/>
+      <path d="M23 29Q54 3 88 20Q51-3 23 29M31 27Q64 18 82 53L85 48Q69 19 31 27" fill="url(#edge)"/>
+      <path d="M46 18Q71 11 92 32L85 41Q74 22 46 18Z" fill="#432421"/>
+      <path d="M52 18Q68 15 89 32L85 36Q72 22 52 18" fill="url(#edge)"/>
+      <path d="M61 8L65 3L79 6L84 14L71 11Z" fill="url(#bronze)"/>
+      <path d="M65 4L78 7L70 8Z" fill="#fff0b0"/>
+      <circle cx="95" cy="31" r="2" fill="#ffd787"/>
+    </g>
+  </defs>
+  <circle cx="60" cy="60" r="51" fill="url(#stone)" stroke="url(#edge)" stroke-width="3"/>
+  <g transform="rotate(-12 60 60)">
+    <use href="#shell"/><use href="#shell" transform="rotate(90 60 60)"/><use href="#shell" transform="rotate(180 60 60)"/><use href="#shell" transform="rotate(270 60 60)"/>
+  </g>
+  <g transform="rotate(-24 60 60)">
+    <ellipse cx="60" cy="60" rx="31" ry="33" fill="url(#stone)" stroke="#2b1816" stroke-width="3"/>
+    <path d="M40 36Q15 57 42 86L50 77Q35 59 50 42ZM80 36Q105 57 78 86L70 77Q85 59 70 42Z" fill="url(#bronze)"/>
+    <path d="M44 41Q24 58 45 78M76 41Q96 58 75 78" stroke="url(#edge)" stroke-width="2" fill="none"/>
+    <path d="M51 31Q60 26 69 31L65 42H55ZM55 78H65L69 89Q60 94 51 89Z" fill="url(#edge)"/>
+    <circle cx="60" cy="60" r="20" fill="#241411" stroke="url(#edge)" stroke-width="5"/>
+    <circle cx="60" cy="60" r="13" fill="url(#eye)" stroke="#912f10" stroke-width="2"/>
+    <ellipse cx="57" cy="54" rx="5" ry="2.5" fill="#fffce1"/>
+  </g>
+</svg>

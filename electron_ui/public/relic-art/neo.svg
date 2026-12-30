@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 124 124">
+  <defs>
+    <linearGradient id="gold" x2=".8" y2=".6">
+      <stop stop-color="#f8d996"/><stop offset=".2" stop-color="#a66734"/><stop offset=".36" stop-color="#ffe4a0"/><stop offset=".42" stop-color="#ffffdc"/><stop offset=".57" stop-color="#d5a25c"/><stop offset=".81" stop-color="#865227"/><stop offset="1" stop-color="#ffdc8d"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".2" y2="1">
+      <stop stop-color="#fffdd5"/><stop offset=".47" stop-color="#cc995e"/><stop offset=".6" stop-color="#58412c"/><stop offset="1" stop-color="#fbd681"/>
+    </linearGradient>
+    <radialGradient id="jade" cx=".35" cy=".2" r=".82">
+      <stop stop-color="#edffef"/><stop offset=".19" stop-color="#7abb9d"/><stop offset=".44" stop-color="#206152"/><stop offset=".79" stop-color="#0e2c2d"/><stop offset="1" stop-color="#1b6658"/>
+    </radialGradient>
+    <radialGradient id="core">
+      <stop stop-color="#f6ffda"/><stop offset=".33" stop-color="#98ffce"/><stop offset=".66" stop-color="#14bc91"/><stop offset="1" stop-color="#0a2b29"/>
+    </radialGradient>
+    <g id="coil">
+      <path d="M22 40Q26 19 43 12L47 5Q64-1 75 13Q90 16 97 36L89 41L57 31L31 50Z" fill="url(#edge)" stroke="#24241d" stroke-width="2"/>
+      <path d="M44 16Q63 7 82 22Q78 33 65 34Q48 31 44 16Z" fill="url(#jade)"/>
+      <path d="M48 7Q56 4 66 8L53 11Z" fill="#ffffcf"/>
+      <path d="M21 62C14 14 67 5 88 34L74 43Q47 27 44 64L36 77Q23 77 21 62Z" fill="url(#jade)" stroke="#162b28" stroke-width="2"/>
+      <path d="M30 43Q47 12 78 32Q50 22 30 43M33 53Q36 38 53 33Q38 41 33 53" fill="#dcffe4"/>
+      <path d="M18 45Q18 20 51 9L46 16Q26 26 18 45M25 51Q29 28 56 26Q30 34 31 53L27 64Z" fill="url(#gold)"/>
+      <path d="M44 73C34 65 31 42 57 33C83 23 98 36 102 49C86 33 63 48 63 52C64 26 34 49 44 73Z" fill="url(#gold)" stroke="#1b2620" stroke-width="2"/>
+      <path d="M68 35Q82 30 96 42Q80 37 68 45Z" fill="#482e1f"/>
+      <path d="M39 52Q49 24 85 34Q52 32 39 52" fill="#fffccb"/>
+      <circle cx="58" cy="36" r="3" fill="#432f1b"/><circle cx="58" cy="36" r="1.8" fill="#adffe1"/>
+    </g>
+  </defs>
+  <circle cx="60" cy="60" r="46" fill="#091e20" stroke="url(#gold)" stroke-width="3"/>
+  <use href="#coil"/><use href="#coil" transform="rotate(120 60 60)"/><use href="#coil" transform="rotate(240 60 60)"/>
+  <circle cx="60" cy="60" r="19" fill="url(#core)" stroke="#0a2522" stroke-width="3"/>
+  <path d="M60 42Q61 59 76 69Q60 64 44 69Q59 59 60 42" fill="#fffed5"/>
+</svg>

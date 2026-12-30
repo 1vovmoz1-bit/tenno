@@ -286,3 +286,12 @@ dialog .tt-item-dialog .tenno-item-dialog-data .ux-full{font:600 14px "Manrope",
 @media(max-height:700px){
   dialog .tt-item-dialog:has(.tenno-mod-card){padding-block:16px}
 }
+
+/* A square SVG must fit the remaining grid row, even under a two-line title. */
+#tenno-archive .ux-inventory-only-cards .ux-thumb:has(img[src*="/relic-art/"]){
+  grid-template: minmax(0,1fr) / minmax(0,1fr);
+}
+#tenno-archive .ux-inventory-only-cards .ux-thumb img[src*="/relic-art/"],
+#tenno-archive .tt-sale-scroll .ux-context-art img[src*="/relic-art/"]{
+  object-fit:contain;object-position:center;padding:3px;min-height:0;
+}
