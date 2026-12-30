@@ -168,11 +168,14 @@ class MarketOrdersTests(unittest.TestCase):
                        [('sell', (20, 21, 22)), ('buy', (14, 13, 12))] for i, price in enumerate(prices)]
         self.loader = Mock(return_value={'data': self.offers})
         self.engine.public_order_market = PublicOrderMarket(loader=self.loader)
-        today = datetime.now(timezone.utc)
-        days = [dict(datetime=(today - timedelta(days=i)).isoformat(), median=18, volume=4)
+        checked = time.time()
+        today = datetime.fromtimestamp(checked, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        # Closed-order buckets are completed UTC days. Dated points exactly at
+        # fixture creation can otherwise be future points on Windows' coarse clock.
+        days = [dict(datetime=(today - timedelta(days=i + 1)).isoformat(), median=18, volume=4)
                 for i in range(5)]
         self.engine.market_history.statistics = Mock(return_value=(
-            time.time(), {'payload': {'statistics_closed': {'90days': days}}}, False))
+            checked, {'payload': {'statistics_closed': {'90days': days}}}, False))
 
     def test_reprice_only_confirmed_price_patch_once_and_no_revenue(self):
         self.reprice_fixture()
@@ -195,9 +198,15 @@ class MarketOrdersTests(unittest.TestCase):
 
     def test_reprice_buy_no_inventory_no_retry_on_timeout(self):
         self.reprice_fixture('buy')
-        review = self.preview('reprice', id='mine')
-        self.market.fault = 'timeout before applying'
-        self.assertTrue(self.confirm(review)['uncertain'])
+        checked = self.engine.market_history.statistics.return_value[0]
+        # Simulate the original precision mismatch between datetime.now() and
+        # time.time(): a closed-order fixture should not gain a point here.
+        history_clock = Mock(time=Mock(side_effect=[checked - 0.02, checked + 0.02]))
+        with patch('market_history.time', history_clock):
+            review = self.preview('reprice', id='mine')
+            self.assertEqual(review['advice']['coverage'], 5)
+            self.market.fault = 'timeout before applying'
+            self.assertTrue(self.confirm(review)['uncertain'])
         with self.assertRaises(ValueError):
             self.confirm(review)
         self.assertEqual(self.market.writes, [('PATCH', '/order/mine', {'platinum': 14})])
