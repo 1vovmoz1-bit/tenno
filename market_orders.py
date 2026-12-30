@@ -348,6 +348,7 @@ class MarketOrders:
         response = {}
         failure = ''
         try:
+            engine._goal_orders = None
             reply = client.submit_order_change(change.action, oid, change.body)
             if isinstance(reply, dict):
                 response = reply
@@ -365,6 +366,7 @@ class MarketOrders:
             verified = change.verify(orders, response)
             with engine.lock:
                 engine.orders = orders
+                engine._goal_orders = (orders, client.session_revision, time.time())
                 result = {'orders': engine._order_rows(), 'state': engine.state()}
         except Exception:
             verified, result = False, {}

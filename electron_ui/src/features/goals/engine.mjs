@@ -1,0 +1,266 @@
+import {planCrafts} from '../collection-crafting/planner.mjs';
+import {collectionName} from '../collection-crafting/labels.mjs';
+import {evaluate} from '../build-completeness/engine.mjs';
+import {indexIds,resolveBuildIds} from '../build-completeness/model.mjs';
+
+const titles = {money:'Заработать платину',wisp:'Собрать Висп Прайм',mastery:'Повысить мастерство',build:'Укомплектовать билд'};
+export const ids = Object.keys(titles);
+const count = n => Number.isSafeInteger(n) && n >= 0;
+const search = item => [item?.name_ru,item?.name_en,item?.name,...(item?.aliases || [])].filter(Boolean).join(' ');
+const label = collectionName;
+const amount = n => n.toLocaleString('ru-RU');
+
+// All debits below live for one calculation. Never send allocations back to the bridge.
+export function plan(data, prefs, build) {
+  const items = new Map(data.items.map(item => [item.id,item]));
+  const stock = new Map(data.items.map(item => [item.id,data.verified && count(item.free) ? item.free : null]));
+  const claims = new Map();
+  // A rank-0 and a rank-10 mod share an asset ID but are not interchangeable.
+  const ranks = new Map();
+  for (const item of data.build?.items || []) {
+    if (item.kind!=='mod' || !item.stacks) continue;
+    const pool=new Map();
+    for (const s of item.stacks) pool.set(s.rank,(pool.get(s.rank)||0)+s.quantity);
+    ranks.set(item.id,pool);
+  }
+  const expired=row=>row.stale || (row.expires!=null && row.expires<=Date.now()/1000);
+  const warnings = [...data.warnings];
+  const finance = data.finance;
+  const budget = count(prefs.budget) && count(data.buyCommitment) ? Math.max(0,prefs.budget-data.buyCommitment) : null;
+  let left = budget;
+  const spenders = new Set();
+  const masteries = data.items.filter(i=>i.masteryable).map(i=>({
+    id:i.id,name:label(i),search:search(i),mastered:i.mastered
+  })).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
+  const masteryId = prefs.masteryId || masteries.find(i=>i.mastered===false)?.id ||
+    masteries.find(i=>i.mastered==null)?.id || masteries[0]?.id || '';
+  if (finance.unknown) warnings.push('Есть обмены с неизвестной суммой. Показана только подтверждённая часть.');
+  if (count(prefs.budget) && data.buyCommitment == null) warnings.push('Сумма открытых ордеров на покупку неизвестна. Бюджет не распределён.');
+  if (data.buyCommitment > 0) warnings.push('В ордерах на покупку занято '+amount(data.buyCommitment)+' пл.');
+  function goal(id) {
+    const g = {id,title:titles[id],paused:id==='money'?finance.paused:!!prefs.paused[id],
+      done:null,total:null,unit:'',summary:'',actions:[]};
+    function add(kind,title,detail,item) {
+      g.actions.push({kind,title,detail,search:search(item)});
+    }
+    function conflict(item) {
+      const owners = [...(claims.get(item.id) || [])].filter(owner=>owner!==id);
+      if (!owners.length) return false;
+      add('conflict',label(item)+' · пересечение целей',
+        'Свободные копии уже в плане «'+owners.map(owner=>titles[owner]).join('», «')+'». Подними эту цель выше для перераспределения.',item);
+      return true;
+    }
+    function take(item,n=1) {
+      const available = stock.get(item.id);
+      if (!count(available)) return null;
+      const used = Math.min(available,n);
+      if (used) {
+        stock.set(item.id,available-used);
+        if (!claims.has(item.id)) claims.set(item.id,new Set());
+        claims.get(item.id).add(id);
+      }
+      return used;
+    }
+    function routes(item,n,quote=item) {
+      const name = label(item);
+      if (id==='build' && (item.listed || item.reserved || item.equipped))
+        add('info','Занято · '+name,[
+          item.listed && 'На продаже '+item.listed,item.reserved && 'В резерве '+item.reserved,
+          item.equipped && 'Экипировано '+item.equipped
+        ].filter(Boolean).join(' · '),item);
+      for (const relic of (item.relics || []).slice(0,2)) add('relic','Вскрыть реликвию · '+name,relic,item);
+      for (const source of (item.sources || []).slice(0,2)) add('farm','Добыть · '+name,source,item);
+      const cost = quote.price * n;
+      if (expired(quote)) add('buy','Цена устарела · '+name,'Обнови цену в разделе рынка. В бюджет она не включена.',item);
+      else if (count(quote.price) && cost>0 && Number.isSafeInteger(cost)) {
+        let detail = n+' шт. × '+quote.price+' пл. по свежей цене WFM. ';
+        if (count(quote.rank)) detail+='Ранг '+quote.rank+'. ';
+        if (left===null) detail+='Доступный бюджет неизвестен.';
+        else if (cost<=left) {
+          left-=cost;
+          spenders.add(id);
+          detail+='В плане '+cost+' пл. Остаток '+left+' пл.';
+        } else {
+          const prior=[...spenders].filter(k=>k!==id);
+          const blocked=prior.length && cost<=budget;
+          add(blocked?'conflict':'buy','Купить · '+name,detail+'Не хватает '+(cost-left)+' пл.'+
+            (blocked?' Подними цель выше «'+titles[prior[0]]+'».':''),item);
+          return;
+        }
+        add('buy','Купить · '+name,detail,item);
+      } else if (!item.sources?.length && !item.relics?.length)
+        add('info',name+' · нужно '+n,'Цена и маршрут неизвестны. Проверь каталог и доступность обмена.',item);
+    }
+    function craft(item) {
+      const result = planCrafts(data.items.map(i=>({...i,quantity:stock.get(i.id)})),[{id:item.id,quantity:1}]);
+      const root = result.roots[0];
+      if (!root?.children.length) { routes(item,1); return; }
+      const ready = !result.issues.length && !result.missing.length;
+      add('craft',(ready?'Скрафтить · ':'Подготовить сборку · ')+label(item),
+        [ready?'Компоненты есть. Проверь кузницу.':'Сначала собери недостающие компоненты.',
+          count(result.credits)?amount(result.credits)+' кр.':'Стоимость неизвестна',
+          count(result.seconds)?Math.ceil(result.seconds/60)+' мин.':'Время неизвестно'].join(' · '),item);
+      function visit(node) {
+        const part = items.get(node.id);
+        if (!part) { add('info',node.name,'Остаток неизвестен. Проверь каталог.',node); return; }
+        if (node.used) take(part,node.used);
+        if (node.used !== null && node.used < node.required) {
+          conflict(part);
+          if (part.reserved || part.listed || part.equipped)
+            add('info','Ограничения · '+label(part),part.reason || 'Часть запаса занята ордерами или резервами.',part);
+        }
+        if (node.used===null) add('info',label(part),'Доступное количество неизвестно. Проверь синхронизацию и ордера.',part);
+        if (node.batches>0) add('craft','Скрафтить · '+label(part),'Нужно изготовить партий — '+node.batches+'.',part);
+        node.children.forEach(visit);
+      }
+      root.children.forEach(visit);
+      for (const missing of result.missing) {
+        if (missing.missing>0 && items.has(missing.id)) routes(items.get(missing.id),missing.missing);
+      }
+      if (result.issues.length) add('info','Неполный расчёт','Не все остатки или рецепты известны. Проверь коллекцию.');
+      return root;
+    }
+    function money() {
+      if (finance.createdAt===null) {
+        Object.assign(g,{notStarted:true,done:0,total:500,unit:'пл.',summary:'Цель ещё не начата. Прошлые обмены в прогресс не войдут.'});
+        add('info','Начать цель','После старта учитываются только подтверждённые доходы и расходы.');
+        return;
+      }
+      const net=finance.revenue-finance.expenses;
+      Object.assign(g,{done:net,total:500,unit:'пл.',summary:'Получено '+finance.revenue+' пл. · Потрачено '+finance.expenses+' пл.'});
+      if (net>=500) { add('info','Цель выполнена','Подтверждённый итог достиг 500 пл.'); return; }
+      let gap=500-net;
+      for (const row of data.sales) {
+        if (row.parts) {
+          if (!data.verified || expired(row) || !count(row.price) || !row.price || !row.parts.length) continue;
+          const parts=row.parts.map(p=>({item:items.get(p.id),qty:p.quantity}));
+          const short=parts.filter(({item,qty})=>!item || !count(qty) || !qty ||
+            !count(stock.get(item.id)) || stock.get(item.id)<qty);
+          if (short.length) {
+            for (const {item} of short) if (item) conflict(item);
+            continue; // Never debit even one part of a plan that cannot be completed.
+          }
+          for (const {item,qty} of parts) take(item,qty);
+          const scope=row.choice==='set'?'Продать комплект · ':'Продать по частям · ';
+          const detail=parts.map(({item,qty})=>label(item)+' × '+qty).join('; ');
+          add('sell',scope+label(row),detail+'. Возможная выручка '+row.price+' пл.',row);
+          gap-=row.price;
+          if (gap<=0) break;
+          continue;
+        }
+        const item=items.get(row.id);
+        if (!item || !data.verified || !count(row.quantity) || !row.quantity) continue;
+        if (expired(row) || !count(row.price) || !row.price) {
+          add('info',label(item),expired(row)?'Цена устарела. Обнови её в инвентаре.':'Цена неизвестна.',item);
+          continue;
+        }
+        const pool=ranks.get(item.id);
+        const limit=pool ? pool.get(row.rank) || 0 : row.quantity;
+        const n=take(item,Math.min(limit,row.quantity,Math.ceil(gap/row.price)));
+        if (!n) { conflict(item); continue; }
+        if (pool) pool.set(row.rank,limit-n);
+        gap-=n*row.price;
+        add('sell','Продать · '+label(item)+(count(row.rank)?' · ранг '+row.rank:''),n+' шт. × '+row.price+' пл. по свежей цене WFM. Возможная выручка '+(n*row.price)+' пл.',item);
+        if (gap<=0) break;
+      }
+      if (!g.actions.some(a=>a.kind==='sell')) add('info','Проверить свободные копии','Нет подтверждённых предложений. Проверь остатки, ордера и цены в инвентаре.');
+      add('farm','Провести сессию фарма',count(data.hourly)||data.hourly>0?
+        'Текущая сессия · '+data.hourly+' пл./ч выручки до расходов. В прогресс входят только обмены.':
+        'Темп неизвестен. Запусти сессию, чтобы сравнить выручку и активное время.');
+    }
+    function target(item,mastery) {
+      g.total=1;
+      if (!item) {
+        g.summary=mastery?'Выбери снаряжение из коллекции.':'Висп Прайм не найдена в локальном каталоге.';
+        add('info','Проверить коллекцию','Нужны локальные данные предмета и синхронизированный инвентарь.');
+        return;
+      }
+      if (mastery) {
+        g.summary=label(item)+(item.manual?' · ручная отметка':'');
+        g.done=item.mastered==null?null:Number(item.mastered);
+        if (g.done===1) { add('info','Мастерство подтверждено','Выбери другой предмет для прокачки.',item); return; }
+        if (g.done===null) add('info','Мастерство неизвестно','Проверь данные опыта. Владение не подтверждает освоение.',item);
+      }
+      const owned=take(item);
+      if (owned===1 && !mastery) {
+        g.done=1;
+        g.summary='Готовая Висп Прайм в инвентаре.';
+        add('info','Сборка подтверждена',g.summary,item);
+        return;
+      }
+      if (owned===null) {
+        for (const source of (item.sources || []).slice(0,2)) add('farm','Добыть · '+label(item),source,item);
+        add('info','Обновить инвентарь','Наличие предмета неизвестно. Проверь снимок и ордера.',item);
+        if (!mastery) g.summary='Сборка не подтверждена.';
+      } else if (!owned) {
+        conflict(item);
+        const root=craft(item);
+        if (!mastery) {
+          const parts=root?.children || [];
+          g.total=parts.length+1;
+          g.done=parts.some(p=>p.used===null)?null:parts.filter(p=>p.used>=p.required).length;
+          g.unit='этапов';
+          g.summary='Компоненты и финальная сборка. Готовый предмет пока не подтверждён.';
+        }
+      }
+      if (mastery) add('farm','Прокачать · '+label(item),'Экипируй предмет, набери опыт и синхронизируй коллекцию для проверки мастерства.',item);
+    }
+    function loadout() {
+      if (!build) {
+        g.summary='Выбери сохранённый билд.';
+        add('info','Сохранить билд','Открой «База предметов» → «Мои билды» и сохрани снаряжение со слотами.');
+        return;
+      }
+      const source=structuredClone(data.build || {items:[]});
+      for (const item of source.items) {
+        const pool=ranks.get(item.id);
+        if (pool) item.stacks=Array.from(pool,([rank,quantity])=>({rank,quantity}));
+      }
+      const resolved=resolveBuildIds(structuredClone(build),indexIds(source.items));
+      const report=evaluate(resolved,source);
+      g.summary=build.name;
+      g.total=0; g.done=0; g.unit='позиций';
+      function slot(id,row,rank) {
+        if (!id) return;
+        g.total++;
+        const item=items.get(id);
+        if (!data.verified || !item || row.status==='unknown' || !count(stock.get(id))) {
+          add('info',label(item),'Ранг или доступный остаток неизвестен. Обнови инвентарь.',item);
+          g.done=null;
+        } else if (row.status!=='missing' && take(item)) {
+          const pool=ranks.get(id);
+          const usedRank=row.status==='ready'?rank:row.ownedRank;
+          if (pool) pool.set(usedRank,pool.get(usedRank)-1);
+          if (row.status==='ready') { if (g.done!==null) g.done++; }
+          else add('craft','Улучшить · '+label(item),row.endo==null?'Стоимость улучшения неизвестна.':
+            amount(row.endo)+' эндо · '+amount(row.credits)+' кр.',item);
+        } else {
+          conflict(item);
+          if (item.recipe) craft(item);
+          else routes(item,1,{price:row.platinum,stale:row.stale,rank:row.purchaseRank});
+        }
+      }
+      resolved.equipment.forEach((gear,i)=>{
+        const info=report.equipment[i];
+        slot(gear.id,info);
+        gear.slots.forEach((s,j)=>slot(s.id,info.slots[j],s.rank));
+        if (info.forma>0) add('info','Проверить полярности','Для размещения модов потребуется форм — '+info.forma+'.');
+        if (info.forma===null && gear.slots.some(s=>s.id)) add('info','Проверить вместимость','Совместимость по ёмкости не подтверждена.');
+      });
+      if (g.done===g.total) add('info','Все позиции в наличии','Снаряжение и ранги подтверждены. Проверь установку в арсенале.');
+    }
+    if (!g.paused) {
+      if (id==='money') money();
+      if (id==='build') loadout();
+      if (id==='wisp') target(items.get(data.wispId),false);
+      if (id==='mastery') target(items.get(masteryId),true);
+    } else {
+      Object.assign(g,prefs.paused[id] || {});
+      if (id==='money') Object.assign(g,{done:finance.revenue-finance.expenses,total:500,unit:'пл.'});
+      g.summary='На паузе · ресурсы свободны';
+      add('info','Продолжить цель','После возобновления план будет пересчитан по текущим данным.');
+    }
+    return g;
+  }
+  return {goals:prefs.order.map(goal),warnings,masteryId,masteries,budget:prefs.budget};
+}

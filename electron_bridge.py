@@ -43,6 +43,7 @@ from trade_center import TradeJournal, compatible_order
 from trade_desk import TradeDesk, check_request
 from activity import ChatLogTail, native_toast
 from features.sessions_events.book import SessionBook
+from features.goal_engine.ledger import GoalLedger
 from world_events import fetch_worldstate
 from worldstate_diagnostics import log_world, log_world_start
 from wfm_trade import WFMTradeClient, MarketUncertainError, requiem_candidates, publish_batch
@@ -122,6 +123,7 @@ class Engine:
         self.trade = WFMTradeClient()
         self.journal = TradeJournal()
         self.costs = CostBasis()
+        self.goal_ledger = GoalLedger(CACHE_DIR / 'goal_cash_v2.json')
         self.sessions = SessionBook(CACHE_DIR / 'sessions_v1.json', self.journal, self.costs)
         self.catalog = []
         self.market_by_id = {}
@@ -568,6 +570,24 @@ class Engine:
         from features.collection_crafting.projection import collection_snapshot
         return collection_snapshot(self, local_only=args.get('local_only') is True)
 
+    @_serial_sales
+    def goal_snapshot(self, args):
+        from features.goal_engine.sources import snapshot
+        result = snapshot(self, args)
+        result['finance'] = self.goal_ledger.capture(self.sessions, 'snapshot')
+        try:
+            session = self.sessions.handle({'action': 'snapshot'}, None)['current']
+            result['hourly'] = session and session['per_hour']
+        except ValueError:
+            result['warnings'].append('Нет данных текущей сессии.')
+        return result
+
+    def goal_money(self, args):
+        if (not isinstance(args, dict) or set(args) != {'action'}
+                or args['action'] not in ('start', 'pause', 'resume')):
+            raise ValueError('Проверь действие денежной цели.')
+        return self.goal_ledger.capture(self.sessions, args['action'])
+
     def build_snapshot(self, args):
         from features.build_completeness import read_page
         return read_page(self, args)
@@ -895,10 +915,13 @@ class Engine:
         if not self.trade.connected: raise ValueError('Сначала войди в WFM')
         with self.trade.order_lock():
             orders = self.trade.my_orders()
-            with self.lock: self.orders = orders
+            with self.lock:
+                self.orders = orders
+                self._goal_orders = (orders, self.trade.session_revision, time.time())
             return {'orders': self._order_rows(), 'state':self.state()}
 
     def _after_order_mutation(self, confirmation):
+        self._goal_orders = None
         # The WFM client already verified the write; reloading the display
         # list is independent and must not invite a second mutation.
         try:
@@ -1037,6 +1060,7 @@ class Engine:
                 stock.check_quantity(key, requested[key])
             return stock.items
 
+        self._goal_orders = None
         result = publish_batch(self.trade, drafts, {}, token, is_current=current, preflight=preflight)
         return {'results':[{'name':d.name,'status':status,'note':note} for d,status,note in result]}
 
@@ -1465,6 +1489,11 @@ class Engine:
             offered=list(trade.offered), received=list(trade.received), order_id=oid)
         if saved is None:
             return
+        try:
+            if getattr(self, "goal_ledger", None) is not None:
+                self.goal_ledger.capture(self.sessions)
+        except (OSError, ValueError):
+            send({'event':'notice','value':'Цели не обновлены. Обмен сохранён в торговом журнале.'})
         if saved is False:
             send({'event':'notice','value':'Обмен записан в журнал, но не удалось сохранить сессию.'})
         send({'event':'game_trade','value':{'player':trade.player,'name':name,'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,'order_id':oid}})
@@ -1487,7 +1516,7 @@ class Engine:
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
                'sessions_events':self.sessions_events,
                'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,'farm_snapshot':self.farm_snapshot,
-               'build_snapshot':self.build_snapshot,
+               'build_snapshot':self.build_snapshot, 'goal_snapshot':self.goal_snapshot, 'goal_money':self.goal_money,
                'craft_reserve_preview':self.craft_reserve_preview,'craft_reserve_confirm':self.craft_reserve_confirm,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
