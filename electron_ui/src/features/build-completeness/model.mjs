@@ -1,0 +1,169 @@
+import {call} from '../planning-bridge.mjs';
+
+export const polarities = {
+  none:'Без полярности', madurai:'V · Мадурай', vazarin:'D · Вазарин', naramon:'— · Нарамон',
+  zenurik:'= · Зенурик', unairu:'◇ · Унайру', penjaga:'Y · Пенджага', umbra:'✥ · Умбра',
+  universal:'✦ · Универсальная'
+};
+export const newSlot = () => ({id:'', rank:0, polarity:null});
+export const newBuild = () => ({name:'', equipment:[]});
+const storageKey = 'tenno.builds.v1';
+export const maxBytes = 256 * 1024;
+const shape = (row, fields) => row && typeof row === 'object' && !Array.isArray(row)
+  && Object.keys(row).length === fields.length && fields.every(key => Object.hasOwn(row,key));
+const validId = id => typeof id === 'string' && /^\/Lotus\/[^\s\x00-\x1f]{1,592}$/u.test(id);
+// Mirror _normalized_ref for lookup only. Keep the actual catalog spelling in
+// builds, farm recipes, and reserve requests. Synthetic #9 IDs stay opaque.
+const assetKey = id => validId(id) ? id.toLowerCase().replace(/^\/lotus\/storeitems\//, '/lotus/') : id;
+export const indexIds = items => new Map(Array.from(items, item => [assetKey(item.id), item.id]));
+export const resolveId = (id, ids) => ids.get(assetKey(id)) ?? id;
+
+// Operate on a validated draft, never on a saved record or the user's file.
+export function resolveBuildIds(build, ids) {
+  for (const gear of build.equipment) {
+    gear.id = resolveId(gear.id, ids);
+    for (const slot of gear.slots) slot.id = resolveId(slot.id, ids);
+  }
+  return build;
+}
+
+export function resolveTargets(goals, ids) {
+  const resolved = new Map();
+  for (const row of goals) {
+    const id = resolveId(row.id, ids);
+    resolved.set(id, Math.max(resolved.get(id) ?? 0, row.quantity));
+  }
+  return Array.from(resolved, ([id,quantity]) => ({id,quantity}));
+}
+const integer = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
+function checkItem(id, kind, catalog, rank) {
+  const item = catalog?.get(id);
+  if (!validId(id) || (catalog && item?.kind !== kind))
+    throw new Error('В билде есть неизвестный предмет или перепутаны мод и снаряжение. Проверь каталог.');
+  if (kind === 'mod' && (!integer(rank,15) || (item?.max_rank != null && rank > item.max_rank)))
+    throw new Error('Недопустимый ранг мода.');
+}
+export function validate(build, catalog) {
+  if (!shape(build,['name','equipment']) || typeof build.name !== 'string'
+      || !build.name.trim() || build.name.length > 80 || /[\x00-\x1f]/.test(build.name))
+    throw new Error('Укажи название билда до 80 символов.');
+  if (!Array.isArray(build.equipment) || !build.equipment.length || build.equipment.length > 16)
+    throw new Error('Добавь снаряжение. В билде может быть до 16 предметов.');
+  for (const gear of build.equipment) {
+    if (!shape(gear,['id','capacity','slots']) || !Array.isArray(gear.slots) || gear.slots.length > 16
+        || !(gear.capacity === null || integer(gear.capacity,999)))
+      throw new Error('Проверь ёмкость и слоты снаряжения.');
+    checkItem(gear.id,'equipment',catalog);
+    for (const slot of gear.slots) {
+      if (!shape(slot,['id','polarity','rank']) || !(slot.polarity === null ||
+        (typeof slot.polarity === 'string' && Object.hasOwn(polarities,slot.polarity))))
+        throw new Error('Проверь полярность и поля слота.');
+      if (slot.id !== '') checkItem(slot.id,'mod',catalog,slot.rank);
+      else if (slot.rank !== 0) throw new Error('У пустого слота не может быть ранга.');
+    }
+  }
+  return build;
+}
+export function exportBuild(build) {
+  return JSON.stringify({version:1, build:validate(build)},null,2);
+}
+export function importBuild(text, catalog) {
+  if (!(catalog instanceof Map) || typeof text !== 'string' || new TextEncoder().encode(text).length > maxBytes)
+    throw new Error('Нужны каталог и файл JSON до 256 КБ.');
+  let value;
+  try { value=JSON.parse(text); } catch { throw new Error('Ошибка в синтаксисе JSON.'); }
+  if (!shape(value,['version','build']) || value.version !== 1)
+    throw new Error('Поддерживается только JSON Tenno Trade, версия 1.');
+  const build = resolveBuildIds(validate(value.build), indexIds(catalog.values()));
+  return validate(build,catalog);
+}
+
+// Re-read before writing. A corrupt library or a newer edit in another window must survive.
+export function openLibrary(storage) {
+  let saved = storage.getItem(storageKey);
+  let rows = saved === null ? [] : JSON.parse(saved);
+  if (!Array.isArray(rows) || !rows.every(row => shape(row,['id','build']) &&
+      typeof row.id === 'string' && row.id && validate(row.build)) ||
+      new Set(rows.map(row=>row.id)).size !== rows.length) throw new Error('Повреждён список билдов.');
+  return {
+    list: () => structuredClone(rows),
+    save(id, build) {
+      const row = {id:id || crypto.randomUUID(), build:JSON.parse(JSON.stringify(validate(build)))};
+      if (id && !rows.some(old => old.id === id)) throw new Error('Билд не найден.');
+      const next = [row,...rows.filter(old=>old.id !== row.id)];
+      const raw = JSON.stringify(next);
+      if (storage.getItem(storageKey) !== saved) throw new Error('Список изменился. Открой вкладку заново.');
+      storage.setItem(storageKey,raw);
+      saved=raw;
+      rows=next;
+      return row.id;
+    }
+  };
+}
+
+export async function loadSnapshot(request=call) {
+  const parts=[];
+  let cursor;
+  do {
+    const page=await request('build_snapshot',cursor ? {cursor} : {});
+    parts.push(page.text);
+    cursor=page.cursor;
+  } while (cursor);
+  return JSON.parse(parts.join(''));
+}
+
+// Farm goals require an absolute count, not the lower bound of a partial snapshot.
+const stockCount = item => item?.stacks_complete === false ? null :
+  item?.stacks?.reduce((sum,stack)=>sum+stack.quantity,0) ?? null;
+
+// Farm targets are absolute inventory totals, whereas missing is a delta.
+// Include copies at unsuitable ranks in the baseline to avoid losing the deficit.
+export function farmTargets(previous, missing, catalog) {
+  const ids = indexIds(catalog.values());
+  const goals = new Map(resolveTargets(previous,ids).map(row=>[row.id,row.quantity]));
+  for (const {id,quantity} of resolveTargets(missing,ids)) {
+    const have = stockCount(catalog.get(id));
+    if (have === null) continue;
+    const total = have + quantity;
+    if (total > 999999999) throw new Error('Превышен предел количества цели фарма.');
+    goals.set(id,Math.max(total,goals.get(id) ?? 0));
+  }
+  return Array.from(goals,([id,quantity])=>({id,quantity}));
+}
+
+// #9's original encyclopedia excludes mods. Only hydrate absent goals, on demand.
+export async function addBuildGoals(data, goals, load=loadSnapshot) {
+  const known = indexIds(data.items);
+  const absent = new Set(goals.map(row=>row.id).filter(validId).map(assetKey).filter(key=>!known.has(key)));
+  if (!absent.size) return data;
+  const snapshot = await load();
+  for (const item of snapshot.items) {
+    if (absent.delete(assetKey(item.id))) data.items.push({...item, owned:stockCount(item),
+      price:null, sources:item.sources ?? [], category:item.kind==='mod'?'Моды':item.category});
+  }
+  return data;
+}
+
+export function reserveRows(build, report, keys, equipped={}) {
+  const rows = new Map();
+  function take(id, result, rank) {
+    if (!['ready','upgrade'].includes(result.status)) return;
+    const key = keys?.[id]?.[rank ?? 'none'];
+    if (!key) return;
+    const row = rows.get(key) ?? {id,rank,quantity:0};
+    row.quantity++;
+    rows.set(key,row);
+  }
+  build.equipment.forEach((gear,i)=>{
+    const part=report.equipment[i];
+    take(gear.id,part,null);
+    gear.slots.forEach((slot,j)=>{
+      const result=part.slots[j];
+      if (Number.isInteger(result.ownedRank)) take(slot.id,result,result.ownedRank);
+    });
+  });
+  // Fitted copies are already protected by #1. Reserve only the rest.
+  return [...rows.values()].map(row=>({...row,
+    quantity:row.quantity-(equipped[row.id]?.[row.rank] ?? 0)
+  })).filter(row=>row.quantity>0);
+}

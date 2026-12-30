@@ -3,7 +3,7 @@
   import { categoryName, collectionName } from '../collection-crafting/labels.mjs';
   import { goalFor, planFarm, searchItems } from './planner.mjs';
 
-  let { data, initialTargets = [], ontargets } = $props();
+  let { data, initialId = '', initialTargets = [], ontargets } = $props();
 
   const maxQuantity = 999999999;
   const methods = { farm: 'Фарм', relic: 'Реликвии', buy: 'Покупка' };
@@ -15,7 +15,7 @@
   const clock = () => Date.now() / 1000;
 
   let query = $state('');
-  let selectedId = $state('');
+  let selectedId = $derived(initialId);
   let method = $state('');
   let limit = $state(60);
   let now = $state(clock());
