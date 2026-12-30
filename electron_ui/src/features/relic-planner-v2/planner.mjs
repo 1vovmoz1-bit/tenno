@@ -228,6 +228,15 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
     issues.add('Выберите реликвию и улучшение для каждого союзника. В отряде до четырёх игроков вместе с вами.');
     return { ...result, issues: [...issues] };
   }
+  // Omnia accepts Lith/Meso/Neo/Axi, but no fissure accepts one of those
+  // together with Requiem (including Eterna).
+  const isRequiem = id => id === eterna || legacyRequiem(id);
+  const families = new Set(squad.map(ally => isRequiem(ally.id)));
+  const incompatible = 'Реликвии Реквием и обычные реликвии нельзя открыть в одном разрыве.';
+  if (families.size > 1) {
+    issues.add(incompatible);
+    return { ...result, issues: [...issues] };
+  }
   const allies = squad.map(lookup);
   if (!wanted.size) issues.add('Чтобы рассчитать шанс, отметьте хотя бы одну желанную награду.');
   if (traces === null && [...stock.values()].some(row => row.id !== eterna)) {
@@ -237,6 +246,10 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
   for (const ally of allies) for (const issue of ally.issues) issues.add(issue);
 
   for (const { id, state: from, quantity } of stock.values()) {
+    if (families.size && !families.has(isRequiem(id))) {
+      issues.add(incompatible);
+      continue;
+    }
     const available = statesFor(id);
     for (const state of available.slice(available.indexOf(from))) {
       const cost = state === from ? 0 : tracesAt[state] - tracesAt[from];
