@@ -268,7 +268,7 @@ async function installFixture(){
       results.at(-1).focusReturned=document.activeElement===tile&&!document.querySelector('dialog.tenno-item-dialog-backdrop');
     }
     const catalog=()=>document.querySelector('.db-page');
-    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('База предметов')).click();
+    [...document.querySelectorAll('nav button')].find(x=>x.textContent.includes('Справочник')).click();
     await waitForPage(()=>catalog()?.querySelector('.db-tile'),'catalog');
     const grid=catalog().querySelector('.db-grid');
     const first=grid.querySelector('.db-tile');

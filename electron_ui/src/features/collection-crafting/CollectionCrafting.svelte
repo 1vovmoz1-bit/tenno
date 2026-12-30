@@ -281,7 +281,7 @@
               {/if}
             </button>
           {:else}
-            <p class="notice">{crafting && !recipes.length ? 'Нет подтверждённых рецептов. Обнови справочник во вкладке «Каталог».' : 'Нет совпадений'}</p>
+            <p class="notice">{crafting && !recipes.length ? 'Нет подтверждённых рецептов. Обнови данные в разделе «Справочник».' : 'Нет совпадений'}</p>
           {/each}
           {#if filtered.length > limit}
             <button class="more" onclick={() => limit += 60}>Показать ещё</button>

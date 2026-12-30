@@ -6,11 +6,7 @@
   import {publishBlockReason,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
   import {makeInventoryPager,withQuote} from './inventory-page.mjs';
   import {inventoryValuation} from './inventory-analytics.mjs';
-  import ArchiveValuation from './ArchiveValuation.svelte';
   import SalesPlanner from './SalesPlanner.svelte';
-  import ItemDatabase from './ItemDatabase.svelte';
-  import MarketTerminal from './MarketTerminal.svelte';
-  import Rivens from './features/rivens-contracts/Rivens.svelte';
   import {variantText} from './market-terminal.mjs';
   import {tradeName, tradeMatches, publicationResult} from './trade-labels.mjs';
   import WfmQuickQuotes from './WfmQuickQuotes.svelte';
@@ -23,24 +19,14 @@
   import ModDuoCard from './ModDuoCard.svelte';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureAccent, fissureMode} from './worldstate-view.mjs';
 
-  const nav=[
-    {name:'Обзор',label:'Главная',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
-    {name:'Мои ордера',icon:'⇄'},
-    {name:'Аналитика',icon:'▥'}, {name:'Реликвии и события',icon:'◇'}, {name:'Цели',icon:'◎'}, {name:'Настройки',icon:'⚙'}
-  ];
-  const archiveIcons={'Обзор':'home','Инвентарь':'inventory','База предметов':'catalog','Мои ордера':'orders','Аналитика':'analytics','Реликвии и события':'relics','Цели':'goals','Настройки':'settings'};
-  let page=$state('Обзор');
-  let planning=$state(false);
+  import {sections, routes} from './navigation.mjs';
+  let route=$state('overview');
+  let navigationRevision=0;
+  const current=$derived(routes.get(route));
+  const page=$derived(current.scene);
   let buildFarmId=$state('');
   function openBuildFarm(id) {
-    void choosePage('Реликвии и события');
-    switchPlanning('farm');
-    buildFarmId=id;
-  }
-  function switchPlanning(value) {
-    buildFarmId='';
-    planning=value;
-    if(workspaceElement)workspaceElement.scrollTop=0;
+    void choosePage('routes',id);
   }
   function reservesChanged(){
     closePlanner();
@@ -97,17 +83,13 @@
   let overviewOrdersLoaded=$state(false);
   let staleOrdersWarning=$state('');
   let confirmedOrder=$state.raw(null), orderDialog=$state(null);
-  const tradeTabs=[['orders','Мои ордера'],['market','Рынок WFM'],['history','История и наблюдение'],['rivens','Моды Разлома']];
-  let tradeMode=$state('orders'), importedRivens=$state.raw([]);
+  const tradeMode=$derived(route);
+  let importedRivens=$state.raw([]);
   const rivenSession=$state({manual:[],edits:{},offers:[],selected:''});
   let closeSuggestion=$state(null),lastExchange=null;
   const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
     o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
   const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
-  function showOrders(mode){
-    tradeMode=mode;confirmed='';
-    if(workspaceElement)workspaceElement.scrollTop=0;
-  }
   function applyMarketResult(result){
     prepared=[];closePlanner();
     if(Array.isArray(result.orders)){
@@ -136,8 +118,8 @@
   let orderMode=$state('table'), orderDetailMode=$state('sell'), orderSort=$state('name');
   let orderMarket=$state(null),orderMarketLoading=$state(false),orderMarketError=$state('');
   let orderMarketGeneration=0,urgentItemGeneration=0;
-  let settingsSection=$state('signal');
-  let analyticsMode=$state('summary'), analyticsFocus=$state('inventory'), marketMode=$state('top'), costExpanded=$state(false);
+
+  let analyticsMode=$state('summary'), marketMode=$state('top'), costExpanded=$state(false);
   let worldOverlayHotkey=$state('Control+Shift+O');
   let deskHotkey=$state('Control+Shift+T'),deskKeyActive=$state(false);
   let guideHotkey=$state('Control+Shift+G');
@@ -628,14 +610,15 @@
     notice(message,x.results.some(r=>r.status==='uncertain'||r.status==='failed'));
   }
   async function publish(){
-    if(!selected || publishing)return;
+    if(route!=='items'||!selected||publishing)return;
+    const generation=navigationRevision;
     if(!inventoryPublishReady){publishConfirmation=null;notice(inventoryPublishReason||'Публикация сейчас недоступна',true);return;}
     const current=publicationPayload(selected,platinum,quantity);
     if(!samePublication(publishConfirmation,current)){
       publishConfirmation=null;
       if(state.cached_inventory || selected.tradable!==true)remindStock();
       const review=await request('market_preview',{...current,action:'create',type:'sell'},'Проверяю цену и остаток');
-      if(review?.ticket && samePublication(current,publicationPayload(selected,platinum,quantity))){
+      if(generation===navigationRevision && route==='items' && review?.ticket && samePublication(current,publicationPayload(selected,platinum,quantity))){
         publishConfirmation={...current,ticket:review.ticket,summary:review.summary};
       }
       return;
@@ -653,7 +636,8 @@
     }finally{publishing=false;}
   }
   async function orderAction(action,exchange=null){
-    if(!selectedOrder || busy)return;
+    if(!['orders','overview'].includes(route)||!selectedOrder||busy)return;
+    const generation=navigationRevision;
     if(staleOrdersWarning){notice(staleOrdersWarning,true);return;}
     if(action==='update' && !overviewOrderSaveReady){notice('Укажи корректные новые цену или количество',true);return;}
     const id=selectedOrder.id;
@@ -667,6 +651,7 @@
     if(confirmedOrder?.signature!==signature)confirmed='';
     if(confirmed!==action){
       const review=await request('market_preview',args,'Сверяю ордер с WFM');
+      if(generation!==navigationRevision)return;
       if(action==='reprice' && (page!=='Мои ордера'||tradeMode!=='orders'||!review?.advice))return;
       if((!review?.ticket && action!=='reprice') || selectedOrder?.id!==id ||
          (action==='update' && args.platinum!==Number(platinum)) ||
@@ -674,7 +659,7 @@
       confirmedOrder={...review,signature,evidence:exchange,url:wfmItemUrl(selectedOrder)};
       confirmed=action;
       await tick();
-      if(confirmed===action && !orderDialog.open)orderDialog.showModal();
+      if(generation===navigationRevision && confirmed===action && !orderDialog.open)orderDialog.showModal();
       return;
     }
     if(!confirmedOrder?.ticket || !orderDialog.open)return;
@@ -691,8 +676,8 @@
     const match=closeSuggestion;
     if(!match||busy)return;
     closeSuggestion=null;
-    showOrders('orders');
-    await choosePage('Мои ордера');
+    const generation=await choosePage('orders');
+    if(generation!==navigationRevision||route!=='orders')return;
     const order=orders.find(o=>o.id===match.id);
     if(!order){notice('Ордер изменился. Проверь историю обменов на WFM.',true);return;}
     pickOrder(order);
@@ -780,14 +765,23 @@
     }finally{worldRefreshing=false;}
   }
   async function copyReply(e){if(!e?.sender)return;try{await navigator.clipboard.writeText(`/w ${e.sender} Привет! Готов к обмену.`);notice('Ответ скопирован');}catch{notice('Не удалось скопировать',true);}}
-  async function choosePage(name){buildFarmId='';planning=false;if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';publishConfirmation=null;
-    // The workspace is reused across tabs; do not carry its previous scroll position into a new page.
+  async function choosePage(id, target=''){
+    const next=routes.get(id);
+    if(!next)return;
+    const generation=++navigationRevision;
+    buildFarmId=target;
+    if(id!=='overview')closeOverviewOrder();
+    route=id;
+    keyword='';confirmed='';publishConfirmation=null;confirmedOrder=null;
+    if(orderDialog?.open)orderDialog.close();
     if(workspaceElement)workspaceElement.scrollTop=0;
-    if((name==='Мои ордера'||name==='Обзор')&&state.connected)await fetchOrders();
-    if(name==='Аналитика')await fetchStats();
-    if(name==='Реликвии и события')await fetchWorld();
-    if(name==='Инвентарь' && isDesktop())window.tenno.call('mod_localization_start',{}).catch(()=>{});
-    if(name==='Обзор' && !(world?.cycles||[]).length)await fetchWorld(true);
+    if((id==='orders'||id==='overview')&&state.connected)await fetchOrders();
+    if(generation!==navigationRevision)return generation;
+    if(id==='deals')await fetchStats();
+    if(next.world)await fetchWorld();
+    if(id==='items' && isDesktop())window.tenno.call('mod_localization_start',{}).catch(()=>{});
+    if(id==='overview' && !(world?.cycles||[]).length)await fetchWorld(true);
+    return generation;
   }
   async function diagnosticsAction(action){
     if(!isDesktop() || diagnosticsBusy)return;
@@ -826,7 +820,7 @@
   onMount(()=>{
     const wheelListener=installWorkspaceWheel(workspaceElement);
     const secondTicker=setInterval(()=>{clockNow=Math.floor(Date.now()/1000);},1000);
-    const worldTicker=setInterval(()=>{if((page==='Обзор'||page==='Реликвии и события'||state.baro_reminders) && isDesktop())fetchWorld(true);},60_000);
+    const worldTicker=setInterval(()=>{if((route==='overview'||current.world||state.baro_reminders) && isDesktop())fetchWorld(true);},60_000);
     const inventoryPriceTicker=setInterval(()=>{if(page==='Инвентарь' && isDesktop())queueInventoryPrices(false);},5*60_000);
     if(!isDesktop()){notice('Запускай новый интерфейс через Electron');return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);};}
     window.tenno.deskHotkeyGet?.().then(r=>{if(r?.ok){deskHotkey=r.hotkey;deskKeyActive=r.active;}}).catch(()=>{});
@@ -916,9 +910,9 @@
       }
       if(x.event==='order_close_suggested' && lastExchange?.order_id===x.value.id)
         closeSuggestion={...x.value,evidence:lastExchange};
-      if(x.event==='game_trade'){lastExchange=x.value;notice('Подтверждён игровой обмен: '+x.value.name);if(page==='Аналитика')fetchStats();}
-      if(x.event==='sessions_changed' && x.value==='loot_pending' && planning!=='loot')
-        notice('Подтверди награду в разделе «Реликвии и события → Добыча»');
+      if(x.event==='game_trade'){lastExchange=x.value;notice('Подтверждён игровой обмен: '+x.value.name);if(route==='deals')fetchStats();}
+      if(x.event==='sessions_changed' && x.value==='loot_pending' && route!=='loot')
+        notice('Подтверди награду в разделе «Фарм → Добыча»');
       if(x.event==='calendar_alert')notice(x.value);
       if(x.event==='calendar_settings')state={...state,baro_reminders:x.value};
       if(x.event==='notice')notice(x.value,true);
@@ -926,7 +920,7 @@
     unsubs.push(window.tenno.onNotice(x=>notice(x,true)));
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
-    request('status',{},'Подключение').then(async x=>{if(x){state={...state,...x};applyScanner(x.relic_auto);}if(state.connected)await fetchOrders();});
+    request('status',{},'Подключение').then(async x=>{if(x){state={...state,...x};applyScanner(x.relic_auto);}if(state.connected&&['overview','orders'].includes(route))await fetchOrders();});
     return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
@@ -1063,55 +1057,60 @@
 <div id="tenno-archive" class="shell tt-archive" class:wukong-overview={page==='Обзор'} class:ux-workspace={['Инвентарь','Мои ордера','Аналитика'].includes(page)} class:inventory-story={page==='Инвентарь'} data-wukong-scene={page}>
   <aside class="sidebar">
     <div class="brand"><span class="brand-mark" aria-hidden="true"></span><div class="brand-name"><img src="./wukong/navigation/wordmark.svg" alt="TENNO TRADE" draggable="false"/><em>by Monkeyking</em></div></div>
-    <nav aria-label="Разделы приложения">{#each nav as item}<button class:active={page===item.name} aria-current={page===item.name?'page':undefined} onclick={()=>choosePage(item.name)}><svg class="tt-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><use href={'./wukong/archive/navigation.svg#tt-'+archiveIcons[item.name]}/></svg>{item.label||item.name}</button>{/each}</nav>
+    <nav aria-label="Разделы приложения">
+      {#each sections as item}
+        <button data-section={item.id} class:active={current.section===item}
+          aria-current={current.section===item?'page':undefined}
+          onclick={()=>choosePage(item.tabs?.[0].id ?? item.id)}>
+          <svg class="tt-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><use href={'./wukong/archive/navigation.svg#tt-'+item.icon}/></svg>
+          {item.label}
+        </button>
+      {/each}
+    </nav>
   </aside>
   <main class="workspace" bind:this={workspaceElement}>
+    <div class="pagehead" class:home-nav={current.section.id==='home'}>
+      <h1>{current.section.label}</h1>
+      {#if current.section.tabs}
+        <nav class="tenno-analytics-switch" class:tt-settings-nav={current.section.id==='settings'} aria-label={current.section.label}>
+          {#each current.section.tabs as tab}
+            <button data-route={tab.id} class:active={route===tab.id} aria-current={route===tab.id?'page':undefined}
+              onclick={()=>choosePage(tab.id)}>
+              {#if tab.path}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={tab.path}/></svg>{/if}
+              {tab.label}
+            </button>
+          {/each}
+        </nav>
+      {/if}
+      {#if route==='items'}
+        <div class="tt-header-actions">
+          <button onclick={helperSync} disabled={!!busy} title="Получить свежий инвентарь из Warframe">↻ Синхронизировать</button>
+          <button onclick={prices} disabled={!!busy}>↻ Обновить цены</button>
+        </div>
+      {/if}
+    </div>
     {#if page==='Обзор'}
       <header class="wukong-hero" aria-label="Торговый центр Tenno Trade">
         <div class="hero-art" aria-hidden="true"><img class="hero-warrior" src="./wukong/hero/wukong-hero.webp" alt=""/><span class="hero-ornament"></span></div>
         <div class="hero-copy"><h1>Торговый центр</h1><div class="hero-line" aria-hidden="true"></div></div>
       <div class="command-stats" aria-label="Основные показатели торговли">
-        <button class="command-stat stat-inventory" onclick={()=>choosePage('Инвентарь')} title="Открыть инвентарь">
+        <button class="command-stat stat-inventory" onclick={()=>choosePage('items')} title="Открыть инвентарь">
           <span class="stat-icon-wrap" aria-hidden="true"><img src="./wukong/ui/stat-inventory.svg" alt=""/></span>
           <span class="stat-copy"><span class="stat-label">В инвентаре</span><strong>{state.inventory_count||0}</strong><small>Инвентарь <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
-        <button class="command-stat stat-orders" onclick={()=>choosePage('Мои ордера')} title="Открыть мои ордера">
+        <button class="command-stat stat-orders" onclick={()=>choosePage('orders')} title="Открыть мои ордера">
           <span class="stat-icon-wrap" aria-hidden="true"><img src="./wukong/ui/stat-orders.svg" alt=""/></span>
           <span class="stat-copy"><span class="stat-label">Активные ордера</span><strong>{overviewOrdersLoaded?orders.filter(o=>o.visible!==false).length:(state.orders_count||0)}</strong><small>Warframe Market <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
-        <button class="command-stat stat-inquiries" onclick={()=>choosePage('Аналитика')} title="Открыть аналитику инвентаря">
+        <button class="command-stat stat-inquiries" onclick={()=>choosePage('valuation')} title="Открыть аналитику инвентаря">
           <span class="stat-icon-wrap" aria-hidden="true"><img src="./wukong/ui/stat-inquiries.svg" alt=""/></span>
           <span class="stat-copy"><span class="stat-label">С ценой WFM</span><strong>{inventoryStats.pricedItems}</strong><small>Предметов с ценой WFM <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
       </div>
       </header>
-    {:else}
-      <div class="pagehead">
-        <div><h1>{page==='Мои ордера'?'Торговый терминал':page}</h1></div>
-        {#if page==='Мои ордера'}
-          <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label="Режим торговли">
-            {#each tradeTabs as [mode,label]}
-              <button class:active={tradeMode===mode} aria-pressed={tradeMode===mode} onclick={()=>showOrders(mode)}>{label}</button>
-            {/each}
-          </div>
-        {:else if page==='База предметов'||page==='Реликвии и события'}
-          {@const database=page==='База предметов'}
-          <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label={page}>
-            <button class:active={!planning} aria-pressed={!planning} onclick={()=>switchPlanning(false)}>{database?'Каталог':'События и OCR'}</button>
-            <button class:active={planning===true} aria-pressed={planning===true} onclick={()=>switchPlanning(true)}>{database?'Коллекция и крафт':'Планировщик реликвий'}</button>
-            {#if database}
-              <button class:active={planning==='builds'} aria-pressed={planning==='builds'} onclick={()=>switchPlanning('builds')}>Мои билды</button>
-            {:else}
-              <button class:active={planning==='farm'} aria-pressed={planning==='farm'} onclick={()=>switchPlanning('farm')}>Маршруты фарма</button>
-              <button class:active={planning==='sessions'} aria-pressed={planning==='sessions'} onclick={()=>switchPlanning('sessions')}>Сессии и события</button>
-              <button class:active={planning==='loot'} aria-pressed={planning==='loot'} onclick={()=>switchPlanning('loot')}>Добыча</button>
-            {/if}
-          </div>
-        {/if}
-      </div>
     {/if}
     {#if closeSuggestion}
       <div class="exchange-suggestion" role="status">
@@ -1123,7 +1122,7 @@
     {#if page==='Обзор'}
       <div class="command-columns">
         <div class="command-primary-column">
-          <section class="command-panel order-preview"><div class="command-panel-title"><h2><span class="section-icon">▣</span> Активные ордера <span class="count-pill">{overviewOrdersLoaded?orders.length:'—'}</span></h2><button class="text-link" onclick={()=>choosePage('Мои ордера')}>Все ордера →</button></div>
+          <section class="command-panel order-preview"><div class="command-panel-title"><h2><span class="section-icon">▣</span> Активные ордера <span class="count-pill">{overviewOrdersLoaded?orders.length:'—'}</span></h2><button class="text-link" onclick={()=>choosePage('orders')}>Все ордера →</button></div>
             <div class="overview-table-scroll"><table class="overview-table"><thead><tr><th>ПРЕДМЕТ</th><th>ТИП</th><th>КОЛ-ВО</th><th>ЦЕНА</th><th>СТАТУС</th><th></th></tr></thead><tbody>
               {#each orders.slice(0,5) as o (o.id)}
                 <tr class:overview-order-active={overviewOrderOpen&&selectedOrder?.id===o.id}
@@ -1190,7 +1189,7 @@
               </section>
             {/key}
           {:else}
-          <section class="command-panel cycles-preview"><div class="command-panel-title"><h2><span class="section-icon">◌</span> Таймеры циклов планет</h2><button class="text-link" onclick={()=>choosePage('Реликвии и события')}>Все события →</button></div><div class="cycle-list">
+          <section class="command-panel cycles-preview"><div class="command-panel-title"><h2><span class="section-icon">◌</span> Таймеры циклов планет</h2><button class="text-link" onclick={()=>choosePage('events')}>Все события →</button></div><div class="cycle-list">
             {#each overviewCycles as cycle (cycle.key)}
               <div class="cycle-card" class:cycle-unavailable={!cycle.available} class:cycle-cambion={cycle.key==='cambion'}>
                 <img class="cycle-icon" src={cycle.icon} alt="" width="52" height="52" loading="eager" draggable="false"/>
@@ -1232,10 +1231,6 @@
       <div class="ux-page tt-inventory" aria-label="Мой инвентарь">
         <div class="ux-actionbar">
           <div class="ux-search"><span aria-hidden="true">⌕</span><input placeholder="Название предмета, мода или реликвии…" aria-label="Поиск по инвентарю" bind:value={keyword} oninput={()=>inventoryPage=0}/></div>
-          <div class="tt-header-actions">
-          <button onclick={helperSync} disabled={!!busy} title="Получить свежий инвентарь из Warframe">↻ Синхронизировать</button>
-          <button onclick={prices} disabled={!!busy}>↻ Обновить цены</button>
-          </div>
           <div class="ux-list-tools tt-inv-sort"><label>Сортировка <select bind:value={inventorySort} onchange={()=>inventoryPage=0}><option value="name">Название А–Я</option><option value="quantity">Количество ↓</option><option value="sell">Цена продажи ↓</option><option value="buy">Цена покупки ↓</option></select></label></div>
           <button class="ux-gold-button" onclick={()=>openPlanner()} disabled={!!busy||publishing}>✦ Планировщик продаж</button>
           <button onclick={()=>plan('requiem')} disabled={!!busy}>Реквиемы</button>
@@ -1361,11 +1356,23 @@
     {:else if page==='Мои ордера'}
       <div class="ux-page tt-orders" aria-label="Управление ордерами">
         {#if tradeMode==='rivens'}
-          <Rivens session={rivenSession} imported={importedRivens} onImport={chooseInventoryFile} busy={!!busy||publishing}/>
+          {#await import('./features/rivens-contracts/Rivens.svelte')}
+            <p role="status">Загружаю…</p>
+          {:then screen}
+            <screen.default session={rivenSession} imported={importedRivens} onImport={chooseInventoryFile} busy={!!busy||publishing}/>
+          {:catch}
+            <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
+          {/await}
         {:else if tradeMode==='market'||tradeMode==='history'}
-          <MarketTerminal {state} {busy} historyMode={tradeMode==='history'} onresult={applyMarketResult}/>
+          {#await import('./MarketTerminal.svelte')}
+            <p role="status">Загружаю…</p>
+          {:then screen}
+            <screen.default {state} {busy} historyMode={tradeMode==='history'} onresult={applyMarketResult}/>
+          {:catch}
+            <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
+          {/await}
         {:else}
-        <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders('market')}>+ Новый ордер</button></div>
+        <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>choosePage('market')}>+ Новый ордер</button></div>
         {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning} <a href="https://warframe.market/" target="_blank" rel="noreferrer">WFM ↗</a></p>{/if}
         <div class="ux-mini-stats ux-orders-stats"><div><span>ВСЕГО ОРДЕРОВ</span><strong>{orders.length}</strong></div><div><span>НА ПРОДАЖУ</span><strong>{totals.sell}</strong></div><div><span>НА ПОКУПКУ</span><strong>{totals.buy}</strong></div><div><span>СКРЫТЫЕ</span><strong>{totals.hidden}</strong></div></div>
         <div class="ux-dual-layout">
@@ -1436,11 +1443,7 @@
       </div>
     {:else if page==='Аналитика'}
       <div class="ux-page" aria-label="Аналитика инвентаря и торговых операций">
-        <div class="ux-tabs tenno-analytics-switch" role="group" aria-label="Режим аналитики">
-          <button class:active={analyticsFocus==='inventory'} onclick={()=>analyticsFocus='inventory'}>Мой инвентарь</button>
-          <button class:active={analyticsFocus==='trade'} onclick={()=>{analyticsFocus='trade';fetchStats();}}>История торговли</button>
-        </div>
-        {#if analyticsFocus==='inventory'}
+        {#if route==='valuation'}
           <div class="ux-mini-stats tenno-inventory-valuation-stats">
             <div><span>ПРЕДМЕТОВ</span><strong>{inventoryStats.totalItems}</strong></div>
             <div><span>С ЦЕНОЙ WFM</span><strong>{inventoryStats.pricedItems}</strong></div>
@@ -1450,11 +1453,17 @@
           <div class="tt-valuation-spread">
             <section class="tt-reading-panel tenno-inventory-valuation">
               <h2>Стоимость инвентаря</h2>
-              <ArchiveValuation stats={inventoryStats}/>
+              {#await import('./ArchiveValuation.svelte')}
+                <p role="status">Загружаю…</p>
+              {:then screen}
+                <screen.default stats={inventoryStats}/>
+              {:catch}
+                <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
+              {/await}
               <p class="ux-analytics-note">Оценка по сохранённой цене продажи WFM и количеству. Позиции без цены исключены. Это не прибыль и не подтверждённые сделки.</p>
             </section>
             <section class="tt-reading-panel tt-ranked">
-              <header><h2>Самые ценные позиции</h2><button class="tt-action-link" onclick={()=>choosePage('Инвентарь')}>В инвентарь →</button></header>
+              <header><h2>Самые ценные позиции</h2><button class="tt-action-link" onclick={()=>choosePage('items')}>В инвентарь →</button></header>
               <div class="table-scroll"><table><thead><tr><th>Предмет</th><th>Кол-во</th><th>Цена</th><th>Всего</th></tr></thead>
                 <tbody>{#each inventoryStats.top as item}
                   <tr><td>{item.name}</td><td>{item.quantity}</td><td>{item.price.toLocaleString('ru-RU')} пл.</td><td>{item.value.toLocaleString('ru-RU')} пл.</td></tr>
@@ -1574,15 +1583,15 @@
         </section>
         {/if}
       </div>
-    {:else if planning==='loot' && page==='Реликвии и события'}
+    {:else if route==='loot'}
       {#await import('./features/sessions-events/LootJournal.svelte')}
         <p role="status">Загружаю журнал добычи…</p>
       {:then screen}
-        <screen.default {clockNow} {world} onSessions={()=>switchPlanning('sessions')}/>
+        <screen.default {clockNow} onSessions={()=>choosePage('sessions')}/>
       {:catch}
         <p role="alert">Не удалось открыть журнал добычи. Перезапусти приложение.</p>
       {/await}
-    {:else if planning==='sessions' && page==='Реликвии и события'}
+    {:else if route==='sessions'}
       {#await import('./features/sessions-events/SessionsScreen.svelte')}
         <p role="status">Загружаю сессии…</p>
       {:then screen}
@@ -1590,7 +1599,7 @@
       {:catch}
         <p role="alert">Не удалось открыть сессии и события. Перезапусти приложение.</p>
       {/await}
-    {:else if planning==='farm' && page==='Реликвии и события'}
+    {:else if route==='routes'}
       {#await import('./features/farm-routes/FarmScreen.svelte')}
         <p role="status">Загружаю маршруты…</p>
       {:then screen}
@@ -1598,43 +1607,53 @@
       {:catch}
         <p role="alert">Не удалось открыть маршруты фарма. Перезапусти приложение.</p>
       {/await}
-    {:else if planning==='builds' && page==='База предметов'}
+    {:else if route==='builds'}
       {#await import('./features/build-completeness/BuildScreen.svelte')}
         <p role="status">Загружаю билды…</p>
       {:then screen}
         <screen.default {inventoryRevision} onreserved={reservesChanged} onfarm={openBuildFarm}/>
       {:catch}
-        <p role="alert">Не удалось открыть «Мои билды». Перезапусти приложение.</p>
+        <p role="alert">Не удалось открыть раздел «Билды». Перезапусти приложение.</p>
       {/await}
-    {:else if planning && (page==='База предметов'||page==='Реликвии и события')}
+    {:else if route==='collection'||route==='relics'}
+      {#if route==='relics'}
+        <div class="tt-relic-page">
+          <section class="tt-scanner"><header class="tt-section-row"><div><h2>{@render engraving('M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M1 12h22M8 9l4-4 4 4m0 6-4 4-4-4')}Распознавание наград реликвий</h2><small>Снимок активного окна Warframe · Ctrl+Shift+R</small></div><button class="tt-action-link" onclick={()=>{choosePage('items');category='relics';}}>Мои реликвии →</button></header>
+            <div class="toolbar tt-scan-actions"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: Ctrl+Shift+R">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={()=>choosePage('ocr')}>Настройки OCR</button><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
+            <div class="relic-grid" aria-live="polite">{#each relicMatches as reward,i}
+              <div class="reward relic-price-card" class:best={i===bestReward}>
+                <small>НАГРАДА {i+1}{#if i===bestReward}<em title="Наибольшая цена продажи среди свежих предложений WFM">Лучшая цена</em>{/if}</small>
+                <strong>{#if runeArt(reward)}<img width="21" height="21" style="vertical-align:middle" src={runeArt(reward)} alt=""/> {/if}{reward?.name||reward?.problem||'Не распознано'}</strong>
+                <div class="relic-price-main">
+                  <span>Продажа от</span>
+                  <b><span class="plat-inline">{#if platinumText(reward?.market?.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.sell)}</span>{:else}<span>—</span>{/if}</span></b>
+                </div>
+                <div class="relic-price-extra"><span>Покупают за</span><b><span class="plat-inline">{#if platinumText(reward?.market?.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.buy)}</span>{:else}<span>—</span>{/if}</span></b></div>
+                <div class="relic-price-extra"><span>Дукаты</span><b><span class="plat-inline">{#if reward?.ducats!=null}<img class="tenno-currency-icon" src={ducatIcon} alt=""/>{reward.ducats}{:else}—{/if}</span></b></div>
+                <p class="relic-price-status">{reward?.problem||(reward?.market?.status==='unavailable'?'Цена WFM недоступна':reward?.market?.status==='fresh'?(reward.market.sell==null?'Нет доступных продавцов':'Цена из кэша WFM · свежая'):reward?.market?.status==='stale'?'Сохранённая цена · обновляется':reward?.slug?'Цена загружается в фоне':'Ожидание OCR')}</p>
+              </div>{:else}<p class="tt-ocr-empty">После сканирования здесь появятся награды и цены.</p>{/each}</div>
+          </section>
+        </div>
+      {/if}
       {#key inventoryRevision}
         {#await import('./features/PlanningScreen.svelte')}
           <p role="status">Загружаю планировщик…</p>
         {:then screen}
-          <screen.default collection={page==='База предметов'} onreserved={reservesChanged}/>
+          <screen.default collection={route==='collection'} onreserved={reservesChanged}/>
         {:catch}
           <p role="alert">Не удалось открыть планировщик. Перезапусти приложение.</p>
         {/await}
       {/key}
     {:else if page==='База предметов'}
-      <ItemDatabase/>
+      {#await import('./ItemDatabase.svelte')}
+        <p role="status">Загружаю…</p>
+      {:then screen}
+        <screen.default/>
+      {:catch}
+        <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
+      {/await}
     {:else if page==='Реликвии и события'}
       <div class="tt-relic-page">
-      <section class="tt-scanner"><header class="tt-section-row"><div><h2>{@render engraving('M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M1 12h22M8 9l4-4 4 4m0 6-4 4-4-4')}Распознавание наград реликвий</h2><small>Снимок активного окна Warframe · Ctrl+Shift+R</small></div><button class="tt-action-link" onclick={()=>{choosePage('Инвентарь');category='relics';}}>Мои реликвии →</button></header>
-        <div class="toolbar tt-scan-actions"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: Ctrl+Shift+R">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><details class="scan-calibration"><summary>Калибровка</summary><div><label class="tt-roi">Область OCR <input class="roi-input" bind:value={relicRoi} title="Пока стоят стандартные координаты, используется автопоиск подписей наград. Измени координаты для ручной калибровки."/></label><button onclick={saveRoi}>Сохранить область</button></div></details><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
-        <div class="relic-grid" aria-live="polite">{#each relicMatches as reward,i}
-          <div class="reward relic-price-card" class:best={i===bestReward}>
-            <small>НАГРАДА {i+1}{#if i===bestReward}<em title="Наибольшая цена продажи среди свежих предложений WFM">Лучшая цена</em>{/if}</small>
-            <strong>{#if runeArt(reward)}<img width="21" height="21" style="vertical-align:middle" src={runeArt(reward)} alt=""/> {/if}{reward?.name||reward?.problem||'Не распознано'}</strong>
-            <div class="relic-price-main">
-              <span>Продажа от</span>
-              <b><span class="plat-inline">{#if platinumText(reward?.market?.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.sell)}</span>{:else}<span>—</span>{/if}</span></b>
-            </div>
-            <div class="relic-price-extra"><span>Покупают за</span><b><span class="plat-inline">{#if platinumText(reward?.market?.buy)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.buy)}</span>{:else}<span>—</span>{/if}</span></b></div>
-            <div class="relic-price-extra"><span>Дукаты</span><b><span class="plat-inline">{#if reward?.ducats!=null}<img class="tenno-currency-icon" src={ducatIcon} alt=""/>{reward.ducats}{:else}—{/if}</span></b></div>
-            <p class="relic-price-status">{reward?.problem||(reward?.market?.status==='unavailable'?'Цена WFM недоступна':reward?.market?.status==='fresh'?(reward.market.sell==null?'Нет доступных продавцов':'Цена из кэша WFM · свежая'):reward?.market?.status==='stale'?'Сохранённая цена · обновляется':reward?.slug?'Цена загружается в фоне':'Ожидание OCR')}</p>
-          </div>{:else}<p class="tt-ocr-empty">После сканирования здесь появятся награды и цены.</p>{/each}</div>
-      </section>
       <header class="tt-section-row tt-world-header"><h2>Мировые события</h2><p class="muted" class:cycle-warning={!!(worldError||worldStatus(world,clockNow))} aria-live="polite">{worldError||worldStatus(world,clockNow)|| (worldRefreshing?'Обновляем мировые события…':'Данные обновляются автоматически каждые 60 секунд')}</p><button onclick={fetchWorld}>Обновить события</button></header>
       <div class="two-col tt-world-panels"><section class="panel"><div class="panelhead"><h2>Циклы и события</h2></div>
         {#each overviewCycles as e (e.key)}
@@ -1658,12 +1677,22 @@
       </div>
     {:else if page==='Настройки'}
       <div class="tt-settings">
-        <nav class="tt-settings-nav" aria-label="Разделы настроек">
-          {#each [['signal','Уведомления и клавиши','M5 16h14l-2-3V9a5 5 0 0 0-10 0v4z M10 19a2 2 0 0 0 4 0 M12 2v2'],['trade','Торговля','M3 8h15l-4-4 M21 16H6l4 4'],['journal','Диагностика','M5 3.5h11l3 3v14H5z M14 3.5v4h5 M8 11h8 M8 14.5h8 M8 18h5']] as tab}
-            <button type="button" class:active={settingsSection===tab[0]} aria-pressed={settingsSection===tab[0]} onclick={()=>settingsSection=tab[0]}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={tab[2]}/></svg>{tab[1]}</button>
-          {/each}
-        </nav>
-        {#if settingsSection==='signal'}
+        {#if route==='ocr'}
+          <section class="tt-reading-panel">
+            <h2>Распознавание наград реликвий</h2>
+            <div class="toolbar tt-scan-actions">
+              <button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button>
+              <div class="scan-calibration">
+                <label class="tt-roi">Область OCR
+                  <input class="roi-input" bind:value={relicRoi} aria-describedby="roi-help"/>
+                </label>
+                <button onclick={saveRoi}>Сохранить область</button>
+              </div>
+            </div>
+            <p id="roi-help" class="muted">Стандартные координаты включают автопоиск подписей наград. Для ручной калибровки измени координаты и сохрани область.</p>
+            <button class="tt-action-link" onclick={()=>choosePage('relics')}>К реликвиям →</button>
+          </section>
+        {:else if route==='signal'}
           <section class="tt-pref-hero"><div><h2>Торговые уведомления</h2><p>Баннер и короткий звук при входящем сообщении Warframe Market.</p><button class="primary" onclick={sound}>Проверить уведомление и звук</button></div>
             <svg class="tt-bell-art" viewBox="0 0 460 216" aria-hidden="true" focusable="false" fill="none"><g stroke="currentColor" stroke-width=".7" opacity=".38"><path d="M0 108h144m170 0h146M230-22v58m0 143v58M68 108h45l17-17h11m179 34h24l17-17h99"/><circle cx="230" cy="108" r="91" stroke-dasharray="1 8"/><circle cx="230" cy="108" r="77"/><circle cx="230" cy="108" r="70" stroke-dasharray="48 8 2 8"/><path d="m230 12 96 96-96 96-96-96z" stroke-dasharray="24 13"/><path d="m230 26 5 5-5 5-5-5z m77 77 5 5-5 5-5-5z m-154 0 5 5-5 5-5-5z m77 77 5 5-5 5-5-5z"/></g><g stroke="currentColor" stroke-linejoin="round"><path d="M200 135q11-10 12-29l1-17q1-12 17-17 16 5 17 17l1 17q1 19 12 29l-30 6z" fill="#292d2c" stroke-width="1.7"/><path d="M195 139q12-1 35 6 23-7 35-6l-5-4-30 6-30-6z" fill="#a18c65" fill-opacity=".36"/><path d="M222 144q3 10 8 12 5-2 8-12m-12-73v-7l4-7 4 7v7m-17 16q13-8 26 0m-29 10q8-1 16-6 8 5 16 6m-30 5-2 17m6-10 10-7 10 7-10 15z"/><path d="M194 92q-15 17-7 36m79-36q15 17 7 36 M187 86q-21 22-10 48m96-48q21 22 10 48" opacity=".55"/></g></svg>
           </section>
@@ -1675,7 +1704,7 @@
             <div class="tt-pref-row"><div><label for="desk-key">Торговый стол</label><p>{deskKeyActive?'В игре открой обращения WFM. Esc вернёт управление.':'Сочетание недоступно. Назначь другую клавишу.'}</p></div>
               <input id="desk-key" value={deskHotkey} placeholder="Control+Shift+T" onchange={e=>saveDeskHotkey(e.currentTarget)}/></div>
           </section>
-        {:else if settingsSection==='trade'}
+        {:else if route==='trade-settings'}
           <section class="tt-trade-settings"><header><h2>{@render engraving('M12 2l9 4-1 9-8 7-8-7-1-9ZM8 12l3 3 5-6')}Торговля и безопасность</h2><span class:linked={state.connected}>{state.connected?'WFM онлайн':'WFM офлайн'}</span></header>
             <div class="tt-pref-row"><span class="pref-seal">{@render engraving('M2 12Q12 -3 22 12Q12 27 2 12ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0')}</span><div><label for="market-status">Статус на Warframe Market</label><p>Видимость для других участников рынка.</p></div>
               <select id="market-status" value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div>
@@ -1754,13 +1783,6 @@
   .tt-journal-table{min-width:0;font-variant-numeric:tabular-nums}
   .tt-journal-table :is(th,td):not(:first-child){width:1%;white-space:nowrap;text-align:right}
   .tt-journal-table td:first-child,.ux-summary-recent strong{overflow-wrap:anywhere}
-  #tenno-archive .pagehead .order-tabs{margin:0 0 0 auto;gap:14px;border:0}
-  #tenno-archive .pagehead .order-tabs button{font-size:14px}
-  @media (max-width: 1280px) {
-    #tenno-archive[data-wukong-scene="Реликвии и события"] .pagehead h1{font-size:24px;white-space:nowrap}
-    #tenno-archive[data-wukong-scene="Реликвии и события"] .pagehead .order-tabs{gap:9px;flex-wrap:nowrap}
-    #tenno-archive[data-wukong-scene="Реликвии и события"] .pagehead .order-tabs button{font-size:13px;white-space:nowrap}
-  }
   #tenno-archive .order-review{margin:auto;padding:24px;max-height:92dvh;overflow-y:auto;width:min(540px,90vw);border:1px solid var(--tt-bronze);
     border-radius:4px;background:var(--tt-major);color:var(--tt-paper);box-shadow:var(--tt-panel-shadow)}
   .order-prices{display:grid;grid-template-columns:1fr 1fr;gap:6px}

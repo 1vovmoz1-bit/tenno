@@ -8,7 +8,7 @@ const app=fs.readFileSync(path.join(root,'src','App.svelte'),'utf8');
 const styles=fs.readFileSync(path.join(root,'src','theme.css'),'utf8');
 const {API}=require('./api-commands.cjs');
 const overview=app.slice(app.indexOf('class="command-secondary-column"'),app.indexOf("{:else if page==='Инвентарь'}"));
-const inventory=app.slice(app.indexOf("{:else if page==='Инвентарь'}"),app.indexOf("{:else if page==='Мои ордера'}"));
+const inventory=app.slice(app.indexOf("{#if route==='items'}"),app.indexOf("{#if page==='Обзор'}",app.indexOf('class="tt-header-actions"')));
 test('Overview offers inventory sync at bottom-right, regardless of cycle panel or open order',()=>{
   assert.match(overview, /\{#if overviewOrderOpen && selectedOrder\}/);
   const cycleSection=overview.slice(overview.indexOf('<section class="command-panel cycles-preview"'),overview.indexOf('</section>',overview.indexOf('<section class="command-panel cycles-preview"')));
@@ -19,7 +19,7 @@ test('Overview offers inventory sync at bottom-right, regardless of cycle panel 
   assert.match(styles,/\.cycles-preview \.cycle-panel-actions\{display:flex;justify-content:flex-end/);
 });
 test('Inventory toolbar offers the same existing sync action',()=>{
-  assert.match(inventory, /<div class="ux-actionbar">[\s\S]*?onclick=\{helperSync\} disabled=\{!!busy\}/);
+  assert.match(inventory, /<div class="tt-header-actions">[\s\S]*?onclick=\{helperSync\} disabled=\{!!busy\}/);
   const sync=app.slice(app.indexOf('async function helperSync()'),app.indexOf('function focusItem('));
   assert.match(sync,/const result\s*=\s*await request\('sync_helper'/);
   assert.match(sync,/applyInventory\(result\)/);

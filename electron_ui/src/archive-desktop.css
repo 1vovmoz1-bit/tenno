@@ -31,7 +31,7 @@
   grid-template-columns:var(--tt-rail) minmax(0,1fr);height:calc(100dvh - 38px);min-height:0;background:
     linear-gradient(180deg,#07181c28,#07181c50 45%,#07181c08),
     url('/wukong/hero/archive-dusk.webp') 46% top/cover no-repeat,var(--tt-wall);overflow:hidden}
-#tenno-archive .sidebar{min-height:0;position:relative;isolation:isolate;overflow-y:auto;overflow-x:hidden;
+#tenno-archive .sidebar{display:flex;flex-direction:column;min-height:0;position:relative;isolation:isolate;overflow-y:auto;overflow-x:hidden;
   padding:0 0 12px;border:0;border-right:1px solid #967b4d;border-radius:0;
   background:linear-gradient(#09191fc9,#091820dc 30%,#06151ac7 62%,#09182124 83%,#09171d33);
   box-shadow:inset -3px 0 #03101599,inset -4px 0 #ac96592c}
@@ -44,16 +44,16 @@
 #tenno-archive .brand-name img{display:block;width:100%;height:auto;filter:drop-shadow(0 1px 2px #030909)}
 #tenno-archive .brand em{display:block;font:italic 13px/1.2 Georgia,serif;color:#b8ad94;letter-spacing:.045em;margin-top:5px}
 #tenno-archive .brand:after{content:"";position:absolute;bottom:2px;left:9%;width:82%;height:22px;pointer-events:none;background:url('/wukong/archive/flow.svg') center/60px 21px no-repeat,linear-gradient(90deg,transparent,#ba9557 37%,transparent 39%,transparent 61%,#ba9557 63%,transparent) center/100% 1px no-repeat}
-#tenno-archive .sidebar nav{display:grid;grid-template-columns:1fr;gap:4px;margin:12px 5px 0 0;padding:0}
-#tenno-archive .sidebar nav button{min-width:0;height:var(--tt-nav);background:none;box-shadow:none;border:0;border-left:4px solid transparent;border-radius:0;display:flex;align-items:center;gap:15px;text-align:left;padding:0 17px;font:500 14px/1.2 var(--tt-ui);color:#dbe3df}
+#tenno-archive .sidebar nav{display:flex;flex-direction:column;flex:1;gap:4px;margin:12px 5px 0 0;padding:0}
+#tenno-archive .sidebar nav button{flex:none;min-width:0;height:var(--tt-nav);background:none;box-shadow:none;border:0;border-left:4px solid transparent;border-radius:0;display:flex;align-items:center;gap:15px;text-align:left;padding:0 17px;font:500 14px/1.2 var(--tt-ui);color:#dbe3df}
 #tenno-archive .tt-nav-icon{width:23px;height:23px;flex:0 0 23px;color:#d0c6a9}
 #tenno-archive .sidebar nav button:hover{background:#1d3338}
 #tenno-archive .sidebar nav button.active{background:linear-gradient(95deg,#194c4a,#1b3f42c7 62%,#122729);color:#ffe1a1;border-left-color:#e4c384;box-shadow:inset 0 1px #d1b67788,inset 0 -1px #ab8657ad;position:relative}
 #tenno-archive .sidebar nav button.active:after{content:"";position:absolute;right:-5px;top:0;height:100%;width:11px;z-index:2;background:url('/wukong/archive/clasp.svg') center/contain no-repeat;pointer-events:none}
 #tenno-archive .workspace{min-height:0;min-width:0;padding:0 var(--tt-x) var(--tt-y);overflow-y:auto;scrollbar-color:#50616a #0b1821;background:linear-gradient(180deg,#07151b16,#07171bb3 var(--tt-mast),#07171bdb 38%,#07171b92)}
 #tenno-archive .workspace>footer{padding:10px 0;margin:0;color:#9eafb4;font-size:11px}
-#tenno-archive .workspace .pagehead{height:var(--tt-mast);min-height:var(--tt-mast);padding:0 var(--tt-x);margin:0 calc(-1 * var(--tt-x)) var(--tt-y);border:0;border-radius:0;position:relative;isolation:isolate;display:flex;align-items:center;color:var(--tt-heading);
- background:linear-gradient(90deg,#09171ce3,#0b1c218c 29%,#091d2114 53%,#12242333 69%,#081820b5)}
+#tenno-archive .workspace .pagehead{height:var(--tt-mast);min-height:var(--tt-mast);padding:0 var(--tt-x);margin:0 calc(-1 * var(--tt-x)) var(--tt-y);border:0;border-radius:0;position:sticky;top:0;z-index:10;gap:clamp(18px,3vw,54px);isolation:isolate;display:flex;align-items:center;color:var(--tt-heading);
+ background:linear-gradient(90deg,#09171ce3,#0b1c21a6 29%,#091d21bd 60%,#081820da),url('/wukong/hero/archive-dusk.webp') 46% top/cover no-repeat,var(--tt-wall)}
 #tenno-archive .pagehead:before{content:none}
 #tenno-archive .pagehead:after,#tenno-archive .wukong-hero:after{content:"";inset:auto 0 0;position:absolute;z-index:2;height:17px;border:none;pointer-events:none;background:url('/wukong/archive/inlay.svg') 50% -2px/138px auto no-repeat,linear-gradient(90deg,#7a623e,#c9ad72,#e7d4a3,#ae8f57,#75583a) top/100% 1px no-repeat;transform:rotate(180deg)}
 #tenno-archive .pagehead h1,#tenno-archive .hero-copy h1{color:var(--tt-heading);text-shadow:0 2px 6px #030809b3;letter-spacing:0;font:400 34px/1.05 var(--tt-serif);display:flex;align-items:center;gap:12px;margin:0;white-space:normal}
@@ -114,11 +114,11 @@
 #tenno-archive.wukong-overview footer{display:none}
 /* Inventory: fixed-height shell, independently scrolling shelf and editor, sticky sale footer. */
 #tenno-archive.inventory-story .workspace{display:flex;flex-direction:column;overflow:auto;position:relative;padding-bottom:var(--tt-y)}
-#tenno-archive.inventory-story .pagehead{flex:none;padding-right:315px;margin-bottom:10px}
+#tenno-archive.inventory-story .pagehead{flex:none;margin-bottom:10px}
 #tenno-archive.inventory-story .workspace>footer{display:none}
 #tenno-archive .tt-inventory{position:relative;display:flex;flex-direction:column;gap:6px;flex:1;min-height:0}
 #tenno-archive .tt-inventory .ux-actionbar{display:flex;align-items:center;gap:8px;flex:none;margin:0;padding:0;min-height:36px;background:none;border:0;box-shadow:none}
-#tenno-archive .tt-inventory .tt-header-actions{position:absolute;right:0;top:calc(-1 * var(--tt-mast)/2 - 27px);display:flex;gap:8px}
+#tenno-archive .tt-header-actions{margin-left:auto;display:flex;gap:8px}
 #tenno-archive .tt-header-actions button{min-height:32px;padding:4px 10px;background:linear-gradient(173deg,#343932e8,#142027fa 77%);color:#f4dfb6;border:1px solid #827452;border-radius:2px;font-size:13px}
 #tenno-archive .tt-inventory .ux-actionbar>.ux-search{flex:1;min-width:120px;height:36px;margin:0;border:1px solid #53656a}
 #tenno-archive .tt-inventory .ux-actionbar .ux-search input{width:100%;border:0;background:none;min-height:0;outline-offset:-2px}
@@ -294,4 +294,17 @@ dialog .tt-item-dialog .tenno-item-dialog-data .ux-full{font:600 14px "Manrope",
 #tenno-archive .ux-inventory-only-cards .ux-thumb img[src*="/relic-art/"],
 #tenno-archive .tt-sale-scroll .ux-context-art img[src*="/relic-art/"]{
   object-fit:contain;object-position:center;padding:3px;min-height:0;
+}
+
+#tenno-archive .sidebar nav button[data-section="settings"]{margin-top:auto;position:sticky;bottom:0}
+#tenno-archive .workspace .home-nav{height:56px;min-height:56px;margin-bottom:0}
+#tenno-archive .home-nav h1{font-size:26px}
+#tenno-archive .workspace .pagehead nav{margin:0;border:0;gap:clamp(12px,1.5vw,25px);flex-wrap:nowrap}
+#tenno-archive .workspace .pagehead button{white-space:nowrap}
+#tenno-archive .workspace .pagehead nav button{font-size:14px;padding-inline:2px}
+#tenno-archive .workspace .pagehead h1{white-space:nowrap}
+#tenno-archive .tt-relic-page + .planning-host{margin-top:var(--tt-y)}
+@media(max-width:1200px){
+  #tenno-archive .workspace .pagehead{gap:18px}
+  #tenno-archive .workspace .pagehead nav{gap:12px}
 }

@@ -14,7 +14,7 @@ test('no 30-second order overlay, inquiries tab, BUY list or order panel scrolli
 });
 test('inventory analytics and settings hotkey remain separate',()=>{
  assert.match(ui,/inventoryStats=payload\.valuation/); // full-snapshot aggregate, never a page slice
- assert.match(ui,/analyticsFocus==='inventory'/);
+ assert.match(ui,/route==='valuation'/);
  assert.match(ui,/overlayHotkeySet\(value\)/);
  assert.match(ui,/showWorldOverlay\(\)/);
 });
