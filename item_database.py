@@ -434,6 +434,39 @@ GUIDE_FIELDS = ('category','name','name_ru','search_alias','ref','zone','habitat
                'equipment','rarity','refinement','image','description','acquisition','wiki','guide_source','market')
 
 
+def extend_guide_market(rows, market, translations):
+    """Keep richer guide cards for gear and relics, then add public products."""
+    from item_names import localized_names
+    by_ref = {_normalized_ref(row['ref']): row for row in rows if row['ref'].startswith('/Lotus/')}
+    covered = {row['name'].casefold() for row in rows}
+    relics = {row['name'].casefold() + ' relic' for row in rows if row['category'] == 'Relics'}
+    added = {}
+    for entry in market:
+        if not isinstance(entry, dict) or entry.get('tradable') is False or not _str(entry.get('id')):
+            continue
+        slug = entry.get('slug')
+        if not isinstance(slug, str) or not re.fullmatch('[a-z0-9_]{1,180}', slug) or slug in added:
+            continue
+        ref = _normalized_ref(_str(entry.get('gameRef'), 512))
+        locale = translations.get(ref, {})
+        labels = localized_names(entry, locale)
+        name, ru = _str(labels['name_en']), _str(labels['name_ru'])
+        if not (name or ru) or slug.replace('_', ' ') in relics or name.casefold() in relics:
+            continue
+        existing = by_ref.get(ref)
+        if existing and name.casefold() == existing['name'].casefold():
+            if ru and not existing.get('name_ru'):
+                existing['name_ru'] = ru
+            continue
+        if name.casefold() in covered:
+            continue
+        added[slug] = dict(category='Market', name=name or ru, name_ru=ru,
+                           ref='guide:market:' + slug, market='https://warframe.market/items/' + slug,
+                           description=_str(locale.get('description_ru'), 1100),
+                           wiki='https://wiki.warframe.com/w/Special:Search?search=' + quote(name or ru, safe=''))
+    rows.extend(sorted(added.values(), key=lambda row: row['name'].casefold()))
+
+
 def guide_catalog(rows, known_revision, failed, stale):
     # Hash what is actually displayed (including translations and market links),
     # not file mtimes. Status is sent even if rows haven't changed. Process one

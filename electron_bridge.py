@@ -740,9 +740,20 @@ class Engine:
                 revision = self._database_revision = getattr(self, '_database_revision', 0) + 1
         stale = []
         rows, failed = load_database(refresh=args.get('refresh') is True, local_only=local_only, stale=stale)
+        with self.lock:
+            market = self.catalog  # installed as a whole; never mutated in place
+            snapshot = None if guide else self.snapshot
+        # Reuse public WFM disk cache if the asynchronous warmup is pending.
+        if not market:
+            market = read_catalog_cache(CACHE_DIR)[0] or []
         # Reuse the existing WFCD Russian locale pack, keyed by canonical asset ID.
         from mod_localization import load_mod_russian
         refs = [_normalized_ref(row['ref']) for row in rows if row['ref'].startswith('/Lotus/')]
+        translations = {}
+        if guide:
+            refs.extend(_normalized_ref(entry['gameRef']) for entry in market
+                        if isinstance(entry, dict) and isinstance(entry.get('gameRef'), str)
+                        and entry['gameRef'].startswith('/Lotus/'))
         if refs:
             translations = load_mod_russian(refs, cache_only=local_only or bool(failed) or bool(stale))
             for row in rows:
@@ -751,16 +762,12 @@ class Engine:
                     row['name_ru'] = localized['name_ru']
                 # Exact game ID only. Keep the original name for EN search and WFM.
                 row['description_ru'] = localized.get('description_ru') or ''
-        with self.lock:
-            market = self.catalog  # installed as a whole; never mutated in place
-            snapshot = None if guide else self.snapshot
-        # Reuse public WFM disk cache if the asynchronous warmup is pending.
-        if not market:
-            market = read_catalog_cache(CACHE_DIR)[0] or []
         rows = market_links(rows, market)
         if guide:
+            from item_database import extend_guide_market
             from relic_planner_v2.bridge import guide_relic_rows
             rows.extend(guide_relic_rows(market))
+            extend_guide_market(rows, market, translations)
             return guide_catalog(rows, args.get('known_revision'), failed, stale)
         view = DatabaseView(revision, rows, failed, stale, snapshot)
         with self.lock:
@@ -1484,7 +1491,7 @@ class Engine:
         if platform.system() != 'Windows':
             raise ValueError('Сканирование экрана работает только на Windows')
         if not is_warframe_foreground():
-            raise ValueError('Для сканирования открой Warframe и нажми Ctrl+Shift+R')
+            raise ValueError('Для сканирования открой Warframe и нажми сочетание для OCR наград')
         verify_ocr_runtime()
         with self._relic_lock:
             if self.relic_monitor is None and self._manual_monitor is None:

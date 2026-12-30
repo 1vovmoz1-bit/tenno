@@ -10,8 +10,8 @@ function deskBounds(game){
     width:Math.round(width),height:Math.round(height)};
 }
 
-function createDesk({BrowserWindow,engine,screen,dev,onError,blocked,beforeShow}){
-  const desk=new GuideWindow({BrowserWindow,preload:'desk-preload.cjs',boundsFor:deskBounds,
+function createDesk({BrowserWindow,engine,screen,dev,onError,blocked,beforeShow,position}){
+  const desk=new GuideWindow({BrowserWindow,position,preload:'desk-preload.cjs',boundsFor:deskBounds,
     foreground:async()=>{
       if(blocked())return null;
       const game=await engine.request('desk_foreground',{},3000);

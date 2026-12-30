@@ -85,6 +85,40 @@ class GuideRelicTest(unittest.TestCase):
     def guide(self, **args):
         return self.engine.item_database(dict(guide_only=True, **args))
 
+    def test_guide_includes_public_catalog_even_without_game_ref_and_keeps_detail_rows(self):
+        self.database.return_value = ([dict(category='Primary', name='Braton', ref='/Lotus/Braton',
+                                          acquisition='Магазин', tradable=True)], [])
+        self.engine.catalog = [
+            dict(id='1', slug='braton', gameRef='/Lotus/StoreItems/Braton',
+                 i18n={'en':{'name':'Braton'}, 'ru':{'name':'Брэйтон'}}),
+            dict(id='2', slug='example_mod', owned=True, i18n={'en':{'name':'Example Mod'},'ru':{'name':'Пример'}}),
+            dict(id='3', slug='bad/path', i18n={'en':{'name':'Invalid'}}),
+            dict(id='4', slug='lith_a1_relic', i18n={'en':{'name':'Lith A1 Relic'}}),
+        ]
+        with patch('mod_localization.load_mod_russian',return_value={}):
+            result = self.guide(local_only=True)
+            rows = [r for r in result['items'] if r['category']!='Relics']
+            self.assertEqual([r['name'] for r in rows],['Braton','Example Mod'])
+            self.assertEqual(rows[0]['name_ru'],'Брэйтон')
+            self.assertEqual(rows[0]['acquisition'],'Магазин')
+            self.assertEqual(rows[1]['name_ru'],'Пример')
+            self.assertEqual(rows[1]['market'],'https://warframe.market/items/example_mod')
+            self.assertNotIn('owned',rows[1])
+            self.engine.catalog[1]['i18n']['ru']['name']='Другой'
+            updated=self.guide(local_only=True,known_revision=result['revision'])
+            self.assertNotEqual(updated['revision'],result['revision'])
+            self.assertEqual(len([r for r in updated['items'] if r['name']=='Lith A1']),1)
+
+    def test_market_guide_uses_cached_russian_details_by_game_ref(self):
+        self.engine.catalog = [dict(id='1', slug='example_mod', gameRef='/Lotus/StoreItems/Mods/Example',
+                                    i18n={'en':{'name':'Example Mod'}})]
+        translations={'/lotus/mods/example':dict(name_ru='Пример',description_ru='Описание мода')}
+        with patch('mod_localization.load_mod_russian',return_value=translations) as locale:
+            result = self.guide(local_only=True)
+            locale.assert_called_once_with(['/lotus/mods/example'],cache_only=True)
+            item=next(r for r in result['items'] if r['category']=='Market')
+            self.assertEqual((item['name_ru'], item['description']),('Пример','Описание мода'))
+
     def test_public_relic_catalog_merges_disk_market_cache_and_bundled_requiem(self):
         rows = [dict(id='1', slug='lith_a1_relic'), dict(id='2', slug='other'),
                 dict(id='3', slug='other_relic', i18n={'en': {'name':'Meso B2 Relic'}})]
