@@ -1,0 +1,105 @@
+/* Trading terminal only. Keep the two offer lists independent of the order editor. */
+.tt-orders .terminal {
+  --terminal-metal:linear-gradient(112deg,#66563333,transparent 30%,#06131633 65%,#30504c44),
+    linear-gradient(#1b3537,#102528 64%,#0a1a1e);
+  --terminal-edge:inset 0 1px #ffedc32b,inset 0 -2px #030a0cb0,inset 0 0 0 3px #0e1a1bb8,
+    inset 0 0 0 4px #aa91532e,0 3px 7px #02070955;
+}
+.tt-orders .terminal .market-detail {
+  overflow:visible;border:none;background:none;box-shadow:none;
+}
+.tt-orders .terminal :is(.catalog,.market-book,.history,.idle,.composer,.item-head) {
+  border:1px solid #625f49;border-block-color:#9c8456;border-radius:4px;
+  background:var(--terminal-metal);box-shadow:var(--terminal-edge);
+}
+.tt-orders .terminal .catalog {padding:4px}
+.tt-orders .terminal .catalog-list {
+  border-block-color:#635e47;background:linear-gradient(105deg,#13292b,#0a1b20);
+  box-shadow:inset 0 3px 8px #030b0f80;
+}
+.tt-orders .terminal .catalog-row.chosen {
+  background:linear-gradient(95deg,#69563680,#284a43b0 55%,#132729);
+  border-bottom-color:#97815e;box-shadow:inset 0 1px #f2d49130;
+}
+.tt-orders .terminal :is(.idle,.welcome) {
+  background:url('/wukong/archive/diadem.svg') top center/135px auto no-repeat,
+    radial-gradient(ellipse at 50% 40%,#37605b77,transparent 65%),var(--terminal-metal);
+}
+.tt-orders .terminal .item-head {
+  position:relative;padding:7px 16px 7px 8px;border-block-color:#bc9b61;
+  background:radial-gradient(ellipse at 13% 20%,#657e6552,transparent 60%),var(--terminal-metal);
+}
+.tt-orders .terminal .item-head::before,.tt-orders .terminal .item-head::after {
+  content:"";position:absolute;inset:-1px 5px auto auto;width:72px;height:4px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,#a38a59 55%,#f6dda3 88%,#736041);
+  clip-path:polygon(0 0,100% 0,92% 100%,38% 40%,24% 100%);
+}
+.tt-orders .terminal .item-head::after {top:auto;bottom:-1px;transform:scaleY(-1)}
+.tt-orders .terminal .item-art {
+  position:relative;width:74px;height:74px;
+  clip-path:polygon(14% 0,86% 0,100% 15%,100% 84%,86% 100%,14% 100%,0 84%,0 15%);
+  background:linear-gradient(132deg,#766039 4%,#ffe4a0 18%,#86653c 35%,#3d3326 48%,#debf80 69%,#665333 78%,#f7d596);
+}
+.tt-orders .terminal .item-art::before {
+  content:"";position:absolute;inset:2px;clip-path:inherit;
+  background:url('/wukong/archive/aureole.svg') center/contain no-repeat,radial-gradient(#395d54,#0a1f22 72%);
+}
+.tt-orders .terminal .item-art img {position:absolute;inset:2px;width:calc(100% - 4px);height:calc(100% - 4px)}
+.tt-orders .terminal .item-names h2 {color:#fff1cf;text-shadow:0 2px 3px #020909;margin-top:1px}
+.tt-orders .terminal .item-names small {letter-spacing:.055em;font-weight:600}
+.tt-orders .terminal .item-link {
+  padding:6px 10px;text-decoration:none;background:#0c1e20;border:1px solid #856e47;border-radius:2px;
+}
+.tt-orders .terminal .item-link:hover {border-color:var(--tt-gold);background:#263f3b}
+.tt-orders .terminal .variants {margin-inline:5px;border:1px solid #716349;border-top:none;background:#102527}
+.tt-orders .terminal :is(.market-book,.composer,.item-head + .history,.variants + .history) {margin-top:10px}
+.tt-orders .terminal .market-book {background:linear-gradient(115deg,#182e30f7,#0b1c21f7);padding-bottom:3px}
+.tt-orders .terminal :is(.panel-title,.composer-head,.book-head,.history) :is(h2,h3) {color:#f3d9a7}
+.tt-orders .terminal .quote-side {background:#0b1e22;box-shadow:inset 0 2px 7px #0006}
+.tt-orders .terminal .quote-head,.tt-orders .terminal .history .quotes>div:first-child {
+  background:linear-gradient(95deg,#275147,#132a2e);
+}
+.tt-orders .terminal .buyers .quote-head,.tt-orders .terminal .history .quotes>div:last-child {
+  background:linear-gradient(95deg,#264257,#13232c);
+}
+.tt-orders .terminal .quote-head {padding-block:7px}
+.tt-orders .terminal .quote-head h4 {font-size:14px}
+.tt-orders .terminal .quote-head small,.tt-orders .terminal .who small {font-size:11px}
+.tt-orders .terminal .quote:nth-child(even) {background:#38585624}
+.tt-orders .terminal .quote:hover {background:#37574f55}
+.tt-orders .terminal .ask {font-variant-numeric:tabular-nums}
+.tt-orders .terminal .ask b {font-size:17px}
+.tt-orders .terminal .composer {padding-block:13px 15px;border-top-color:#dbb66d}
+.tt-orders .terminal .composer-head {justify-content:space-between}
+.tt-orders .terminal .side-switch button[aria-pressed=true],
+.tt-orders .terminal .history nav button[aria-pressed=true] {
+  background:linear-gradient(#355f52,#143b35);color:#ccffdf;border-color:#84b599;box-shadow:inset 0 -2px #87c6a9;
+}
+.tt-orders .terminal .fields label,.tt-orders .terminal .stock {font-size:12px}
+.tt-orders .terminal .sum {border-left:1px solid #927952}
+.tt-orders .terminal .review {border-color:#b99a61;background:#091d20}
+.tt-orders .terminal .history {padding-block:5px 15px}
+.tt-orders .terminal .history .welcome {padding-bottom:32px}
+.tt-orders .terminal .history .metrics {background:linear-gradient(#233d3d,#122629);border-color:#7c704f}
+.tt-orders .terminal .history .metrics>div:first-child b {color:#f4d49b}
+.tt-orders .terminal .history .plot {
+  background:radial-gradient(ellipse at 50% 90%,#153735,#09191e 85%);border-color:#716549;
+  box-shadow:inset 0 3px 10px #0005;font-size:12px;
+}
+.tt-orders .terminal .history .watchlist {
+  background:linear-gradient(105deg,#1d3b36,#0c2123 80%);padding:12px;
+  border:1px solid #736849;border-left:2px solid #8fc6ae;box-shadow:inset 0 1px #ffefc325;
+}
+.tt-orders .terminal .history .entry.chosen {background:linear-gradient(90deg,#30564b,#102b29)}
+.tt-orders .terminal .history .remove-watch {color:#ffb198;background:#341e1c;border-color:#a26554}
+.tt-orders .terminal .history .remove-watch:hover {color:#ffe8da;background:#6c3027;border-color:#e7997b}
+.tt-orders .terminal :is(button,a,input,select):focus-visible {outline:2px solid #f4d69b;outline-offset:-2px}
+@media(max-width:1250px),(max-height:750px) {
+  .tt-orders .terminal .item-art {width:54px;height:54px}
+  .tt-orders .terminal :is(.market-book,.composer,.item-head + .history,.variants + .history) {margin-top:6px}
+  .tt-orders .terminal .history {padding-inline:10px}
+  .tt-orders .terminal .history .metrics {grid-template-columns:repeat(auto-fit,minmax(95px,1fr))}
+  .tt-orders .terminal .history .metrics>div {padding:6px}
+  .tt-orders .terminal .history .metrics b {font-size:15px}
+  .tt-orders .terminal .composer {padding-block:9px 11px}
+}

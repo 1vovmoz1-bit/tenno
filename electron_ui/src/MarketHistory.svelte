@@ -18,6 +18,21 @@
   let live = $derived(data?.live), history = $derived(data?.history);
   let series = $derived(history?.windows[period]);
   let slots = $derived(chart(series, history?.as_of));
+  // Use the plotted positions so the axis also follows a flat series and missing buckets.
+  let priceTicks = $derived.by(() => {
+    const points = slots.filter(slot => slot.point);
+    if (!points.length) return [];
+    const top = points.reduce((a,b) => a.y < b.y ? a : b);
+    const bottom = points.reduce((a,b) => a.y > b.y ? a : b);
+    const ticks = [{y:top.y, label:fmt(top.point.median)}];
+    const low = fmt(bottom.point.median);
+    if (top.y !== bottom.y && low !== ticks[0].label) {
+      const mid = fmt((top.point.median + bottom.point.median) / 2);
+      if (mid !== low && mid !== ticks[0].label) ticks.push({y:(top.y + bottom.y) / 2, label:mid});
+      ticks.push({y:bottom.y, label:low});
+    }
+    return ticks;
+  });
   let hourly = $derived(period === '48h');
   let fresh = $derived(!error && quoteIsFresh(live, now));
   let valid = $derived(Number.isFinite(threshold) && threshold > 0 && threshold <= 900000);
@@ -139,21 +154,35 @@
           <div>Ликвидность<b>{fmt(series.liquidity)} / {hourly ? 'ч' : 'дн.'}</b></div>
         </div>
         <div class="plot">
-          <div class="line"><strong>Медианы, пл.</strong><span>Покрытие {series.coverage} из {series.expected} {hourly ? 'ч' : 'дн.'} · Последняя точка {stamp(series.last)} UTC</span></div>
-          <svg viewBox="0 0 700 84" role="img" aria-label="Медианы закрытых ордеров по времени, пропуски оставлены пустыми">
-            {#each slots as slot, i}
-              {@const prev = slots[i - 1]}
-              {#if slot.point}
-                {#if prev?.point}<line x1={prev.x} y1={prev.y} x2={slot.x} y2={slot.y} stroke="currentColor" stroke-width="2"/>{/if}
-                <circle cx={slot.x} cy={slot.y} r={period === '90d' ? 2.4 : 4} fill="currentColor">
-                  <title>{stamp(slot.at)} UTC · {fmt(slot.point.median)} пл. · Объём {fmt(slot.point.volume)}</title>
-                </circle>
-              {:else}
-                <path d={'M' + (slot.x-2) + ' 42h4'} stroke="#71878a"/>
-              {/if}
-            {/each}
-          </svg>
-          <div class="line"><span>{stamp(slots[0].at)}</span><span>UTC</span><span>{stamp(slots.at(-1).at)}</span></div>
+          <div class="line"><strong>Медианы, пл. · UTC</strong><span>Покрытие {series.coverage} из {series.expected} {hourly ? 'ч' : 'дн.'} · Последняя точка {stamp(series.last)} UTC</span></div>
+          <div class="chart-grid">
+            <div class="price-scale">
+              {#each priceTicks as tick}
+                <span style:top={tick.y / 84 * 100 + '%'}>{tick.label}</span>
+              {/each}
+            </div>
+            <svg viewBox="0 0 700 84" role="img" aria-label="Медианы закрытых ордеров по времени, пропуски оставлены пустыми">
+              {#each priceTicks as tick}
+                <line x1="0" x2="700" y1={tick.y} y2={tick.y} stroke="#8ab6ae66" stroke-dasharray="4 4"/>
+              {/each}
+              {#each slots as slot, i}
+                {@const prev = slots[i - 1]}
+                {#if slot.point}
+                  {#if prev?.point}<line x1={prev.x} y1={prev.y} x2={slot.x} y2={slot.y} stroke="currentColor" stroke-width="2"/>{/if}
+                  <circle cx={slot.x} cy={slot.y} r={period === '90d' ? 2.4 : 4} fill="currentColor">
+                    <title>{stamp(slot.at)} UTC · {fmt(slot.point.median)} пл. · Объём {fmt(slot.point.volume)}</title>
+                  </circle>
+                {:else}
+                  <path d={'M' + (slot.x-2) + ' 42h4'} stroke="#71878a"/>
+                {/if}
+              {/each}
+            </svg>
+            <div class="time-scale">
+              {#each [slots[0], slots[Math.floor(slots.length / 2)], slots.at(-1)] as slot}
+                <span style:left={slot.x / 700 * 100 + '%'}>{stamp(slot.at)}</span>
+              {/each}
+            </div>
+          </div>
         </div>
         <p>¹ Медиана {hourly ? 'часовых' : 'дневных'} медиан с учётом объёма. Тренд — от первой точки к последней. Ликвидность — средний объём за {hourly ? 'час' : 'день'} с данными.</p>
       {:else}
@@ -162,13 +191,13 @@
     {/if}
   {/if}
 
-  <section aria-label="Список наблюдения">
+  <section class="watchlist" aria-label="Список наблюдения">
     <div class="line"><h3>Наблюдение · {watches.length}</h3>
       {#if data?.complete}
         <form onsubmit={subscribe}>
           <select aria-label="Условие порога" bind:value={side}>{#each Object.entries(sides) as [value, label]}<option {value}>{label}</option>{/each}</select>
           <input aria-label="Порог за штуку в платине" type="number" placeholder="Пл. / шт." min="0.01" max="900000" step="0.01" bind:value={threshold} required/>
-          <button disabled={!valid || unchanged || data.item.stale || !!storageError}>{watch ? 'Изменить порог' : 'Наблюдать'}</button>
+          <button class="ux-gold-button" disabled={!valid || unchanged || data.item.stale || !!storageError}>{watch ? 'Изменить порог' : 'Наблюдать'}</button>
         </form>
       {/if}
     </div>
@@ -178,7 +207,7 @@
     {#each watches as row (row.key)}
       <div class="entry" class:chosen={row.key === key}>
         <button onclick={() => { if (row.key !== key) openWatch(row); }}>{row.name} {row.label || ''} <strong>{sides[row.side]} {fmt(row.threshold)} пл.</strong></button>
-        <button aria-label={'Удалить наблюдение ' + row.name} onclick={() => { save(watches.filter(w => w.key !== row.key)); notice = ''; }}>Удалить</button>
+        <button class="remove-watch" aria-label={'Удалить наблюдение ' + row.name} onclick={() => { save(watches.filter(w => w.key !== row.key)); notice = ''; }}>Удалить</button>
       </div>
     {/each}
   </section>
@@ -209,7 +238,15 @@
   .metrics {grid-template-columns:repeat(auto-fit,minmax(108px,1fr));margin-top:9px}
   .metrics b {display:block;margin-top:3px;overflow-wrap:anywhere}
   .plot {padding:9px 12px;margin:0 0 6px;background:#0c1e26;border:1px solid #40565b;border-top:0;font-size:11px}
-  svg {display:block;width:100%;height:auto;max-height:120px;color:var(--tt-gold);background:repeating-linear-gradient(#78929425 0 1px,transparent 1px 25%);margin:5px 0}
+  .chart-grid {display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:9px;margin:6px 0 0;color:#ccdad5}
+  .price-scale {display:grid;grid-template-areas:"scale";text-align:right}
+  .price-scale span {grid-area:scale;position:relative;align-self:start;transform:translateY(-50%)}
+  svg {display:block;width:100%;height:auto;color:var(--tt-gold)}
+  .time-scale {grid-column:2;position:relative;min-height:1.5em}
+  .time-scale span {position:absolute;white-space:nowrap;transform:translateX(-50%)}
+  .time-scale span:first-child {transform:none}
+  .time-scale span:last-child {transform:translateX(-100%)}
+  @media(max-width:640px) {.time-scale span:nth-child(2) {display:none}}
   circle:hover {fill:var(--tt-paper)}
   section {border-top:1px solid #83775c;padding-top:12px;margin-top:13px}
   section p,.welcome p,.warning {margin-top:7px}
