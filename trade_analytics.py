@@ -6,7 +6,7 @@ order closures (which would double count and might not correspond to a sale).
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
@@ -15,7 +15,7 @@ import os
 from statistics import median
 from typing import Iterable
 
-from trade_center import canonical_item
+from trade_center import name_with_rank
 
 CACHE_PATH = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'market_analytics_cache.json'
 COST_PATH = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'trade_cost_basis.json'
@@ -87,87 +87,175 @@ def _good_entry_date(entry):
         return None
 
 
-def _single_item_name(entry, side):
-    rows = entry.get('offered') if side == 'sell' else entry.get('received')
-    if not isinstance(rows, list) or len(rows) != 1:
-        return 'Несколько предметов' if rows else (entry.get('name') or 'Неизвестно')
-    row = rows[0]
-    return str(row[0]) if isinstance(row, (list, tuple)) and len(row) == 2 else 'Неизвестно'
+def cost_key(name):
+    """Keep distinct mod ranks separate, including ranks recorded as game glyphs."""
+    base, rank = name_with_rank(name)
+    return f'{base} (r{rank})' if base and rank is not None else base
+
+
+def _valid_cost(value):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and 0 <= value <= 900000)
+
+
+def _quantity(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+
+def _consume(lots, qty):
+    """Consume even incomplete sales so the next sale cannot reuse these purchases."""
+    if not qty:
+        lots.clear()  # Unknown outflow, no reliable balance for this item.
+        return None
+    cost = 0
+    while lots and qty:
+        available, price = lots[0]
+        used = min(available, qty)
+        cost = cost + used * price if price is not None and cost is not None else None
+        qty -= used
+        if used == available:
+            lots.popleft()
+        else:
+            lots[0] = (available - used, price)
+    return None if qty else cost
+
+
+def _apply_exchange(stock, row, amount, costs):
+    """Track lots chronologically without assigning a bundle price to one of its items."""
+    side, qty = row.get('direction'), _quantity(row.get('quantity'))
+    legacy = [(row.get('name'), qty)]
+    offered = row.get('offered', legacy if side == 'sell' else [])
+    received = row.get('received', legacy if side == 'buy' else [])
+    if not isinstance(offered, (list, tuple)) or not isinstance(received, (list, tuple)):
+        return 'Неизвестно', 0, None
+
+    items = offered if side == 'sell' else received
+    single = (side in ('sell', 'buy') and len(items) == 1
+              and not (received if side == 'sell' else offered))
+    name = 'Несколько предметов' if len(items) > 1 or (offered and received) else 'Неизвестно'
+    units, cost = 0, None
+    for outgoing, lines in ((True, offered), (False, received)):
+        for line in lines:
+            if not isinstance(line, (tuple, list)) or len(line) != 2 or not isinstance(line[0], str):
+                continue
+            key, count = cost_key(line[0]), _quantity(line[1])
+            if not key:
+                continue
+            if single:
+                name = line[0].strip()
+                if qty == count and amount is not None:
+                    units = qty
+            if outgoing:
+                basis = _consume(stock[key], count)
+                if units:
+                    cost = units * costs[key] if key in costs else basis
+            elif count:
+                stock[key].append((count, amount / count if units else None))
+    return name, units, cost
+
+
+def _price_group():
+    return {'qty': 0, 'total': 0, 'count': 0, 'priced_total': 0}
+
+
+def _summarise(groups):
+    units = priced_total = 0
+    rows = []
+    for name, values in groups.items():
+        qty = values['qty']
+        priced = values.pop('priced_total')
+        units += qty
+        priced_total += priced
+        if 'known_sales' in values:
+            for field in ('cost_of_sales', 'realized_profit'):
+                values[field] = round(values[field], 2) if values['known_sales'] else None
+        rows.append({'name': name, **values, 'average_price': round(priced / qty, 2) if qty else None})
+    rows.sort(key=lambda x: (-x['total'], x['name']))
+    return rows, round(priced_total / units, 2) if units else None
 
 
 def personal_report(entries: Iterable[dict], costs: dict | None = None, *, period='30d', today=None):
-    """Confirmed game exchanges only. Historical WFM order edits do not qualify."""
-    costs = costs or {}
+    """Confirmed game exchanges only. Manual unit costs override historical FIFO lots."""
+    costs = {cost_key(k): v for k, v in (costs or {}).items() if _valid_cost(v)}
     now = today or datetime.now()
     days = {'1d': 1, '7d': 7, '30d': 30, 'all': None}.get(period, 30)
     cutoff = (now - timedelta(days=days)) if days is not None else None
-    sales = defaultdict(lambda: {'qty': 0, 'total': 0, 'count': 0})
-    purchases = defaultdict(lambda: {'qty': 0, 'total': 0, 'count': 0})
+    sales = defaultdict(lambda: {**_price_group(), 'known_sales': 0, 'unknown_sales': 0,
+                                  'cost_of_sales': 0, 'realized_profit': 0})
+    purchases = defaultdict(_price_group)
+    stock = defaultdict(deque)
     gross = spend = count = other = 0
     sales_count = purchases_count = 0
     inquiries_count = changed_orders_count = incomplete_trades = 0
-    profits = 0.0
-    known_sales = 0
-    unknown_sales = 0
+    profits = cost_of_sales = 0.0
+    known_sales = unknown_sales = 0
     seen = {}
-    for row in entries:
-        if not isinstance(row, dict):
+    # Replay purchases AND withdrawals before the cutoff without counting their cash flows.
+    # Journal order breaks ties between exchanges recorded in the same second.
+    dated = [(_good_entry_date(row), row) for row in entries if isinstance(row, dict)]
+    for moment, row in sorted(dated, key=lambda pair: pair[0] or datetime.min):
+        if moment is None or moment > now + timedelta(minutes=5):
             continue
-        moment = _good_entry_date(row)
-        if moment is None or (cutoff and moment < cutoff) or moment > now + timedelta(minutes=5):
-            continue
+        in_period = cutoff is None or moment >= cutoff
         event = row.get('event')
         if event == 'inquiry':
-            inquiries_count += 1
+            inquiries_count += int(in_period)
             continue  # A WFM whisper is not an exchange.
         if event == 'wfm_changed':
-            changed_orders_count += 1
+            changed_orders_count += int(in_period)
             continue  # Closing a listing does not prove a sale.
         if event != 'game_trade':
             continue
         token = row.get('trade_token')
-        # Avoid log replay duplicates within two minutes; distinct later trades
-        # can share item/price/partner and must still be accounted for.
-        if token and token in seen and abs((moment-seen[token]).total_seconds()) < 8:
-            continue
-        if token:
+        # Match the detector's eight-second replay guard.
+        if isinstance(token, str) and token:
+            if token in seen and (moment - seen[token]).total_seconds() < 8:
+                continue
             seen[token] = moment
         direction = row.get('direction')
         amount = row.get('price')
         if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
+            amount = None
+        name, qty, cost = _apply_exchange(stock, row, amount, costs)
+        if not in_period:
+            continue
+        if amount is None:
             incomplete_trades += 1
             continue
         if direction not in ('sell', 'buy'):
             other += 1
             continue
-        name = _single_item_name(row, direction)
         count += 1
-        qty = row.get('quantity')
-        valid_qty = isinstance(qty, int) and not isinstance(qty, bool) and qty > 0
-        grouping = sales if direction == 'sell' else purchases
-        group = grouping[name]
+        group = (sales if direction == 'sell' else purchases)[name]
         group['count'] += 1
         group['total'] += amount
-        if valid_qty:
+        if qty:
             group['qty'] += qty
+            group['priced_total'] += amount
         if direction == 'buy':
             purchases_count += 1
             spend += amount
         else:
             sales_count += 1
             gross += amount
-            unit_cost = costs.get(canonical_item(name))
-            if valid_qty and (finite_positive(unit_cost) or unit_cost == 0):
-                profits += amount - qty * unit_cost
+            if cost is not None:
+                cost_of_sales += cost
+                profits += amount - cost
                 known_sales += 1
+                group['known_sales'] += 1
+                group['cost_of_sales'] += cost
+                group['realized_profit'] += amount - cost
             else:
                 unknown_sales += 1
-    def summarise(group):
-        return sorted(({ 'name': name, **values } for name, values in group.items()),
-                      key=lambda x: (-x['total'], x['name']))
-    return {'sales': summarise(sales), 'purchases': summarise(purchases),
+                group['unknown_sales'] += 1
+    sale_rows, average_sell = _summarise(sales)
+    purchase_rows, average_buy = _summarise(purchases)
+    realized = round(profits, 2) if known_sales else None
+    return {'sales': sale_rows, 'purchases': purchase_rows,
             'revenue': gross, 'expenses': spend, 'cash_flow': gross - spend,
-            'known_profit': round(profits, 1) if known_sales else None,
+            'average_sell_price': average_sell, 'average_buy_price': average_buy,
+            'cost_of_sales': round(cost_of_sales, 2) if known_sales else None,
+            'realized_profit': realized, 'known_profit': realized,
             'known_sales': known_sales, 'unknown_sales': unknown_sales,
             'trades': count, 'other': other, 'sales_count': sales_count,
             'purchases_count': purchases_count, 'inquiries_count': inquiries_count,
@@ -182,13 +270,13 @@ class CostBasis:
         try:
             value = json.loads(self.path.read_text(encoding='utf-8'))
             if isinstance(value, dict):
-                self.values = {canonical_item(k): float(v) for k,v in value.items()
-                               if isinstance(k, str) and (finite_positive(v) or v == 0)}
+                self.values = {cost_key(k): float(v) for k,v in value.items()
+                               if isinstance(k, str) and cost_key(k) and _valid_cost(v)}
         except (OSError, ValueError, TypeError):
             pass
 
     def set(self, name, cost):
-        if not name or not canonical_item(name):
+        if not name or not cost_key(name):
             raise ValueError('Выбери предмет')
         try:
             value = float(str(cost).replace(',', '.'))
@@ -196,12 +284,13 @@ class CostBasis:
             raise ValueError('Введи стоимость в платине') from None
         if not math.isfinite(value) or value < 0 or value > 900000:
             raise ValueError('Стоимость должна быть от 0 до 900000 пл.')
-        self.values[canonical_item(name)] = value
+        updated = {**self.values, cost_key(name): value}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix('.tmp')
         try:
-            temp.write_text(json.dumps(self.values, indent=2, ensure_ascii=False), encoding='utf-8')
+            temp.write_text(json.dumps(updated, indent=2, ensure_ascii=False), encoding='utf-8')
             os.replace(temp, self.path)
         finally:
             temp.unlink(missing_ok=True)
+        self.values = updated
         return value

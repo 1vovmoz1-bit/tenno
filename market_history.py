@@ -27,6 +27,10 @@ class MarketHistory:
         return self.cache.get(slug, load, allow_stale=allow_stale)
 
     def read(self, args):
+        return self.read_with_book(args)[0]
+
+    def read_with_book(self, args):
+        """Keep the exact order book for repricing without a second public request."""
         # Resolve against the terminal catalog even for saved watch entries.
         # A manual quote refresh does not invalidate metadata or historical data.
         force = args.get('force', False)
@@ -37,7 +41,7 @@ class MarketHistory:
         variant = {key: item[key] for key in keys if item[key] is not None}
         complete = all(item['max_' + key] is None or key in variant for key in keys[:-1])
         complete = complete and (not item['subtypes'] or 'subtype' in variant)
-        live = history = None
+        book = live = history = None
         if complete:
             try:
                 book = self.catalog.resolved_book(item, force=force)
@@ -54,4 +58,4 @@ class MarketHistory:
             except (OSError, RuntimeError, ValueError):
                 pass
         return {'item': item, 'variant': variant, 'complete': complete, 'live': live,
-                'history': history, 'retry_after': public_cooldown()}
+                'history': history, 'retry_after': public_cooldown()}, book

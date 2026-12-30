@@ -6,7 +6,9 @@ import time
 from dataclasses import dataclass, field
 
 from market_catalog import subtype_label
-from market_stock import require_snapshot, sell_capacity
+from market_stock import distinct_orders, require_snapshot, sell_capacity
+from repricing import recommend
+from trade_analytics import cost_key
 from wfm_trade import MarketAPIError, MarketAuthError, MarketUncertainError
 
 # Frontend keys, wire names and catalogue capabilities are intentionally separate.
@@ -17,7 +19,7 @@ VARIANTS = (
     ('amber_stars', 'amberStars', 'max_amber_stars', 'Янтарные звёзды'),
     ('cyan_stars', 'cyanStars', 'max_cyan_stars', 'Голубые звёзды'),
 )
-ACTIONS = {'create': 'Создать ордер', 'update': 'Изменить ордер', 'visibility': 'Видимость ордера',
+ACTIONS = {'reprice': 'Переоценка', 'create': 'Создать ордер', 'update': 'Изменить ордер', 'visibility': 'Видимость ордера',
            'close': 'Отметить состоявшийся обмен', 'delete': 'Удалить без записи сделки'}
 ORDER_FIELDS = ('id', 'type', 'itemId', 'visible', 'platinum', 'quantity', 'perTrade',
                 *(key for _, key, _, _ in VARIANTS))
@@ -86,6 +88,7 @@ class Change:
     available: int | None = None
     fingerprint: str = ''
     catalog_item: dict | None = field(default=None, compare=False)
+    advice: dict | None = None
 
     @property
     def order(self):
@@ -95,14 +98,17 @@ class Change:
         row = self.order
         side = 'Продажа (SELL)' if row['type'] == 'sell' else 'Покупка (BUY)'
         lines = [f"{ACTIONS[self.action]} · {side} · {self.name}"]
-        if self.before:
+        if self.advice is not None:
+            lines = [f"{self.name} · {row['quantity']} шт. · " + ('виден' if row['visible'] else 'скрыт')]
+        elif self.before:
             lines.append(f"ID {row['id']}")
         variants = [subtype_label(row[k], (self.catalog_item or {}).get('subtypes')) if k == 'subtype'
                     else f'{label} {row[k]}' for _, k, _, label in VARIANTS if row.get(k) is not None]
         if variants:
             lines.append(' · '.join(variants))
-        lines.append(_terms(row))
-        if self.action in ('update', 'visibility'):
+        if self.advice is None:
+            lines.append(_terms(row))
+        if self.advice is None and self.action in ('update', 'visibility'):
             lines.append('После изменения — ' + _terms({**row, **self.body}))
         elif self.action == 'close':
             qty = self.body['quantity']
@@ -213,6 +219,43 @@ class MarketOrders:
         names = self.engine._item_names(row)
         return Change(action, row, body, names[-1] if names else 'Неизвестный предмет')
 
+    def _repricing(self, args):
+        if set(args) != {'action', 'id'}:
+            raise ValueError('Цена переоценки рассчитывается только по данным WFM.')
+        engine = self.engine
+        client = engine.trade
+        with engine.lock:
+            loaded = self._existing('reprice', args, engine.orders)
+        row = loaded.order
+        query = {key: row[wire] for key, wire, _, _ in VARIANTS if row.get(wire) is not None}
+        history, book = engine.market_history.read_with_book(
+            dict(query, item_id=row['itemId'], force=True))
+        item = history['item']
+        if not book or item.get('stale') is not False or item.get('tradable') is not True:
+            raise ValueError('Нет свежих предложений или условий торговли WFM. Обнови рынок.')
+        # Read the authenticated order AFTER the public requests, including on confirmation.
+        orders = distinct_orders(client.my_orders())
+        change = self._existing('reprice', args, orders)
+        if change != loaded or any(type(change.order[k]) is not type(row[k]) for k in ORDER_FIELDS):
+            raise ValueError('Ордер изменился. Обнови список WFM и рассчитай цену заново.')
+        change.catalog_item = item
+        change.name = item.get('name_ru') or item.get('name') or change.name
+        suffix = f" (R{row['rank']})" if row['rank'] is not None else ''
+        names = (item.get('name_ru'), item.get('name_en'), change.name)
+        costs = engine.costs.values
+        # The manual ledger supports a rank, but cannot distinguish charges or subtypes.
+        values = set()
+        if row['type'] == 'sell' and not (query.keys() - {'rank'}):
+            values = {costs[key] for name in names if name and (key := cost_key(name + suffix)) in costs}
+        if len(values) > 1:
+            raise ValueError('Для русского и английского названий указана разная себестоимость.')
+        change.advice = recommend(row, book, history, unit_cost=next(iter(values), None),
+                                  now=time.time(), own_name=client.username)
+        if change.advice['eligible']:
+            change.action = 'update'
+            change.body = {'platinum': _integer(change.advice['proposed_price'], 900000, 'Цена')}
+        return change, orders
+
     def _prepare(self, args):
         action = args.get('action')
         if not isinstance(action, str) or action not in ACTIONS:
@@ -221,6 +264,17 @@ class MarketOrders:
         client = engine.trade
         if not client.connected:
             raise MarketAuthError('Нет подтверждённой API-сессии Warframe Market')
+        if action == 'reprice':
+            change, orders = self._repricing(args)
+        else:
+            change, orders = self._manual_change(args, action)
+        row = change.order
+        if row['type'] == 'sell' and (change.action in ('create', 'update') or change.body.get('visible') is True):
+            self._check_stock(change, args, orders)
+        return change
+
+    def _manual_change(self, args, action):
+        client = self.engine.trade
         change = self._creation(args) if action == 'create' else None
         # Always read private, including hidden, orders immediately before deciding.
         orders = client.my_orders()
@@ -229,34 +283,42 @@ class MarketOrders:
                 raise ValueError('Ордер с таким вариантом уже есть. Проверь в том числе скрытые ордера.')
         else:
             change = self._existing(action, args, orders)
+        return change, orders
+
+    def _check_stock(self, change, args, orders):
+        engine = self.engine
         row = change.order
-        if row['type'] == 'sell' and (action in ('create', 'update') or change.body.get('visible') is True):
-            if change.catalog_item is None:
-                # The compact manifest can omit trading capabilities and rank limits.
-                change.catalog_item = engine.market_catalog.resolve({'item_id': row['itemId']})
-                if change.catalog_item.get('stale') or change.catalog_item.get('tradable') is not True:
-                    raise ValueError('Условия SELL не подтверждены. Открой предмет на WFM.')
-                # An order could change while the detail request was in flight.
-                orders = client.my_orders()
-                if self._existing(action, args, orders) != change:
-                    raise ValueError('Ордер изменился. Обнови список WFM.')
-            with engine.lock:
-                limit, reason = sell_capacity(engine, row['itemId'], _variant(row), orders,
-                                              exclude_id=row.get('id', ''), catalog_item=change.catalog_item)
-                if change.body.get('quantity', row['quantity']) > limit:
-                    raise ValueError(f'Лимит SELL — {limit} шт. {reason}')
-                change.available = limit
-                change.fingerprint = engine.snapshot.fingerprint
-        return change
+        if change.catalog_item is None:
+            # The compact manifest can omit trading capabilities and rank limits.
+            change.catalog_item = engine.market_catalog.resolve({'item_id': row['itemId']})
+            if change.catalog_item.get('stale') or change.catalog_item.get('tradable') is not True:
+                raise ValueError('Условия SELL не подтверждены. Открой предмет на WFM.')
+            # An order could change while the detail request was in flight.
+            orders = engine.trade.my_orders()
+            if self._existing(change.action, args, orders) != change:
+                raise ValueError('Ордер изменился. Обнови список WFM.')
+        with engine.lock:
+            limit, reason = sell_capacity(engine, row['itemId'], _variant(row), orders,
+                                          exclude_id=row.get('id', ''), catalog_item=change.catalog_item)
+            if change.body.get('quantity', row['quantity']) > limit:
+                raise ValueError(f'Лимит SELL — {limit} шт. {reason}')
+            change.available = limit
+            change.fingerprint = engine.snapshot.fingerprint
 
     def preview(self, args):
         client = self.engine.trade
         with self.engine._sales_lock, client.order_lock():
             self.pending = None
             change = self._prepare(args)
+            result = dict(summary=change.summary(), available=change.available)
+            if change.advice is not None:
+                result['advice'] = {**change.advice, 'side': change.order['type'],
+                                    'quantity': change.order['quantity']}
+                if not change.advice['eligible']:
+                    return result
             ticket = secrets.token_urlsafe(24)
             self.pending = (ticket, time.monotonic() + PREVIEW_TTL, client.session_revision, dict(args), change)
-            return dict(ticket=ticket, summary=change.summary(), available=change.available, expires_in=PREVIEW_TTL)
+            return dict(result, ticket=ticket, expires_in=PREVIEW_TTL)
 
     def confirm(self, args):
         client = self.engine.trade
@@ -269,6 +331,8 @@ class MarketOrders:
             if client.session_revision != revision or time.monotonic() >= expires:
                 raise ValueError('Подтверждение устарело. Проверь параметры заново.')
             change = self._prepare(request)
+            if change.advice != shown.advice:
+                raise ValueError('Рынок или себестоимость изменились. Рассчитай цену заново.')
             if change != shown or time.monotonic() >= expires:
                 raise ValueError('Ордер или остаток изменился. Проверь параметры заново.')
             return self._submit(change)

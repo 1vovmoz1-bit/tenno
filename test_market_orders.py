@@ -152,6 +152,101 @@ class MarketOrdersTests(unittest.TestCase):
         self.assertIs(result['mutation_confirmed'], True)
         self.assertIs(result['uncertain'], False)
 
+    def reprice_fixture(self, side='sell'):
+        from test_market_catalog import offer
+        from trade_analytics import CostBasis
+        self.engine.costs = CostBasis(self.folder / 'costs.json')
+        if side == 'sell':
+            self.inventory(10)
+        self.listed(side=side, platinum=32 if side == 'sell' else 10)
+        self.engine.orders_list({})
+        self.details.update(slug='prime_part', name_ru='Деталь Прайм', name_en='Prime Part',
+                            subtypes=[], subtype=None)
+        for key in ('rank', 'charges', 'amber_stars', 'cyan_stars'):
+            self.details[key] = self.details['max_' + key] = None
+        self.offers = [offer(kind, price, kind + str(i)) for kind, prices in
+                       [('sell', (20, 21, 22)), ('buy', (14, 13, 12))] for i, price in enumerate(prices)]
+        self.loader = Mock(return_value={'data': self.offers})
+        self.engine.public_order_market = PublicOrderMarket(loader=self.loader)
+        today = datetime.now(timezone.utc)
+        days = [dict(datetime=(today - timedelta(days=i)).isoformat(), median=18, volume=4)
+                for i in range(5)]
+        self.engine.market_history.statistics = Mock(return_value=(
+            time.time(), {'payload': {'statistics_closed': {'90days': days}}}, False))
+
+    def test_reprice_only_confirmed_price_patch_once_and_no_revenue(self):
+        self.reprice_fixture()
+        self.engine.dispatch('cost_set', {'name': 'Деталь Прайм', 'value': 23})
+        review = self.preview('reprice', id='mine')
+        self.assertIn('Деталь Прайм', review['summary'])
+        self.assertEqual(review['advice']['proposed_price'], 23)
+        self.assertEqual(review['advice']['expected_profit'], 0)
+        self.assertEqual(self.market.writes, [])
+        with self.assertRaises(ValueError):
+            self.engine.dispatch('market_confirm', dict(ticket=review['ticket'], confirmed=False))
+        self.assert_confirmed(self.confirm(review))
+        self.assertEqual(self.loader.call_count, 2)
+        self.assertEqual(self.market.writes, [('PATCH', '/order/mine', {'platinum': 23})])
+        self.engine.journal.add.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        self.assertNotIn('ticket', self.preview('reprice', id='mine'))
+        self.assertEqual(len(self.market.writes), 1)
+
+    def test_reprice_buy_no_inventory_no_retry_on_timeout(self):
+        self.reprice_fixture('buy')
+        review = self.preview('reprice', id='mine')
+        self.market.fault = 'timeout before applying'
+        self.assertTrue(self.confirm(review)['uncertain'])
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        self.assertEqual(self.market.writes, [('PATCH', '/order/mine', {'platinum': 14})])
+
+    def test_reprice_invalidates_ownership_price_variant_and_session(self):
+        self.reprice_fixture()
+        with self.assertRaises(ValueError):
+            self.preview('reprice', id='mine', platinum=1)
+        for field, value in [('rank', 1), ('platinum', 40), ('quantity', 5), ('itemId', 'other'),
+                             ('type', 'buy'), ('perTrade', 2), ('visible', False)]:
+            with self.subTest(field=field):
+                review = self.preview('reprice', id='mine')
+                with patch.dict(self.market.orders['mine'], {field: value}), self.assertRaises(ValueError):
+                    self.confirm(review)
+        review = self.preview('reprice', id='mine')
+        self.engine.trade.connect_with_token('new-session')
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        review = self.preview('reprice', id='mine')
+        self.market.orders.clear()
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        self.assertEqual(self.market.writes, [])
+
+    def test_reprice_rechecks_reserve_snapshot_cost_and_quotes(self):
+        self.reprice_fixture()
+        review = self.preview('reprice', id='mine')
+        self.reserve('part_key', manual=5)
+        with self.assertRaisesRegex(ValueError, 'Лимит SELL'):
+            self.confirm(review)
+        self.reserve('part_key', manual=1)
+        review = self.preview('reprice', id='mine')
+        self.engine.snapshot.fingerprint = 'different'
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        review = self.preview('reprice', id='mine')
+        self.engine.costs.set('Prime Part', 12)
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        review = self.preview('reprice', id='mine')
+        self.offers[0]['platinum'] = 19
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        review = self.preview('reprice', id='mine')
+        self.loader.side_effect = TimeoutError()
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        self.assertEqual(self.market.writes, [])
+
     def test_empty_inventory_from_cold_catalog_to_confirmed_buy_via_dispatch(self):
         # Only the WFM transports are fakes. Exercise the shared item and offer caches through IPC.
         row = dict(id='part', slug='prime_part', tags=['blueprint'],

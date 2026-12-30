@@ -1134,6 +1134,7 @@ class Engine:
                 'history':list(reversed(confirmed[-100:])),
                 'costs':self.costs.values}
 
+    @_serial_sales
     def cost(self, args):
         name = string(args.get('name'),160,'Предмет')
         value = self.costs.set(name,args.get('value'))
