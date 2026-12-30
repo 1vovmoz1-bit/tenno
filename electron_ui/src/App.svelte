@@ -1,5 +1,6 @@
 <script>
   import {fissureArt, runeArt} from './relic-art.mjs';
+  import {relicCardQuote} from './relic-card-quote.mjs';
   import {onMount,tick} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import {publishBlockReason,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
@@ -149,7 +150,6 @@
   const money=v=>v===null||v===undefined?'—':`${v} пл.`;
   const platinumIcon='./wukong/ui/platinum.png';
   const ducatIcon='./wukong/ui/ducats.png';
-  const rewardPlat=reward=>reward?.market?.sell!=null?reward.market.sell:null;
   // Mirror the overlay's unique highest sell price, using fresh OCR quotes only.
   const bestReward=$derived.by(()=>{
     const prices=relicMatches.map(row=>{
@@ -948,6 +948,7 @@
           {:else if relicContents?.rewards?.length}
             <div class="tenno-relic-rewards">
               {#each relicContents.rewards as reward,i}
+                {@const quote = relicCardQuote(reward.market, Math.max(clockNow, Date.now()/1000))}
                 <div class="tenno-relic-reward" class:tenno-relic-rare={reward.rarity==='Редкая'}>
                   {#if runeArt(reward)}<img width="30" height="30" src={runeArt(reward)} alt=""/>
                   {:else}<span class="tenno-relic-number">{i+1}</span>{/if}
@@ -955,9 +956,9 @@
                     <strong title={reward.name_en&&reward.name_en!==reward.name?reward.name_en:''}>{reward.name_ru||reward.name}</strong>
                     <small>{reward.rarity}</small>
                     <div class="tenno-relic-values">
-                      <span class="tenno-relic-value" title="Минимальная цена продажи на WFM">
+                      <span class="tenno-relic-value" title={quote.value !== null ? 'Минимальная цена продажи на WFM' : 'Нет подтверждённой свежей цены WFM'}>
                         <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="Платина"/>
-                        <b>{rewardPlat(reward)??'—'}</b>
+                        <b>{quote.value??'—'}</b>{#if quote.label}<small>{quote.label}</small>{/if}
                       </span>
                       <span class="tenno-relic-value" title="Стоимость обмена на дукаты">
                         <img class="tenno-currency-icon tenno-currency-icon-ducat" src={ducatIcon} alt="Дукаты"/>

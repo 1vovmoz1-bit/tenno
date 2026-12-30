@@ -66,6 +66,18 @@ class RequiemRelicTests(unittest.TestCase):
             self.assertIsNone(identity(name))
         self.assertIsNone(identity('', '/Lotus/Upgrades/Mods/Immortal/ImmortalOneMod'))
 
+    def test_non_requiem_ref_cannot_be_promoted_by_a_stale_label(self):
+        for ref in ('/Lotus/Types/Game/Projections/T1VoidProjectionCitrinePrimeABronze',
+                    '/Lotus/StoreItems/Types/Game/Projections/T1VoidProjectionCitrinePrimeABronze',
+                    '/Lotus/Upgrades/Mods/Immortal/ImmortalOneMod'):
+            for label in ('Requiem Eterna Relic', 'Реликвия Реквием IV (Сияющая)'):
+                with self.subTest(ref=ref, label=label):
+                    self.assertIsNone(identity(label, ref))
+        # Recover an independently parseable ordinary ref instead of using the mismatched name.
+        self.assertEqual(identity('Requiem Eterna Relic', '/Lotus/Types/Game/Projections/AxiA13Platinum'),
+                         {'tier': 'Axi', 'code': 'A13', 'state': 'Radiant'})
+        self.assertEqual(identity('Реквием Этерна')['state'], 'Unrefinable')
+
     def test_only_exact_wfcd_links_may_request_prices(self):
         engine = Engine.__new__(Engine)
         engine._item = lambda key: Item(key, 'MiscItems', PREFIX + 'OmniA', 1)

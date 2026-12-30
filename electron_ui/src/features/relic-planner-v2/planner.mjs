@@ -1,5 +1,6 @@
 // Only snapshot data enters this module. Chance is a percentage on input and
 // "wanted" is a probability on output. An option spends one of the owner's relics.
+import { relicQuoteTtl } from '../../relic-card-quote.mjs';
 export const grades = Object.freeze({
   Intact: 'Нетронутая', Exceptional: 'Исключительная',
   Flawless: 'Безупречная', Radiant: 'Сияющая',
@@ -47,7 +48,7 @@ export function matchesRelic(table, query) {
 }
 
 // Older snapshots predate price_ttl. Match relic_prices.PRICE_TTL for those.
-const defaultPriceTtl = 20 * 60;
+const defaultPriceTtl = relicQuoteTtl;
 
 function priceOf(prices, id, now, ttl) {
   const p = prices && Object.hasOwn(prices, id) ? prices[id] : null;

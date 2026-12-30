@@ -136,7 +136,9 @@ def identity(name: str, game_ref: str = '') -> dict | None:
         return {'tier': 'Requiem', 'code': found[0], 'state': found[1]} if found else None
     requiem = re.search(r'\b(?:Requiem|Реквием)\s+(I{1,3}|IV|Eterna|Этерна)\b', str(name), re.I)
     words = re.search(r'\b(Lith|Meso|Neo|Axi)\s+([A-Z]\d{1,4})\b', str(name), re.I)
-    if requiem:
+    # A translated name may lag an inventory sync. Only a missing game ref permits
+    # a name-only Requiem match; no other item can inherit its local drop table.
+    if requiem and not path:
         tier, code = 'Requiem', requiem[1].upper()
         if code in ('ETERNA', 'ЭТЕРНА'):
             return {'tier': tier, 'code': 'Eterna', 'state': 'Unrefinable'}
