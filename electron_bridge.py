@@ -39,7 +39,7 @@ from sales_planner import ReserveBook, SaleStock
 from market_stock import require_snapshot, sell_capacity, snapshot_issue
 from market_history import MarketHistory
 from trade_analytics import CostBasis, personal_report, closed_order_week
-from trade_center import TradeJournal, compatible_order
+from trade_center import TradeJournal, compatible_order, name_with_rank, canonical_item
 from trade_desk import TradeDesk, check_request
 from activity import ChatLogTail, native_toast
 from features.sessions_events.book import SessionBook
@@ -956,7 +956,25 @@ class Engine:
         return self._after_order_mutation('Ордер обновлён')
 
     @_serial_sales
-    def close_order(self, args):
+    def close_order(self, args, *, reviewed=None):
+        if reviewed is not None:
+            # MarketOrders consumed the one-use ticket under both locks.
+            # Its verified submit owns the single POST and wfm_changed entry.
+            result = self.market_orders._submit(reviewed)
+            if reviewed.inquiry or reviewed.exchange:
+                with self.lock:
+                    for row in self.desk.rows:
+                        if (row['id'] == reviewed.inquiry or
+                                (reviewed.exchange and row.get('exchange') == reviewed.exchange)):
+                            if result['mutation_confirmed']:
+                                row.update(closed=True, status='done', exchanged=reviewed.body['quantity'],
+                                           actual_total=reviewed.actual_total,
+                                           before=reviewed.before['quantity'],
+                                           remaining=reviewed.before['quantity'] - reviewed.body['quantity'])
+                            else:
+                                row['uncertain'] = True
+                            break
+            return result
         oid = string(args.get('id'), 128, 'ID ордера')
         qty = number(args.get('quantity'),1,9999,'Проданное количество')
         # UI explicit confirmation required; no silent auto-repeat after ambiguous failure.
@@ -1227,8 +1245,24 @@ class Engine:
         self._farm_world = result  # Last public feed only; the planner must never poll here.
         return result
 
+    def desk_preview(self, args):
+        if args.get('action') not in ('close', 'update', 'delete'):
+            raise ValueError('Действие недоступно.')
+        return self.market_orders.preview({**args, 'desk': True})
+
+    def market_confirm(self, args):
+        result = self.market_orders.confirm(args)
+        packet = {key: result[key] for key in ('orders', 'state') if key in result}
+        if result.get('uncertain'):
+            packet['refresh_warning'] = result['message']
+        send({'event': 'orders_changed', 'value': packet})
+        return result
+
     def _incoming(self, whisper):
-        row = self.desk.receive(whisper)
+        with self.lock:
+            if whisper.event_id and any(r.get('event_id') == whisper.event_id for r in self.desk.rows):
+                return
+            row = self.desk.receive(whisper)
         send({'event': 'wfm_whisper', 'value': dict(row)})
         # Preserve the existing journal and post-trade suggestion, exactly once.
         oid = check_request(self, row)['order_id']
@@ -1512,8 +1546,30 @@ class Engine:
             send({'event':'notice','value':'Цели не обновлены. Обмен сохранён в торговом журнале.'})
         if saved is False:
             send({'event':'notice','value':'Обмен записан в журнал, но не удалось сохранить сессию.'})
-        send({'event':'game_trade','value':{'player':trade.player,'name':name,'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,'order_id':oid}})
-        if len(candidates)!=1 or not self.auto or not self.trade.connected:
+        primary = trade.event_id or f'{trade.token}:{trade.seen_at!r}'
+        # Link only one compatible request. A whisper never authorizes a write.
+        already_closed = False
+        if len(trade.items) == 1 and trade.side in ('sell', 'buy'):
+            item, rank = name_with_rank(name)
+            names = {item}
+            if oid:
+                names.update(canonical_item(n) for n in self._item_names(candidates[0][0]))
+            with self.lock:
+                requests = [r for r in self.desk.rows
+                            if r['sender'].casefold() == trade.player.casefold()
+                            and r['intent'] == ('buy' if trade.side == 'sell' else 'sell')
+                            and canonical_item(r['item']) in names
+                            and (rank is None or r['rank'] in (None, rank))
+                            and not r.get('exchange') and r['status'] != 'cancelled'
+                            and 0 <= time.time() - r['stamp'] <= 3600]
+                if oid:
+                    requests = [r for r in requests if self.desk.matches(r, oid)]
+                if len(requests) == 1:
+                    request = requests[0]
+                    already_closed = request.get('closed') or request.get('uncertain')
+                    request.update(exchange=primary, actual_total=amount, exchanged=trade.items[0][1])
+        send({'event':'game_trade','value':{'exchange':primary,'player':trade.player,'name':name,'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,'order_id':oid}})
+        if already_closed or len(candidates)!=1 or not self.auto or not self.trade.connected:
             return
         o,qty = candidates[0]
         now=time.time()
@@ -1542,7 +1598,7 @@ class Engine:
                'market_history':lambda a:self.market_history.read(a),
                'market_book':lambda a:self.market_orders.book(a),
                'market_preview':lambda a:self.market_orders.preview(a),
-               'market_confirm':lambda a:self.market_orders.confirm(a),
+               'market_confirm':self.market_confirm, 'desk_preview':self.desk_preview,
                'plan':self.plan, 'publish_prepared':self.publish_prepared,
                'stats':self.stats,'cost_set':self.cost,'market_week':self.market_week,
                'desk_foreground':lambda a:self.desk.foreground(a),'desk_restore':lambda a:self.desk.restore(a),

@@ -1,110 +1,254 @@
 <script>
   import {onMount} from 'svelte';
   const api=window.tradeDesk;
-  const labels={waiting:'Ожидает',done:'Выполнено',cancelled:'Отменено'};
-  const replies=['Сейчас приглашу','Минуту, я на миссии','Сколько штук нужно?','Уже продано'];
-  const time=stamp=>new Date(stamp*1000).toLocaleTimeString('ru-RU');
-  const variant=row=>[row.rank!=null?'Ранг '+row.rank:'',row.subtype,
-    row.charges!=null?'Заряды '+row.charges:''].filter(Boolean).join(' · ') || '—';
-  let rows=$state([]),id=$state(null),check=$state(null),note=$state(''),busy=$state(false);
-  let current=$derived(rows.find(row=>row.id===id));
-  let waiting=$derived(rows.filter(r=>r.status==='waiting').length);
-  let revision=0;
-  let loaded=$state(false);
-
-  async function load(next=id){
-    const token=++revision;
-    id=next;
-    check=null;
+  const labels={waiting:'Ожидает',done:'Готово',cancelled:'Отмена'};
+  const defaults={
+    RU:['Сейчас приглашу','Подожди минуту','На миссии','Уже продано','Сколько штук нужно?','Другая цена'],
+    EN:["I'll invite you now","Give me a minute","In a mission","Already sold","How many do you need?","Different price"]
+  };
+  const key='tenno.desk.replies.14';
+  function templates(){
     try{
-      const data=await api.view(next);
+      const data=JSON.parse(localStorage.getItem(key));
+      if(Object.keys(defaults).every(l=>data[l].length===6 && data[l].every(v=>typeof v==='string' && v.trim())))return data;
+    }catch{}
+    return structuredClone(defaults);
+  }
+  const name=o=>o?.name_ru||o?.display_name||o?.name_en||'Неизвестный предмет';
+  const variant=o=>[o.rank!=null?'Ранг '+o.rank:'',o.subtype_label||o.subtype,
+    o.charges!=null?'Заряды '+o.charges:'',o.amberStars!=null?'Янтарные '+o.amberStars:'',
+    o.cyanStars!=null?'Голубые '+o.cyanStars:''].filter(Boolean).join(' · ');
+  const side=o=>o.type==='sell'?'Продажа':'Покупка';
+  let data=$state.raw({rows:[],orders:[],candidates:[]}),note=$state(''),busy=$state(false);
+  let current=$derived(data.rows.find(r=>r.id===data.id)),order=$derived(data.orders.find(o=>o.id===data.selected));
+  let now=$state(Date.now()),settings=$state(false),lang=$state('RU'),replies=$state(templates());
+  let audio=$state({mode:'both',volume:100,custom:false,filename:''});
+  let search=$state(''),browse=$state(false),qty=$state(1),total=$state(),review=$state.raw(null);
+  let editing=$state(false);
+  let lot=$derived(order?.perTrade||1),expected=$derived(order && qty/lot*order.platinum);
+  let choices=$derived(data.orders.filter(o=>browse?
+    [o.name_en,o.name_ru,o.display_name,o.id,o.market_slug,variant(o)].join(' ').toLowerCase().includes(search.trim().toLowerCase()):
+    data.candidates.includes(o.id)));
+  let revision=0,pending='',loading=$state(false);
+  const error=e=>String(e.message||e).split('Error: ').at(-1);
+  function elapsed(stamp){
+    const sec=Math.max(0,Math.floor(now/1000-stamp));
+    return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');
+  }
+  async function load(id=null,oid='',manual=false){
+    const token=++revision;
+    review=null;note='';loading=true;
+    try{
+      const next=await api.view(id,oid,manual);
       if(token!==revision)return;
-      ({rows,id,check}=data);
-      loaded=true;
-      note='';
-    }catch{
-      if(token===revision)note='Не удалось проверить обращение. Повтори попытку.';
+      editing=false;data=next;
+      browse=!current&&!order;
+      search='';
+      qty=current?.exchanged||current?.quantity||lot;
+      total=current?.actual_total??expected;
+    }catch(e){if(token===revision)note=error(e);}
+    finally{if(token===revision)loading=false;}
+  }
+  function changed(event){
+    if(busy){if(!pending||event==='wfm_whisper')pending=event;return;}
+    if(event==='wfm_whisper')void load();
+    else void load(data.id,data.selected,!current);
+  }
+  async function run(fn){
+    if(busy)return;
+    busy=true;note='';
+    try{await fn();}catch(e){note=error(e);}
+    finally{
+      busy=false;
+      if(pending){
+        const msg=note,ev=pending;pending='';
+        await load(ev==='wfm_whisper'?null:data.id,ev==='wfm_whisper'?'':data.selected,ev!=='wfm_whisper'&&!current);
+        note=msg;
+      }
     }
   }
-  async function change(status){
-    const target=id;
-    busy=true;
-    try{
-      await api.status(target,status);
-      await load();
-    }catch{note='Не удалось сохранить статус обращения.';}
-    finally{busy=false;}
+  function preview(action){
+    const request={action,id:order.id,quantity:qty,platinum:order.platinum,expected:order,
+      actual_total:total,inquiry:current?.id,exchange:current?.exchange};
+    run(async()=>{review={...await api.preview(request),action};});
   }
-  async function copy(text){
-    try{
-      await api.copy(text);
-      note='Скопировано в буфер';
-    }catch{note='Буфер обмена недоступен';}
+  function confirm(){
+    const ticket=review.ticket;
+    review=null;
+    run(async()=>{
+      const result=await api.confirm(ticket);
+      if(!pending)await load(data.id,data.selected,!current);
+      note=result.message;
+    });
+  }
+  function copy(text){
+    run(async()=>{await api.copy(text);note='Скопировано в буфер';});
+  }
+  function reply(text){
+    const values={name:current.sender,item:(lang==='EN'?order?.name_en:order?.name_ru)||current.item||'?',qty:current.quantity||qty||'?'};
+    copy('/w '+current.sender+' '+text.replace(/\{(name|item|qty)\}/g,(_,k)=>values[k]));
+  }
+  function sound(action){
+    run(async()=>{
+      if(action==='save'&&Object.values(replies).flat().some(x=>!x.trim()))throw Error('Заполни все шаблоны.');
+      const result=await api.audio({action,...$state.snapshot(audio)});
+      if(action==='get')audio=result;
+      if(action==='choose'&&result.filename){audio.filename=result.filename;audio.custom=result.custom;}
+      if(action==='save'){localStorage.setItem(key,JSON.stringify(replies));settings=false;note='Настройки сохранены';}
+      if(action==='preview')note='Звук воспроизведён';
+    });
+  }
+  function toggle(){
+    review=null;settings=!settings;replies=templates();note='';
+    if(settings)sound('get');
   }
   onMount(()=>{
-    const off=api.onChange(()=>load());
+    const off=api.onChange(changed),timer=setInterval(()=>now=Date.now(),1000);
     void load();
-    return off;
+    return ()=>{off();clearInterval(timer);};
   });
 </script>
-
-<svelte:window onkeydown={e=>{if(e.key==='Escape'){e.preventDefault();api.close();}}}/>
+<svelte:window onkeydown={e=>{if(e.key==='Escape'){e.preventDefault();if(settings)toggle();else if(review)review=null;else api.close();}}}/>
 <div id="guide">
-  <main class="desk">
-    <header>
-      <div class="identity"><i class="regalia"></i>
-        <div><small>Tenno Trade <i></i> Warframe Market</small><h1 class="archive">Торговый стол</h1></div>
+ <main class="desk">
+  <header>
+    <div class="identity"><i class="regalia"></i>
+      <div><small>Tenno Trade <i></i> Warframe Market</small><h1 class="archive">Торговый стол</h1></div>
+    </div>
+    <div class="tools"><button disabled={busy} onclick={toggle}>{settings?'Назад':'Звук и ответы'}</button>
+    <button class="close" onclick={()=>api.close()}>Закрыть <kbd>Esc</kbd></button></div>
+  </header>
+  {#if settings}
+   <div class="preferences actions">
+    <section class="sheet">
+      <h2>Оповещения</h2>
+      <select aria-label="Режим уведомлений" bind:value={audio.mode}>
+        <option value="both">Звук + уведомление</option><option value="sound">Только звук</option>
+        <option value="banner">Только уведомление</option><option value="off">Выключено</option>
+      </select>
+      <select aria-label="Источник звука" bind:value={audio.custom}>
+        <option value={false}>Встроенный звук</option>
+        {#if audio.filename}<option value={true}>{audio.filename}</option>{/if}
+      </select>
+      <button disabled={busy} onclick={()=>sound('choose')}>Выбрать локальный WAV</button>
+      <label>Громкость · {audio.volume} %<input type="range" min="0" max="100" bind:value={audio.volume}/></label>
+      <button disabled={busy} onclick={()=>sound('preview')}>Прослушать</button>
+    </section>
+    <section class="sheet">
+      <div class="line"><h2>Шаблоны ответов</h2><button onclick={()=>lang=lang==='RU'?'EN':'RU'}>{lang}</button></div>
+      <small>{'{name} — игрок · {item} — предмет · {qty} — количество'}</small>
+      {#each defaults[lang] as label,i}
+        <input aria-label={label} maxlength="130" bind:value={replies[lang][i]}/>
+      {/each}
+      <div class="line"><button onclick={()=>replies[lang]=[...defaults[lang]]}>Сбросить {lang}</button>
+        <button class="primary" disabled={busy} onclick={()=>sound('save')}>Сохранить</button></div>
+    </section>
+   </div>
+  {:else}
+   <div class="columns" inert={busy||loading}>
+    <section class="matches">
+      <h2 class="section-title">Очередь <span>Ждут · {data.rows.filter(r=>r.status==='waiting').length}</span></h2>
+      <div class="inbox">
+        {#each data.rows as row (row.id)}
+          <button aria-pressed={data.id===row.id} onclick={()=>load(row.id)}>
+            <strong>{row.sender}</strong><time>{row.status==='waiting'?elapsed(row.stamp):''}</time>
+            <span title={row.item}>{row.item||'Товар неизвестен'}</span>
+            <small class={row.status}>{labels[row.status]}</small>
+          </button>
+        {:else}<p class="blank">Нет обращений</p>{/each}
       </div>
-      <button class="close" onclick={()=>api.close()}>Закрыть <kbd>Esc</kbd></button>
-    </header>
-    <div class="columns">
-      <section class="matches">
-        <h2 class="section-title">Входящие <span>Ждут ответа · {waiting}</span></h2>
-        <div class="inbox">
-          {#each rows as row (row.id)}
-            <button aria-pressed={id===row.id} onclick={()=>load(row.id)}>
-              <strong>{row.sender}</strong><time>{time(row.stamp)}</time>
-              <span>{row.item||'Товар неизвестен'}</span>
-              <small class={row.status}>{labels[row.status]}</small>
+      <button class="all" onclick={()=>load(null,'',true)}>Мои ордера · {data.orders.length}</button>
+    </section>
+    <section class="sheet">
+      {#if browse}
+        <input type="search" placeholder="Поиск по ордерам · RU / EN" aria-label="Поиск по ордерам" bind:value={search}/>
+      {:else if current}
+        <div class="line buyer"><strong>{current.sender}</strong><button onclick={()=>copy('/invite '+current.sender)}>Пригласить</button></div>
+        <div class="whisper" title={current.item}>{current.quantity?current.quantity+' шт.':'Уточни количество'} · {current.price?current.price+' пл./шт.':'Цена не указана'} {variant(current)?' · '+variant(current):''}</div>
+      {/if}
+      {#if !order && current?.closed}
+        <h2>{current.item}</h2><p class="verified">Ордер закрыт</p>
+      {:else if order}
+        <h2 title={name(order)}>{name(order)}</h2>
+        <div class="meta">{side(order)} · {order.platinum??'—'} пл. за {lot} шт. {variant(order)?' · '+variant(order):''}{order.visible===false?' · Скрыт':''}</div>
+        <dl>
+          <div><dt>В ордере</dt><dd>{order.quantity}</dd></div>
+          <div title={data.stock?.reason}><dt>Доступно</dt><dd>{data.stock?.available??'—'}</dd></div>
+          <div><dt>Резерв</dt><dd>{data.stock?.reserved??'—'}</dd></div>
+        </dl>
+        {#if data.reason}<p class="result">{data.reason}</p>
+        {:else if data.stock?.available==null && data.stock?.reason && !current?.closed}
+          <small>{current?.exchange?'Остаток обновится после синхронизации.':data.stock.reason}</small>
+        {/if}
+        {#if data.candidates.length>1 && !current?.closed}<button class="switch" onclick={()=>load(current.id)}>Другой вариант</button>{/if}
+      {:else}
+        {#if !browse}<p class="result">{data.reason||'Выбери ордер'}</p>{/if}
+        <div class="options" class:variants={!browse}>
+          {#each choices as o}
+            <button title={'№ '+o.id} onclick={()=>load(data.id,o.id,browse)}><strong>{name(o)}</strong> · {o.quantity} шт. <small>№ {o.id.slice(-6)}</small><br/>
+              {side(o)} · {o.platinum??'—'} пл. / {o.perTrade||1} шт. {variant(o)} {o.visible===false?' · Скрыт':''}
             </button>
-          {:else}
-            <p class="blank">{loaded?'Обращений пока нет':'Загружаю обращения…'}</p>
+          {:else}<p>{browse?'Нет ордеров. Обнови список WFM.':'Нет подходящих ордеров'}</p>{/each}
+        </div>
+      {/if}
+      {#if current}
+       <div class="actions">
+        <h3>Скопировать ответ <button onclick={()=>lang=lang==='RU'?'EN':'RU'}>{lang}</button></h3>
+        <div class="replies">
+          {#each replies[lang] as text}<button title={text} onclick={()=>reply(text)}>{text}</button>{/each}
+        </div>
+        <div class="states">
+          {#each Object.entries(labels) as [key,label]}
+            <button class={key} aria-pressed={current.status===key} disabled={current.closed} onclick={()=>run(async()=>{await api.status(current.id,key);await load(current.id,data.selected);})}>{label}</button>
           {/each}
         </div>
-      </section>
-      <section class="sheet">
-        {#if current}
-          <div class="buyer"><strong>{current.sender}</strong><time>{time(current.stamp)}</time></div>
-          <h2>{current.item||'Товар неизвестен'}</h2>
-          <dl>
-            <div><dt>Вариант</dt><dd>{variant(current)}</dd></div>
-            <div><dt>Цена за шт.</dt><dd>{current.price ? current.price+' пл.' : '—'}</dd></div>
-            <div><dt>Запрос</dt><dd>{current.quantity ? current.quantity+' шт.' : '—'}</dd></div>
-            <div><dt>Свободно</dt><dd>{check?.available!=null ? check.available+' шт.' : '—'}</dd></div>
-          </dl>
-          <p class="result" class:verified={check?.matched}>
-            {#if check?.matched}Ордер совпадает · {check.lot_price} пл. за {check.lot} шт. · в ордере {check.listed} шт.
-            {:else if check}{check.reason}
-            {:else}{note||'Сверяю с ордерами…'}{/if}
-          </p>
-          <div class="actions">
-            <h3>Скопировать ответ</h3>
-            <div class="replies">
-              {#each replies as text}<button onclick={()=>copy(text)}>{text}</button>{/each}
-            </div>
-            <h3>Статус обращения</h3>
-            <div class="states">
-              {#each Object.entries(labels) as [key,label]}
-                <button class={key} aria-pressed={current.status===key} disabled={busy} onclick={()=>change(key)}>{label}</button>
-              {/each}
-            </div>
-          </div>
+       </div>
+      {/if}
+    </section>
+    <section class="sheet actions deal">
+      {#if current?.closed}
+        <h2>Ордер учтён</h2>
+        <p class="verified">WFM подтвердил обмен</p>
+        <p>{current.exchanged} шт. · {current.actual_total} пл.</p>
+        <div class="line balance"><span>Остаток</span><strong>{current.before} → {current.remaining}</strong></div>
+        <p>{current.exchange?'Обмен уже записан в EE.log.':'В статистику попадёт только подтверждённый обмен из EE.log.'}</p>
+        <p>Для обновления инвентаря запусти синхронизацию.</p>
+        <button onclick={()=>load(null,'',true)}>Мои ордера</button>
+      {:else if current?.uncertain}
+        <h2>Проверь WFM</h2>
+        <p class="result">Результат не подтверждён. Сверь остаток и историю на WFM. Запрос не повторялся.</p>
+      {:else if review}
+        <h2>Проверка</h2>
+        <p class="summary">{review.summary}</p>
+        {#if review.action==='close'}<div class="line balance"><span>Остаток</span><strong>{order.quantity} → {order.quantity-qty}</strong></div>{/if}
+        <button class="primary" onclick={confirm}>Подтвердить</button>
+        <button onclick={()=>review=null}>Назад</button>
+      {:else if order}
+        {#if editing}
+          <h2>Количество</h2>
+          <label>Новый остаток<input type="number" min="1" step={lot} bind:value={qty}/></label>
+          <p>В ордере сейчас · {order.quantity} шт.</p>
+          <p>Цена остаётся прежней. Продажа не записывается.</p>
+          <button class="primary" disabled={!Number.isInteger(qty)||qty<1||qty%lot!==0||qty===order.quantity} onclick={()=>preview('update')}>Проверить</button>
         {:else}
-          <p class="blank">{note||'Здесь появятся запросы из игрового чата с меткой (warframe.market).'}</p>
+        <h2>Сделка</h2>
+        {#if current?.exchange}<p class="verified">Учтено в EE.log</p>{/if}
+        <label>Количество<input type="number" min="1" step={lot} bind:value={qty} disabled={!!current?.exchange} oninput={e=>total=Number(e.currentTarget.value)/lot*order.platinum}/></label>
+        <label>Итого за обмен, пл.<input type="number" min="1" bind:value={total} disabled={!!current?.exchange}/></label>
+        <div class="line balance"><span>Остаток</span><strong>{order.quantity} → {qty>0&&qty<=order.quantity?order.quantity-qty:'—'}</strong></div>
+        {#if total!==expected}<small class="result">На WFM · {expected||'—'} пл.</small>{/if}
+        <button class="primary" disabled={!Number.isInteger(total)||total<1||!Number.isInteger(qty)||qty<1||qty>order.quantity||qty%lot!==0} onclick={()=>preview('close')}>
+          {order.type==='sell'?'Продано':'Куплено'}</button>
+        <h3>Без сделки</h3>
         {/if}
-      </section>
-    </div>
-    <footer><span role="status">{note||'Ответы копируются в буфер. Отправка вручную.'}</span>
-      <button title="По последнему загруженному списку своих ордеров" onclick={()=>load()}>Сверить ещё раз</button></footer>
-  </main>
+        <button onclick={()=>{editing=!editing;qty=editing?order.quantity:current?.exchanged||current?.quantity||lot;total=current?.actual_total??expected;}}>{editing?'К сделке':'Изменить количество'}</button>
+        <button class="remove" onclick={()=>preview('delete')}>Снять ордер</button>
+      {:else}<p class="blank">Выбери ордер для сделки</p>{/if}
+    </section>
+   </div>
+  {/if}
+  <footer><span role="status" title={note}>{busy?'Проверяю…':note||'Команды копируются в буфер. Отправка вручную.'}</span>
+    {#if !settings}<button disabled={busy} onclick={()=>run(async()=>{await api.refresh();await load(data.id,data.selected,!current);note='Ордера обновлены';})}>Обновить WFM</button>{/if}
+  </footer>
+ </main>
 </div>

@@ -101,7 +101,7 @@ class GuideWindow {
         return {action:'deny'};
       });
       win.webContents.on('will-navigate', event => event.preventDefault());
-      win.once('blur',()=>{ if (this.win===win) this.close(); });
+      win.on('blur',()=>{ if (this.win===win && this.modalPicker!==win) this.close(); });
       win.once('closed',()=>{ if (this.win===win) { this.win=null; this.generation++; } });
       await this.load(win);
       // A slow file load or Python request must never summon the guide over an Alt+Tab.

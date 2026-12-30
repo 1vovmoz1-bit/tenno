@@ -38,7 +38,10 @@ app.whenReady().then(async()=>{
     const check=id==='1'?{available:1,reason:'Цена в ордере — 40 пл. за 1 шт.'}:
       id==='2'?{reason:'Уточни цену за штуку. Уточни количество.'}:
       {matched:true,lot:1,lot_price:12,listed:3,available:3};
-    return {rows,id:id||'0',check};
+    const item=rows[Number(id||0)];
+    const order={id:'mine',type:'sell',name_ru:item.item,rank:item.rank,quantity:5,platinum:check.lot_price||40};
+    return {rows,id:item.id,check,orders:[order],stock:{available:check.available,reserved:0},
+      selected:'mine',candidates:['mine'],reason:check.reason};
   }};
   let clipboard='';
   const desk=createDesk({BrowserWindow,engine,screen:{screenToDipRect:(_,r)=>r},
@@ -54,12 +57,12 @@ app.whenReady().then(async()=>{
     fs.writeFileSync(path.join(folder,name+'.png'),image.toPNG());
     console.log(name,image.getSize(),await js(`[...document.querySelectorAll('.sheet,main')].map(e=>[e.clientHeight,e.scrollHeight,e.clientWidth,e.scrollWidth])`));
   };
-  for(let i=0;i<60 && !await js("!!document.querySelector('.verified')");i++)await wait(50);
+  for(let i=0;i<60 && !await js("!!document.querySelector('.deal .primary')");i++)await wait(50);
   await capture('trade-desk');
-  assert.match(await js('document.body.innerText'),/Ордер совпадает/);
+  assert.match(await js('document.body.innerText'),/5 → 3/);
   await js("document.querySelector('.replies button').click()");
   await wait(100);
-  assert.equal(clipboard,'Сейчас приглашу');
+  assert.equal(clipboard,'/w Nova_Orion Сейчас приглашу');
   await js("document.querySelector('.states .done').click()");
   await wait(100);
   assert.equal(rows[0].status,'done');

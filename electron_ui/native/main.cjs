@@ -3,6 +3,7 @@ const {app,BrowserWindow,ipcMain,screen,dialog,session,shell,Menu,protocol,net,g
 const path=require('node:path');
 const {createDesk,registerDesk}=require('./trade-desk.cjs');
 const {tradeSoundPath,playTradeAudio}=require('./trade-notification.cjs');
+const {createTradeAudio,createTradeDelivery,chooseTradeWave}=require('./trade-audio.cjs');
 const {currencyIconUrls}=require('./relic-currency-assets.cjs');
 const {relicLayout,relicSession}=require('./relic-layout.cjs');
 const rewardSession=relicSession();
@@ -23,7 +24,8 @@ protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard
 let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, gameInfoOverlay, gameInfoTimer, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
-let tradeSoundActive=false;
+let tradeAudio,tradeSoundActive=false;
+const tradeDelivery=createTradeDelivery();
 let worldOverlayWindow=null,worldOverlayTimer=null,worldFocusTimer=null,worldOverlayBusy=false;
 let lastWorldState=null,lastWorldReceived=0;
 const legacyProfileBlock=()=>path.join(app.getPath('userData'),'legacy-webview2-logout.flag');
@@ -364,31 +366,38 @@ function showRelicOverlay(payload){
     relicOverlayTimer=setTimeout(()=>{if(relicOverlay===win)hideRelicOverlay();},12500);
   }catch(err){emit('health',{state:'Оверлей реликвий: '+err.message});}
 }
+async function playTradeSound({custom,volume},preview=false,pending=''){
+  if(!volume)return;
+  // Incoming whispers and the manual preview share a single native player.
+  if(tradeSoundActive){
+    diag.append('trade_audio',{result:'skipped_while_playing'});
+    if(preview)throw new Error('Дождись окончания звука.');
+    return;
+  }
+  tradeSoundActive=true;
+  const audioPath=custom?(pending||tradeAudio.file()):tradeSoundPath(__dirname,app.isPackaged);
+  try{
+    await playTradeAudio(audioPath,{volume,custom});
+    diag.append('trade_audio',{result:'completed',file_exists:true});
+  }catch(err){
+    diag.append('trade_audio',{result:'failed',error_type:String(err?.code||err?.message||'Error').slice(0,75),
+      file_exists:fs.existsSync(audioPath)});
+    throw new Error('Windows не воспроизвёл уведомление. Открой диагностику для причины.');
+  }finally{tradeSoundActive=false;}
+}
 function alertTrade(payload,isTest=false){
+  const settings=tradeAudio.get();
+  const delivery=tradeDelivery(payload.id,settings.mode,isTest);
+  if(!delivery)return;
   const title=isTest?'Проверка TENNO TRADE':'Торговое сообщение WFM';
   const body=isTest?'Проверка звука и уведомления':`${payload.sender}: ${payload.item?payload.item+(payload.price?' · '+payload.price+' пл.':''):'Новое торговое обращение'}`;
-  const message={...payload,title,body,test:isTest,
+  const message={...payload,title,body,test:isTest,banner:delivery.banner,
     deskKey:shortcuts.desk.active?shortcuts.desk.key.replace('Control','Ctrl'):''};
+  // Always refresh the journal, including in silent mode.
   emit('trade',message);
-  if(!desk.win)overlayMessage(message);
-  // Exactly one OS-level WAV, independent of Chromium's background autoplay.
-  // Consecutive WFM messages never layer sounds over each other.
-  if(!tradeSoundActive){
-    tradeSoundActive=true;
-    const audioPath=tradeSoundPath(__dirname,app.isPackaged);
-    void playTradeAudio(audioPath)
-      .then(()=>diag.append('trade_audio',{result:'completed',file_exists:true}))
-      .catch(err=>{
-        diag.append('trade_audio',{result:'failed',error_type:String(err?.message||'Error').slice(0,75),
-          file_exists:fs.existsSync(audioPath)});
-        emit('notice','Windows не воспроизвёл уведомление. Открой диагностику для причины.');
-      })
-      .finally(()=>{tradeSoundActive=false;});
-  }else{
-    diag.append('trade_audio',{result:'skipped_while_playing'});
-  }
-  // The dedicated game banner owns the visual and the sound. Native Windows
-  // notifications are intentionally not emitted: they duplicated the banner.
+  if(delivery.banner&&!desk.win)overlayMessage(message);
+  if(delivery.sound)void playTradeSound(settings).catch(err=>emit('notice',err.message));
+  return true;
 }
 function openWindow(){
   mainWindow=new BrowserWindow({width:1480,height:890,minWidth:1080,minHeight:680,
@@ -600,6 +609,13 @@ app.whenReady().then(()=>{
   });
   initMarketAuth();
   registerDesk(ipcMain,desk,engine,clipboard);
+  tradeAudio=createTradeAudio(app.getPath('userData'),{
+    choose:()=>chooseTradeWave(desk,dialog),preview:(settings,pending)=>playTradeSound(settings,true,pending)
+  });
+  ipcMain.handle('desk-audio',(event,request)=>{
+    if(!desk.owns(event.sender))throw new Error('Нет доступа');
+    return tradeAudio.handle(request);
+  });
   ipcMain.handle('health',()=>logHealth);
   ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
   // Only accept a paint acknowledgement for the current renderer and a
@@ -692,12 +708,12 @@ app.whenReady().then(()=>{
       emit('health',logHealth);
       return;
     }
-    if(['wfm_whisper','game_trade','orders_changed','inventory_changed'].includes(event.event)
-       && desk.win && !desk.win.isDestroyed())desk.win.webContents.send('desk-change');
     if(event.event==='wfm_whisper'){
-      alertTrade({...event.value,timestamp:new Date(event.value.stamp*1000).toISOString()});
-      return;
+      if(!alertTrade({...event.value,timestamp:new Date(event.value.stamp*1000).toISOString()}))return;
     }
+    if(['wfm_whisper','game_trade','orders_changed','inventory_changed'].includes(event.event)
+       && desk.win && !desk.win.isDestroyed())desk.win.webContents.send('desk-change',event.event);
+    if(event.event==='wfm_whisper')return;
     emit('backend',event);
     if(event.event==='relic' && Array.isArray(event.value?.matches)){
       void desk.dismiss();

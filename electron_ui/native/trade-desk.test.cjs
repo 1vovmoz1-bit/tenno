@@ -93,3 +93,20 @@ test('the Electron entry point never starts a second whisper watcher',()=>{
   assert.doesNotMatch(main,/TradeLogWatcher|watcher\.start\(|request\('inquiry'/);
   assert.match(main,/event\.event==='wfm_whisper'/);
 });
+
+test('desk only exposes scoped review then a ticket, never a caller-selected command',async()=>{
+  const {desk,handlers,calls}=fixture();
+  await desk.toggle();
+  const event={sender:desk.win.webContents};
+  const action={action:'close',id:'mine',quantity:2,actual_total:24};
+  for(const name of ['preview','confirm','refresh','view'])
+    assert.throws(()=>handlers['desk-'+name]({sender:{}},action),/Нет доступа/);
+  await handlers['desk-view'](event,'row','mine',false);
+  await handlers['desk-preview'](event,action);
+  await handlers['desk-confirm'](event,'one-use');
+  assert.deepEqual(calls.slice(2),[
+    {command:'desk_view',args:{id:'row',order_id:'mine',manual:false}},
+    {command:'desk_preview',args:action},
+    {command:'market_confirm',args:{ticket:'one-use',confirmed:true}}
+  ]);
+});

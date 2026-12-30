@@ -13,6 +13,7 @@ from electron_bridge import Engine
 from features.sessions_events.book import SessionBook
 from trade_analytics import CostBasis
 from trade_center import TradeExchange, TradeJournal
+from trade_desk import TradeDesk
 
 
 class Sessions(unittest.TestCase):
@@ -30,6 +31,7 @@ class Sessions(unittest.TestCase):
         self.engine = Engine.__new__(Engine)
         self.engine._order_rows = lambda: []
         self.engine.lock = RLock()
+        self.engine.desk = TradeDesk(self.engine)
         self.engine._invalidate_sales = Mock()
         self.engine.auto = False
         sending = patch('electron_bridge.send')
