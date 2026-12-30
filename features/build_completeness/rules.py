@@ -7,15 +7,25 @@ from item_metadata import _normalized_ref
 
 POLARITIES = {'madurai', 'vazarin', 'naramon', 'zenurik', 'unairu', 'penjaga', 'umbra'}
 SPECIAL = {'aura', 'stance'}
-PRODUCTS = {'Warframes': ('Suits', {'Warframe'}), 'Melee': ('Melee', {'Melee'}),
+PRODUCTS = {'Pets': ('KubrowPets', {'Pets'}), 'Sentinels': ('Sentinels', {'Sentinel'}),
+            'Warframes': ('Suits', {'Warframe'}), 'Melee': ('Melee', {'Melee'}),
             'Primary': ('LongGuns', {'Rifle', 'Shotgun', 'Sniper', 'Bow', 'Launcher'}),
             'Secondary': ('Pistols', {'Pistol', 'Dual Pistols', 'Throwing'})}
 # Only IDs in the independent export can supply build rules. No name-based
 # inference of level caps, stance or trigger restrictions.
 _INDEX = json.loads(Path(__file__).with_name('compatibility.json').read_text(encoding='utf-8'))
-_GROUP = {'AURA': 'Warframes', 'WARFRAME': 'Warframes', 'PRIMARY': 'Primary',
+_GROUP = {'COMPANION': 'Companions', 'AURA': 'Warframes', 'WARFRAME': 'Warframes', 'PRIMARY': 'Primary',
           'SECONDARY': 'Secondary', 'MELEE': 'Melee', 'STANCE': 'Melee'}
+# PvP asset paths include some official PvE conversions (notably Update 27.4).
+PVE_CONVERSIONS = {
+    'rumbled', 'power of three', 'deceptive bond', 'singularity', 'recharge barrier', 'purging slash',
+    'ambush optics', 'brain storm', 'directed convergence', 'focused acceleration', 'shrapnel rounds',
+    'skull shots', 'double tap', "mesa's waltz", 'prism guard', 'eject magazine', 'tactical reload',
+    'lock and load', 'hysterical fixation',
+}
 FAMILIES = {
+    'loyal retriever': 'retriever', 'prosperous retriever': 'retriever', 'resourceful retriever': 'retriever',
+    'link vitality': 'enhanced vitality', 'link fiber': 'metal fiber', 'link redirection': 'calculated redirection',
     'split flights': 'split chamber', 'galvanized reflex': 'reflex coil',
     'umbral fiber': 'steel fiber', 'precision intensify': 'intensify',
     'sacrificial pressure': 'pressure point', 'sacrificial steel': 'true steel',
@@ -44,7 +54,19 @@ def equipment_rules(row):
     accepts = {name, base, re.sub(r'^(kuva |tenet |coda |prisma |mk1-)', '', base)}
     tags = record[2]
     sockets = ['exilus']
-    if category == 'Warframes':
+    if category in ('Pets', 'Sentinels'):
+        accepts.add('companion')
+        sockets = ['normal', 'normal']
+        if category == 'Sentinels':
+            accepts.update(('robotic', 'sentinel'))
+        else:
+            accepts.add('beast')
+            species = 'helminth' if name == 'helminth charger' else name.split()[-1]
+            if species in ('kavat', 'kubrow', 'predasite', 'vulpaphyla', 'helminth'):
+                accepts.add(species)
+                tags = [*tags, species.upper() + '_MOD']
+        category = 'Companions'
+    elif category == 'Warframes':
         accepts.update(('warframe', 'aura'))
         sockets.insert(0, 'aura')
         # Jade's passive The Anointed, Update 36.
@@ -74,7 +96,7 @@ def equipment_rules(row):
 
 def mod_rules(row):
     kind, compat = row.get('type'), row.get('compatName')
-    if kind not in ('Warframe Mod', 'Primary Mod', 'Secondary Mod', 'Shotgun Mod', 'Melee Mod', 'Stance Mod'):
+    if kind not in ('Companion Mod', 'Warframe Mod', 'Primary Mod', 'Secondary Mod', 'Shotgun Mod', 'Melee Mod', 'Stance Mod'):
         return {}
     if not compat or not row.get('name') or row.get('excludeFromCodex') or compat in ('Parazon', 'Unique'):
         return {}
@@ -84,6 +106,8 @@ def mod_rules(row):
         return {}
     group, requires, excludes = record
     fits = compat.casefold().removesuffix(' (no aoe)')
+    if (group == 'COMPANION') != (kind == 'Companion Mod'):
+        return {}
     if group == 'STANCE' and not requires:
         return {}
     if group in ('STANCE', 'MELEE') and any(t.endswith('_STANCE') for t in requires):
@@ -91,6 +115,8 @@ def mod_rules(row):
     if 'SNIPER_AMMO' in requires:
         fits = 'primary'
     name = row['name'].casefold()
+    if 'pvp' in ref and name not in PVE_CONVERSIONS:
+        return {}
     family = FAMILIES.get(name, re.sub(r'^(primed|archon|umbral|amalgam) ', '', name))
     if fits == 'tome':
         # Whispers in the Walls allows one Canticle and one Invocation.
@@ -98,7 +124,7 @@ def mod_rules(row):
         if family not in ('canticle', 'invocation'):
             return {}
     if group == 'WARFRAME' and re.search(r'augment(two|three)?card$', ref):
-        family = re.sub(r'augment(two|three)?card$', 'augment', ref)
+        family = re.sub(r'augment(two|three)?card$', 'augment', ref.replace('pvpaugment', 'augment'))
     socket = ('aura' if group == 'AURA' else 'stance' if group == 'STANCE' else
               'utility' if row.get('isUtility') or row.get('isExilus') else 'normal')
     return dict(fits=fits, family=family, socket=socket, group=_GROUP[group],
@@ -106,7 +132,10 @@ def mod_rules(row):
 
 
 def compatible(item, mod, socket):
-    if not mod.get('fits') or mod.get('group') != item['group'] or mod['fits'] not in item['accepts']:
+    if (not mod.get('fits') or not mod.get('family') or not item.get('group')
+            or mod.get('group') != item['group'] or mod['fits'] not in item.get('accepts', ())
+            or not isinstance(item.get('tags'), list) or not isinstance(mod.get('requires'), list)
+            or not isinstance(mod.get('excludes'), list)):
         return False
     if mod['requires'] and not set(mod['requires']).intersection(item['tags']):
         return False

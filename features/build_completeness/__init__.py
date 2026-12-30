@@ -20,6 +20,7 @@ from item_names import localized_names
 from mod_localization import load_mod_russian
 
 _EQUIPMENT = {k: v for k, v in _SECTIONS.items() if v in EQUIPMENT_SECTIONS}
+_EQUIPMENT['Pets'] = 'KubrowPets'
 _EQUIPMENT['Sentinels'] = 'Sentinels'
 _MODS = ('RawUpgrades', 'Upgrades')
 PAGE_CHARS = 140_000
@@ -176,9 +177,9 @@ def build_snapshot(engine, *, selected=None, farm=False):
                 continue  # Charges and individual Rivens are not fusion ranks.
             visual = mod_display_metadata(probe, market, art)
             row.update({k: v for k, v in visual.items() if not row.get(k)})
-        if market.get('setRoot'):
-            market = {}  # A WFM bundle can share gameRef with the assembled equipment.
-        names = localized_names(translations.get(key), row, market, *copies[key], fallback='')
+        if category == 'Pets' or market.get('setRoot') or str(market.get('slug', '')).endswith('_set'):
+            market = {}  # Imprints and bundles can share a gameRef with assembled equipment.
+        names = localized_names(translations.get(key), {'name_en': row.get('name')}, row, market, *copies[key], fallback='')
         if not names['name']:
             continue
         limit = _integer(row.get('fusionLimit'), 15)

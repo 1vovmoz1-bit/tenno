@@ -86,7 +86,7 @@ def _read_data(category: str, *, directory: Path, refresh: bool, upgrade_missing
                         row[media_field] = value[:80]
                     elif type(value) is int and media_field in ('baseDrain', 'fusionLimit') and 0 <= value <= 100:
                         row[media_field] = value
-                if category in ('Warframes', 'Primary', 'Secondary', 'Melee', 'Mods'):
+                if category in ('Warframes', 'Primary', 'Secondary', 'Melee', 'Pets', 'Sentinels', 'Mods'):
                     for field in ('compatName', 'productCategory'):
                         if isinstance(item.get(field), str):
                             row[field] = item[field][:100]

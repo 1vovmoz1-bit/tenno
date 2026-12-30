@@ -5,7 +5,7 @@
   import {call} from '../planning-bridge.mjs';
   import {evaluate} from './engine.mjs';
   import {polarities, newSlot, newBuild, maxBytes, exportBuild, importBuild, openLibrary,
-          compatible, socketAt, validate, loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
+          compatible, placement, libraryCards, socketAt, validate, loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
   import {describeSlot} from './details.mjs';
   import LibraryShelf from './LibraryShelf.svelte';
   import BuildCard from './BuildCard.svelte';
@@ -38,15 +38,22 @@
   }
   const catalog=$derived(new Map(snapshot.items.map(item=>[item.id,item])));
   const equipment=$derived(catalog.get(gear?.id));
-  const destination=$derived(!gear ? -1 : !selected?.id ? position :
-    Array.from({length:8+(equipment?.sockets?.length ?? 0)},(_,i)=>i).find(i=>!gear.slots[i]?.id) ?? -1);
-  const families=$derived(new Set((gear?.slots ?? []).map(slot=>catalog.get(slot.id)?.family)));
+  let replacing=$state(false);
+  const mismatch=$derived(loading ? [] : (gear?.slots ?? []).flatMap((slot,i)=>
+    slot.id && !compatible(equipment,catalog.get(slot.id),i) ? [i] : []));
+  function detachMismatch() {
+    for(const i of mismatch) gear.slots[i]={...newSlot(),polarity:gear.slots[i].polarity};
+    gear.slots.length=Math.min(gear.slots.length,8+(equipment?.sockets?.length ?? 0));
+    position=0;
+    changed();
+  }
   function allowed(row) {
     if (row?.kind!==mode) return false;
     if (mode==='equipment') return row.accepts?.length && !draft.equipment.some(g=>g.id===row.id);
-    return destination>=0 && compatible(equipment,row,destination) && !families.has(row.family);
+    return placement(equipment,gear,row,catalog,position)>=0;
   }
-  const options=$derived(snapshot.items.filter(allowed)
+  const cards=$derived(libraryCards(snapshot.items));
+  const options=$derived(cards.filter(allowed)
     .sort((a,b)=>name(a).localeCompare(name(b),'ru')));
   const filtered=$derived(searchCollection(options,query));
   const report=$derived(evaluate(draft,snapshot,now));
@@ -110,8 +117,14 @@
   });
 
   function section(value) {
-    mode=value; query=''; limit=40;
+    replacing=false; mode=value; query=''; limit=40;
     shelf?.scrollTo(0,0);
+  }
+  function toggleReplacement() {
+    const next=!replacing;
+    section('equipment');
+    replacing=next;
+    input.focus();
   }
   function focusGear(i) {
     group=i;
@@ -148,17 +161,33 @@
     } catch(e) {message=e.name==='Error'?e.message:'Сохранение недоступно. Экспортируй билд в JSON.'; return false;}
     finally {saving=false;}
   }
-  function add(item) {
+  function dropMod(event,i) {
+    event.preventDefault();
+    const id=event.dataTransfer.getData('application/x-tenno-mod');
+    const item=catalog.get(id);
+    if(item?.kind==='mod')add(item,Number(event.dataTransfer.getData('application/x-tenno-rank')),i);
+  }
+  function add(item,rank=0,target=null) {
     if(!allowed(item))return;
     if(item.kind==='equipment') {
+      if(replacing && gear) {
+        gear.id=item.id;
+        gear.capacity=null;
+        while(gear.slots.length>8+item.sockets.length && !gear.slots.at(-1).id)gear.slots.pop();
+        focusGear(group);
+        changed();
+        return;
+      }
       if(draft.equipment.length>=16)return;
       draft.equipment.push({id:item.id,capacity:null,slots:[]});
       focusGear(draft.equipment.length-1);
     } else {
       if(!gear)return;
-      position=destination;
+      const index=placement(equipment,gear,item,catalog,target ?? position,target!==null);
+      if(index<0 || !Number.isInteger(rank) || rank<0 || rank>item.max_rank)return;
+      position=index;
       ensureSlot();
-      gear.slots[position]={...newSlot(),polarity:gear.slots[position].polarity,id:item.id};
+      gear.slots[position]={...newSlot(),polarity:gear.slots[position].polarity,id:item.id,rank};
     }
     now=clock(); changed();
   }
@@ -278,22 +307,25 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h.1M12 12h.1M20 12h.1" stroke-width="4"/></svg>
         </summary>
         <div class="action-list">
-          {#if current}<button disabled={!library || saving || loading} onclick={()=>secondary('copy')}>Сохранить копию</button>{/if}
+          {#if current}<button disabled={!library || saving || loading || !!invalid} onclick={()=>secondary('copy')}>Сохранить копию</button>{/if}
           <button onclick={()=>secondary('import')} disabled={loading}>Импорт JSON</button>
           <button onclick={()=>secondary('export')}>Экспорт JSON</button>
         </div>
       </details>
     </div>
-    <button class="gold save" disabled={!library || saving || loading} onclick={()=>save()}>
+    <button class="gold save" disabled={!library || saving || loading || !!invalid} onclick={()=>save()}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h13l4 4v14H3V3Z M7 3v6h9V3 M7 21v-8h10v8"/></svg>
       Сохранить
     </button>
   </header>
   {#if error || message || warning || stale || invalid}
-    <div role="status">{error || message || invalid || warning} {stale?'Есть устаревшие цены WFM. Общая стоимость неизвестна.':''}</div>
+    <div role="status">{#if mismatch.length}
+      Несовместимые моды в слотах {mismatch.map(i=>i+1).join(', ')}.
+      <button onclick={detachMismatch}>Снять несовместимые</button>
+    {:else}{error || message || invalid || warning} {stale?'Есть устаревшие цены WFM. Общая стоимость неизвестна.':''}{/if}</div>
   {/if}
   <div class="columns">
-    <LibraryShelf {mode} {gear} {part} {selected} {draft} {loading} {options} {filtered}
+    <LibraryShelf {replacing} onswap={toggleReplacement} {mode} {gear} {part} {selected} {draft} {loading} {options} {filtered}
       bind:query bind:limit bind:input bind:shelf onmode={section} onadd={add} onrefresh={()=>revision++}/>
 
     <section class="layout" aria-label="Снаряжение и слоты">
@@ -302,7 +334,7 @@
           onselect={focusGear} onadd={()=>{section('equipment');input.focus();}}
           onremove={()=>{draft.equipment.splice(group,1);focusGear(Math.max(0,group-1));changed();}}
           oncapacity={value=>{gear.capacity=value;changed();}}/>
-        <SlotGrid {gear} {part} {catalog} {position} {labels} onselect={selectSlot}/>
+        <SlotGrid {mismatch} onmoddrop={dropMod} {gear} {part} {catalog} {position} {labels} onselect={selectSlot}/>
         <div class="edit-row" role="group" aria-label="Управление выбранным слотом">
           <span class="number">
             <span class="slot-map" aria-hidden="true">
@@ -330,11 +362,11 @@
             Снять
           </button>
           {#if equipment?.sockets?.length || gear.slots.length>8 || position>=8}
-            <button title="Переключить группу слотов" onclick={()=>selectSlot(position>=8?0:8)}>{position>=8?'‹ 1–8':socketAt(equipment,8)==='aura'?'Аура / Эксилус ›':socketAt(equipment,8)==='stance'?'Стойка / Эксилус ›':'Эксилус ›'}</button>
+            <button title="Переключить группу слотов" onclick={()=>selectSlot(position>=8?0:8)}>{position>=8?'‹ 1–8':socketAt(equipment,8)==='aura'?'Аура / Эксилус ›':socketAt(equipment,8)==='stance'?'Стойка / Эксилус ›':socketAt(equipment,8)==='normal'?'9–10 ›':'Эксилус ›'}</button>
           {/if}
         </div>
       {:else}
-        <div class="empty"><span>◇</span><h2>С чего начнём?</h2><p>Выбери варфрейм или оружие слева.<br/>Затем добавь моды и задай нужные ранги.</p></div>
+        <div class="empty"><span>◇</span><h2>С чего начнём?</h2><p>Выбери варфрейм, оружие или компаньона слева.<br/>Затем добавь моды и задай нужные ранги.</p></div>
       {/if}
     </section>
 

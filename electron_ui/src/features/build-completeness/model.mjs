@@ -44,17 +44,49 @@ function checkItem(id, kind, catalog, rank) {
   if (kind === 'mod' && (!integer(rank,15) || (item?.max_rank != null && rank > item.max_rank)))
     throw new Error('Недопустимый ранг мода.');
 }
+// Clicks can find a free special slot. Explicit drops must use the exact target.
+export function placement(item,gear,mod,catalog,preferred,exact=false) {
+  if (!gear || gear.id!==item?.id || !mod || gear.slots.some(s=>s.id && catalog.get(s.id)?.family===mod.family)) return -1;
+  const fits=i=>!gear.slots[i]?.id && compatible(item,mod,i);
+  if (fits(preferred)) return preferred;
+  if (!exact) {
+    for(let i=0;i<8+(item.sockets?.length ?? 0);i++) if(fits(i)) return i;
+  }
+  return -1;
+}
+
+// Legacy Beginner/Intermediate cards share a title. Keep the full card's
+// identity and stock, never credit a weaker variant as a max-rank copy.
+export function libraryCards(rows) {
+  const cards=new Map();
+  const legacy=row=>/\/(beginner|intermediate)\//i.test(row.id);
+  for(const row of rows) {
+    const key=row.kind==='mod' && row.name_en ?
+      JSON.stringify([row.name_en,row.family,row.fits,row.group,row.requires,row.excludes]) : row.id;
+    const previous=cards.get(key);
+    if(!previous || (legacy(previous)!==legacy(row) ? legacy(previous) : previous.max_rank<row.max_rank))
+      cards.set(key,row);
+  }
+  return [...cards.values()];
+}
+
 export function socketAt(item, index) {
   return index < 8 ? 'normal' : item?.sockets?.[index-8];
 }
 
 export function compatible(item, mod, index) {
+  if (!integer(index,15) || !item?.group || !Array.isArray(item.tags) ||
+      !Array.isArray(mod?.requires) || !Array.isArray(mod.excludes) ||
+      !Array.isArray(item.accepts) || !Array.isArray(item.sockets)) return false;
   if (item?.kind!=='equipment' || mod?.kind!=='mod' || !mod.fits || !mod.family ||
       !item.accepts?.includes(mod.fits) || !integer(mod.max_rank,15) ||
       !Number.isInteger(mod.base_drain) || !mod.polarity) return false;
   if (mod.group!==item.group || (mod.requires?.length && !mod.requires.some(t=>item.tags?.includes(t))) ||
       mod.excludes?.some(t=>item.tags?.includes(t))) return false;
   const socket=socketAt(item,index);
+  const special=socket==='aura' || socket==='stance';
+  if ((mod.base_drain<0)!==special || !(mod.polarity==='aura' && socket==='aura' ||
+      Object.hasOwn(polarities,mod.polarity) && !['none','universal'].includes(mod.polarity))) return false;
   return !!socket && (mod.socket===socket || (mod.socket==='utility' && ['normal','exilus'].includes(socket)));
 }
 

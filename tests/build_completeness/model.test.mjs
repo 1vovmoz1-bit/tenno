@@ -7,8 +7,8 @@ import {planFarm} from '../../electron_ui/src/features/farm-routes/planner.mjs';
 import {searchCollection} from '../../electron_ui/src/features/collection-crafting/labels.mjs';
 import ipc from '../../electron_ui/native/api-commands.cjs';
 
-const frame={id:'/Lotus/Frame',kind:'equipment',accepts:['warframe'],sockets:['aura','exilus'],max_capacity:60,stacks:[{rank:null,quantity:1}]};
-const mod={id:'/Lotus/Boost',kind:'mod',fits:'warframe',family:'boost',socket:'normal',polarity:'madurai',base_drain:6,name_ru:'Усиление',name_en:'Intensify',max_rank:5,
+const frame={id:'/Lotus/Frame',kind:'equipment',group:'Warframes',tags:[],accepts:['warframe'],sockets:['aura','exilus'],max_capacity:60,stacks:[{rank:null,quantity:1}]};
+const mod={id:'/Lotus/Boost',kind:'mod',group:'Warframes',requires:[],excludes:[],fits:'warframe',family:'boost',socket:'normal',polarity:'madurai',base_drain:6,name_ru:'Усиление',name_en:'Intensify',max_rank:5,
   aliases:['Сила'],stacks:[{rank:0,quantity:1}],sources:[]};
 const items=[frame,mod], catalog=new Map(items.map(item=>[item.id,item]));
 const slot={id:mod.id,rank:3,polarity:'none'};

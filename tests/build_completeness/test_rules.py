@@ -86,3 +86,18 @@ class BuildRules(unittest.TestCase):
         self.assertTrue(self.check(tome, [fass, xata])['valid'])
         with self.assertRaises(ValueError):
             self.check(tome, [fass, jahu])
+
+    def test_smeeta_and_carrier_have_distinct_ten_slot_libraries(self):
+        smeeta = '/Lotus/Types/Game/CatbrowPet/CheshireCatbrowPetPowerSuit'
+        carrier = '/Lotus/Types/Sentinels/SentinelPowersuits/CarrierPowerSuit'
+        charm = '/Lotus/Types/Friendly/Pets/CatbrowPetPrecepts/CatbrowLuckPrecept'
+        self.items.extend([equipment(smeeta, 'Smeeta Kavat', 'Pets', 'Pets', 'KubrowPets'),
+                           equipment(carrier, 'Carrier', 'Sentinels', 'Sentinel', 'Sentinels'),
+                           mod(charm, 'Charm', 'Smeeta Kavat', 'Companion Mod', 3, 3)])
+        slots = [dict(id='', rank=0, polarity=None)]*9 + [dict(id=charm, rank=3, polarity='none')]
+        self.assertTrue(self.check(smeeta, slots)['valid'])
+        for ref in (carrier, BRATON):
+            with self.assertRaises(ValueError):
+                self.check(ref, slots[-1:])
+        with self.assertRaises(ValueError):
+            self.check(smeeta, [dict(id=SERRATION, rank=0, polarity='none')])

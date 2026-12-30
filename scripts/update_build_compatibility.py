@@ -16,16 +16,18 @@ def read(name):
 
 def generate():
     data = {'revision': REVISION, 'equipment': {}, 'mods': {}}
-    for ref, row in (read('Warframes') | read('Weapons')).items():
+    for ref, row in (read('Warframes') | read('Weapons') | read('Sentinels')).items():
         product = row.get('productCategory')
-        if product in ('LongGuns', 'Pistols', 'Melee', 'Suits') and not row.get('sentinel'):
+        if product in ('LongGuns', 'Pistols', 'Melee', 'Suits', 'Sentinels', 'KubrowPets') and not row.get('sentinel'):
             data['equipment'][ref.lower()] = [product, row.get('maxLevelCap', 30), row.get('compatibilityTags', [])]
     for ref, row in read('Upgrades').items():
         kind = row.get('type')
         tags = row.get('compatibilityTags', [])
         if kind == '---' and 'SNIPER_AMMO' in tags:
             kind = 'PRIMARY'
-        if kind not in ('AURA', 'WARFRAME', 'MELEE', 'PRIMARY', 'SECONDARY', 'STANCE'):
+        if kind in ('SENTINEL', 'KAVAT', 'KUBROW', 'HELMINTH CHARGER'):
+            kind = 'COMPANION'
+        if kind not in ('AURA', 'WARFRAME', 'MELEE', 'PRIMARY', 'SECONDARY', 'STANCE', 'COMPANION'):
             continue
         if row.get('compat', '').endswith('BeastPetMeleeWeaponBase'):
             continue
