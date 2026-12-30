@@ -149,6 +149,15 @@
   const platinumIcon='./wukong/ui/platinum.png';
   const ducatIcon='./wukong/ui/ducats.png';
   const rewardPlat=reward=>reward?.market?.sell!=null?reward.market.sell:null;
+  // Mirror the overlay's unique highest sell price, using fresh OCR quotes only.
+  const bestReward=$derived.by(()=>{
+    const prices=relicMatches.map(row=>{
+      const sell=row?.market?.sell;
+      return row?.slug && !row.problem && row.market?.status==='fresh' && Number.isFinite(sell) && sell>0 ? sell : null;
+    });
+    const high=Math.max(0,...prices);
+    return high>0 && prices.indexOf(high)===prices.lastIndexOf(high) ? prices.indexOf(high) : -1;
+  });
   const platinumText=v=>v===null||v===undefined||v===''?null:String(v);
   // A unique vector icon for each filter. Paths stay inside the 24x24 viewBox.
   const categories=[
@@ -907,6 +916,10 @@
     return ()=>{pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
+{#snippet engraving(path)}
+  <svg class="archive-etch" aria-hidden="true" viewBox="0 0 24 24"><path d={path}/></svg>
+{/snippet}
+
 <svelte:head><title>TENNO TRADE · Desktop</title></svelte:head>
 {#if salesPlan}
   <SalesPlanner data={salesPlan} busy={!!busy||publishing} connected={state.connected}
@@ -1431,10 +1444,10 @@
           {:else}—{/if}
         {/snippet}
         <div class="ux-mini-stats ux-analytics-stats">
-          <div><span>ВЫРУЧКА</span><strong>{@render journalAmount(report?.revenue)}</strong><small>Продаж за период · {report?.sales_count??'—'}</small></div>
-          <div><span>РАСХОДЫ</span><strong>{@render journalAmount(report?.expenses)}</strong><small>Покупок за период · {report?.purchases_count??'—'}</small></div>
-          <div><span>ДЕНЕЖНЫЙ ПОТОК</span><strong>{@render journalAmount(report?.cash_flow)}</strong><small>Выручка за вычетом расходов</small></div>
-          <div><span>РЕАЛИЗОВАННАЯ ПРИБЫЛЬ</span><strong>{@render journalAmount(report?.realized_profit)}</strong><small>Учтено продаж · {report?.known_sales??'—'} из {report?.sales_count??'—'}</small></div>
+          <div>{@render engraving('M4 5v14h16M8 13l4-4 3 3 6-7M16 5h5v5')}<span>ВЫРУЧКА</span><strong>{@render journalAmount(report?.revenue)}</strong><small>Продаж за период · {report?.sales_count??'—'}</small></div>
+          <div>{@render engraving('M4 5v14h16M8 7l4 4 3-3 6 7m-5 0h5v-5')}<span>РАСХОДЫ</span><strong>{@render journalAmount(report?.expenses)}</strong><small>Покупок за период · {report?.purchases_count??'—'}</small></div>
+          <div class:loss={report?.cash_flow<0}>{@render engraving('M2 8h18l-5-5M22 16H4l5 5')}<span>ДЕНЕЖНЫЙ ПОТОК</span><strong>{@render journalAmount(report?.cash_flow)}</strong><small>Выручка за вычетом расходов</small></div>
+          <div class:loss={report?.realized_profit<0}>{@render engraving('M12 2l9 8-9 12-9-12ZM3 10h18M8 10l4-8 4 8-4 12Z')}<span>РЕАЛИЗОВАННАЯ ПРИБЫЛЬ</span><strong>{@render journalAmount(report?.realized_profit)}</strong><small>Учтено продаж · {report?.known_sales??'—'} из {report?.sales_count??'—'}</small></div>
         </div>
         <div class="ux-dual-layout ux-analytics-layout">
           <section class="ux-feature-panel ux-list-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">▥</span><h2>Финансовый журнал</h2></div><span class="ux-head-hint">{period==='all'?'За всё время':'Выбранный период'}</span></div>
@@ -1474,7 +1487,7 @@
               {#if profitView}
                 <div class="ux-profit-view">
                   <div><span>СЕБЕСТОИМОСТЬ ПРОДАЖ</span><strong>{@render journalAmount(report?.cost_of_sales)}</strong><p>Затраты на проданные предметы, включая покупки до начала периода.</p></div>
-                  <div><span>РЕАЛИЗОВАННАЯ ПРИБЫЛЬ</span><strong>{@render journalAmount(report?.realized_profit)}</strong><p>Выручка за вычетом себестоимости только по учтённым продажам.</p></div>
+                  <div class:loss={report?.realized_profit<0}>{@render engraving('M12 2l9 8-9 12-9-12ZM3 10h18M8 10l4-8 4 8-4 12Z')}<span>РЕАЛИЗОВАННАЯ ПРИБЫЛЬ</span><strong>{@render journalAmount(report?.realized_profit)}</strong><p>Выручка за вычетом себестоимости только по учтённым продажам.</p></div>
                 </div>
                 <p class="ux-explanation">В таблице показано, сколько продаж вошло в расчёт по каждому предмету. Без расчёта · {report?.unknown_sales??'—'}. Неизвестная себестоимость отмечена прочерком.</p>
               {:else}
@@ -1514,7 +1527,7 @@
             {/if}
           </section>
           <aside class="ux-feature-panel ux-context-panel ux-cost-panel"><div class="ux-section-head"><div><span class="ux-heading-symbol">✧</span><h2>Себестоимость</h2></div></div>
-            <div class="ux-cost-copy"><span class="ux-cost-emblem">✦</span><strong>Стоимость по покупкам</strong><p>Сначала списываем самые ранние покупки из журнала. Учитываем покупку того же предмета и ранга до продажи.</p></div>
+            <div class="ux-cost-copy"><span class="ux-cost-emblem">{@render engraving('M12 2v19M5 21h14M3 6h18M6 6l-4 9h8ZM18 6l-4 9h8ZM2 15q4 5 8 0M14 15q4 5 8 0')}</span><strong>Стоимость по покупкам</strong><p>Сначала списываем самые ранние покупки из журнала. Учитываем покупку того же предмета и ранга до продажи.</p></div>
             {#if costExpanded}
               <div class="ux-detail-body">
                 <label class="ux-input-line">Название как в журнале<input placeholder="Укажи ранг, если он есть" bind:value={basisName}/></label>
@@ -1573,11 +1586,11 @@
       <ItemDatabase/>
     {:else if page==='Реликвии и события'}
       <div class="tt-relic-page">
-      <section class="tt-scanner"><header class="tt-section-row"><div><h2>Распознавание наград реликвий</h2><small>Снимок активного окна Warframe · Ctrl+Shift+R</small></div><button class="tt-action-link" onclick={()=>{choosePage('Инвентарь');category='relics';}}>Мои реликвии →</button></header>
-        <div class="toolbar tt-scan-actions"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: Ctrl+Shift+R">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><label class="tt-roi">Область OCR <input class="roi-input" bind:value={relicRoi} title="Пока стоят стандартные координаты, используется автопоиск подписей наград. Измени координаты для ручной калибровки."/></label><button onclick={saveRoi}>Сохранить область</button><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
+      <section class="tt-scanner"><header class="tt-section-row"><div><h2>{@render engraving('M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M1 12h22M8 9l4-4 4 4m0 6-4 4-4-4')}Распознавание наград реликвий</h2><small>Снимок активного окна Warframe · Ctrl+Shift+R</small></div><button class="tt-action-link" onclick={()=>{choosePage('Инвентарь');category='relics';}}>Мои реликвии →</button></header>
+        <div class="toolbar tt-scan-actions"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: Ctrl+Shift+R">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button><details class="scan-calibration"><summary>Калибровка</summary><div><label class="tt-roi">Область OCR <input class="roi-input" bind:value={relicRoi} title="Пока стоят стандартные координаты, используется автопоиск подписей наград. Измени координаты для ручной калибровки."/></label><button onclick={saveRoi}>Сохранить область</button></div></details><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
         <div class="relic-grid" aria-live="polite">{#each relicMatches as reward,i}
-          <div class="reward relic-price-card">
-            <small>НАГРАДА {i+1}</small>
+          <div class="reward relic-price-card" class:best={i===bestReward}>
+            <small>НАГРАДА {i+1}{#if i===bestReward}<em title="Наибольшая цена продажи среди свежих предложений WFM">Лучшая цена</em>{/if}</small>
             <strong>{reward?.name||reward?.problem||'Не распознано'}</strong>
             <div class="relic-price-main">
               <span>Продажа от</span>
@@ -1641,12 +1654,12 @@
               <input id="desk-key" value={deskHotkey} placeholder="Control+Shift+T" onchange={e=>saveDeskHotkey(e.currentTarget)}/></div>
           </section>
         {:else if settingsSection==='trade'}
-          <section class="tt-trade-settings"><h2>Торговля и безопасность</h2>
-            <div class="tt-pref-row"><div><label for="market-status">Статус на Warframe Market</label><p>Видимость для других участников рынка.</p></div>
+          <section class="tt-trade-settings"><header><h2>{@render engraving('M12 2l9 4-1 9-8 7-8-7-1-9ZM8 12l3 3 5-6')}Торговля и безопасность</h2><span class:linked={state.connected}>{state.connected?'WFM онлайн':'WFM офлайн'}</span></header>
+            <div class="tt-pref-row"><span class="pref-seal">{@render engraving('M2 12Q12 -3 22 12Q12 27 2 12ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0')}</span><div><label for="market-status">Статус на Warframe Market</label><p>Видимость для других участников рынка.</p></div>
               <select id="market-status" value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div>
-            <div class="tt-pref-row"><div><label for="archive-trade-auto">Предлагать закрытие после обмена</label><p>При точном совпадении приложение подставит количество и запросит подтверждение. После перезапуска функция выключена.</p></div>
+            <div class="tt-pref-row"><span class="pref-seal">{@render engraving('M3 8h16l-5-5M21 16H5l5 5M8 12l3 3 5-6')}</span><div><label for="archive-trade-auto">Предлагать закрытие после обмена</label><p>При точном совпадении приложение подставит количество и запросит подтверждение. После перезапуска функция выключена.</p></div>
               <label class="tt-toggle" for="archive-trade-auto"><input id="archive-trade-auto" type="checkbox" checked={state.auto} onchange={autoSwitch}/><span>{state.auto?'Включён':'Выключен'}</span></label></div>
-            <div class="tt-pref-row"><div><strong>Сессия WFM</strong><p>{state.connected?(state.username||'WFM')+' · Подключено':'Отключено'}</p></div><button disabled={!state.connected} onclick={logout}>Завершить WFM-сессию</button></div>
+            <div class="tt-pref-row"><span class="pref-seal">{@render engraving('M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM4 20a8 6 0 0 1 16 0ZM12 1v2')}</span><div><strong>Сессия WFM</strong><p>{state.connected?(state.username||'WFM')+' · Подключено':'Отключено'}</p></div><button disabled={!state.connected} onclick={logout}>Завершить WFM-сессию</button></div>
             <p class="muted">Если WFM вернёт ошибку, повторная отправка ордера потребует ручного действия.</p>
           </section>
         {:else}

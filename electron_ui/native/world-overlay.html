@@ -17,8 +17,9 @@ body{
   max-height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:6px;
   padding:9px 13px 8px;border:1px solid #bd9760;border-radius:4px;
   background:url("../dist/wukong/archive/diadem.svg") center -3px/120px auto no-repeat,
-    var(--grain),linear-gradient(115deg,#203639fa,#12252bfd 44%,#0a161efa);
-  box-shadow:inset 0 1px #e6debb30,inset 0 0 0 3px #08171d88,0 3px 7px #0008;
+    var(--grain),linear-gradient(108deg,#73604144,transparent 30%,#0b141934 65%,#263a3a80),
+    linear-gradient(#1b3133f7,#0d2023f7 65%,#091619fa);
+  box-shadow:inset 0 1px #e8d4a638,inset 0 -2px #030a0c,inset 0 0 0 3px #0e1a1bd9,inset 0 0 0 4px #aa915334,0 3px 7px #0008;
 }
 header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
 h1{margin:0;font:normal 21px/28px Georgia,serif;color:#f8dfac}
@@ -26,7 +27,7 @@ header span{font:12px Georgia,serif;color:var(--gold);letter-spacing:.13em}
 .cycles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 .cycle{
   padding:6px 9px;border:1px solid #75674e;
-  background:var(--grain),linear-gradient(115deg,#284444,#152830);
+  background:var(--grain),linear-gradient(115deg,#284844,#112529);
   box-shadow:inset 0 1px #edd29833,inset 0 -1px #0008;
 }
 .cycle strong,.cycle span,.cycle time,.place strong,.place span,.fissure time{
@@ -34,24 +35,24 @@ header span{font:12px Georgia,serif;color:var(--gold);letter-spacing:.13em}
 }
 .cycle strong{color:var(--gold);font-size:14px;line-height:18px}
 .cycle span{color:#c3dad8;font-size:12px}
-.cycle time{margin-top:2px;font-size:15px;font-weight:600;line-height:19px}
+.cycle time{color:#9ae6d1;margin-top:2px;font-size:15px;font-weight:600;line-height:19px}
 section{display:grid;grid-template-rows:auto minmax(0,1fr)}
 .columns,.fissure{
   display:grid;grid-template-columns:86px minmax(0,1fr) 70px 96px;align-items:center;
   column-gap:8px;padding:0 10px;
 }
-.columns{font-size:11px;line-height:22px;color:#d8d1b3;letter-spacing:.05em;text-transform:uppercase}
+.columns{background:linear-gradient(#071717a1,#091c1c44);font-size:11px;line-height:22px;color:#dfc694;letter-spacing:.05em;text-transform:uppercase}
 .columns[hidden]{display:none}
 .columns :last-child,.fissure time{text-align:right}
 .rows{display:grid;grid-auto-rows:minmax(0,1fr)}
 .fissure{
-  --accent:#ffb1b8;--tint:#422433;--flare:#fc4e6533;
+  --accent:#ffb1b8;--tint:#302029;--flare:#fc4e6533;
   padding-block:5px;
   background:radial-gradient(ellipse 85px 45px at 20px 50%,var(--flare),transparent),
-    linear-gradient(100deg,var(--tint),#0b1921 40%,#0b1921 73%,var(--tint));
-  box-shadow:inset 0 1px #a0bec033;
+    linear-gradient(100deg,var(--tint),#0b1c20 40%,#0b1c20 73%,var(--tint));
+  box-shadow:inset 0 1px #a0bec033,inset 2px 0 var(--accent);
 }
-.fissure.omnia{--accent:#89f4e3;--tint:#103e45;--flare:#1fe2c733}
+.fissure.omnia{--accent:#89f4e3;--tint:#123735;--flare:#1fe2c733}
 .fissure b{display:flex;align-items:center;gap:7px;color:var(--accent);font-weight:600}
 .fissure svg{flex:none;width:22px;filter:drop-shadow(0 0 3px var(--accent))}
 .place{min-width:0}

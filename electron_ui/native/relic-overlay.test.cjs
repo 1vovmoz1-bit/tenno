@@ -68,22 +68,52 @@ test('relic overlay keeps four slots and renders transient public item artwork',
 test('market updates and maximum SELL highlighting ignore missing prices',()=>{
   const {cards,receive,update}=createHarness();
   receive({matches:[
-    {slug:'a',name:'A',market:{sell:19,buy:12},ducats:15},
-    {slug:'b',name:'B',market:{sell:25,buy:null},ducats:45},
+    {slug:'a',name:'A',market:{status:'fresh',sell:19,buy:12},ducats:15},
+    {slug:'b',name:'B',market:{status:'fresh',sell:25,buy:null},ducats:45},
   ]});
   assert.equal(cards[1].classList.contains('best'),true);
   assert.equal(cards[0].classList.contains('best'),false);
   assert.equal(cards[1].querySelector('.ducats').textContent,'45');
-  update({slug:'unrelated',market:{sell:999}});
+  update({slug:'unrelated',market:{status:'fresh',sell:999}});
   assert.equal(cards[1].querySelector('.sell').textContent,'25');
-  update({slug:'a',market:{sell:33,buy:18}});
+  update({slug:'a',market:{status:'fresh',sell:33,buy:18}});
   assert.equal(cards[0].querySelector('.sell').textContent,'33');
   assert.equal(cards[0].querySelector('.sell').textContent,'33');
   assert.equal(cards[0].classList.contains('best'),true);
   assert.equal(cards[1].classList.contains('best'),false);
-  update({slug:'b',market:{sell:33,buy:20}});
+  update({slug:'b',market:{status:'fresh',sell:33,buy:20}});
   assert.equal(cards[0].classList.contains('best'),false,'ties are not recommendations');
   assert.equal(cards[1].classList.contains('best'),false);
+});
+
+test('recommend only a unique fresh positive finite quote for a verified OCR reward',()=>{
+  const {cards,receive,update}=createHarness();
+  const winners=()=>cards.flatMap((card,i)=>card.classList.contains('best')?[i]:[]);
+  const reward=(slug,sell,status,problem)=>({slug,name:slug,market:{sell,status},problem});
+  receive({matches:[
+    reward('fresh',12,'fresh'),reward('old',90,'stale'),
+    reward('invalid',100,'fresh','Нет данных'),reward('unknown',200,undefined),
+  ]});
+  assert.deepEqual(winners(),[0]);
+  assert.equal(cards[1].dataset.stale,'true','preserve the stale marker');
+  assert.equal(cards[1].querySelector('.sell').textContent,'90','display but do not recommend cached price');
+  update({slug:'old',market:{sell:12,status:'fresh'}});
+  assert.deepEqual(winners(),[],'equal fresh prices are not a recommendation');
+  update({slug:'old',market:{sell:12,status:'stale'}});
+  assert.deepEqual(winners(),[0],'an equal stale price neither wins nor suppresses a valid winner');
+  update({slug:'fresh',market:{sell:0,status:'fresh'}});
+  assert.deepEqual(winners(),[],'no fresh positive prices');
+  receive({matches:[
+    reward('known',Infinity,'fresh'),reward('zero',0,'fresh'),
+    reward('negative',-1,'fresh'),reward('none',null,'loading'),
+  ]});
+  assert.deepEqual(winners(),[]);
+  receive({matches:[
+    reward('dup',20,'fresh'),reward('dup',20,'fresh','Нет данных'),
+  ]});
+  assert.deepEqual(winners(),[0],'a problematic OCR slot is not eligible even with an identical slug');
+  receive({matches:[{nonmarket:true,name:'Форма',market:{sell:99,status:'fresh'}}]});
+  assert.deepEqual(winners(),[],'no WFM identifier');
 });
 
 test('overlay safely displays unknown rewards and OCR failures',()=>{
@@ -279,7 +309,7 @@ test('pending, first useful paint, one click-through window and late OCR after c
   assert.equal(win.options.focusable,false);
   assert.equal(win.clickThrough,true);
   assert.ok(win.options.x<0);
-  const done={...event,pending:false,matches:[{slot:0,name:'Награда',slug:'part',market:{sell:13}}]};
+  const done={...event,pending:false,matches:[{slot:0,name:'Награда',slug:'part',market:{status:'fresh',sell:13}}]};
   ctx.showRelicOverlay(done);
   win.loading=false;
   win.webContents.emit('did-finish-load');

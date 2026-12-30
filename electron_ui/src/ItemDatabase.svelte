@@ -12,6 +12,19 @@
   let type=$state('all');
   let progressFilter=$state('all');
   let visible=$state(72);
+  const categoryMarks = {
+    Warframes: 'M8 7 19 13 24 6 29 13 40 7 36 27 24 43 12 27Z M8 7 23 25 24 43 25 25 40 7 M12 24 19 28 M36 24 29 28',
+    Primary: 'M4 20H13L16 16H31V19H44V23H30L26 27H21L18 35H13L15 25 4 29Z M19 16V12H29V16 M23 27 26 33H31L29 25',
+    Secondary: 'M8 13H40V22H27L24 28H18L15 37H7L12 21H8Z M12 21H27 M18 28 20 21 M34 13V22',
+    Melee: 'M15 28 33 8 42 6 40 15 20 33Z M10 23 25 38 M17 31 7 41 M5 39 9 43 M18 30 35 13',
+    'Arch-Gun': 'M5 18H15L20 12H36V18H44V30H35L31 34H18L14 28 5 31Z M18 18H36V30H18Z M24 18V30 M30 18V30',
+    'Arch-Melee': 'M24 7V42 M13 12 24 16 35 12 40 6Q46 18 39 29L32 21 24 24 16 21 9 29Q2 18 8 6Z',
+    Archwing: 'M24 20 4 8 8 22 17 26 12 26 21 37 24 28 27 37 36 26 31 26 40 22 44 8Z M8 17 18 22 M40 17 30 22',
+    SentinelWeapons: 'M24 5 39 14 35 31 24 42 13 31 9 14Z M24 15 31 22 24 29 17 22Z M9 14 4 25 13 31 M39 14 44 25 35 31',
+    Fish: 'M5 24Q17 7 34 21L43 14V34L34 27Q17 41 5 24Z M16 16 23 10 29 18 M19 17Q24 24 19 31 M13 23H14',
+    Ores: 'M4 32 12 15 26 8 39 15 44 31 31 39 13 38Z M12 15 23 20 39 15 M23 20 18 31 4 32 M18 31 31 39 34 26 23 20 M34 26 44 31',
+    Gems: 'M5 18 14 8H34L43 18 24 41Z M5 18H43 M14 8 17 18 24 41 31 18 34 8 M17 18 24 8 31 18',
+  };
   const labels=new Map(types);
   const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
   const title=row=>row.name_ru || row.search_alias || row.name;
@@ -49,6 +62,14 @@
   }
   onMount(()=>{load();});
 </script>
+{#snippet categoryMark(category)}
+  <span class="db-placeholder" aria-hidden="true">
+    <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round">
+      <path d={categoryMarks[category] ?? 'M24 5 43 24 24 43 5 24Z M24 16 32 24 24 32 16 24Z'}/>
+    </svg>
+  </span>
+{/snippet}
+
 <div class="db-page">
   <div class="db-toolbar">
     <input class="db-search" placeholder="Рыба, руда, оружие, локация…" aria-label="Поиск предметов" bind:value={keyword} oninput={resetResults}/>
@@ -77,7 +98,7 @@
           <span class="db-art">
             {#if safeImage(row.image)}<img src={safeImage(row.image)} alt="" loading="lazy"
               onerror={e=>e.currentTarget.hidden=true}/>{/if}
-            <span class="db-placeholder" aria-hidden="true">◇</span>
+            {@render categoryMark(row.category)}
           </span>
           {#if row.masteryReq!=null}
             <span class="db-rank" aria-label={'Требуемый ранг мастерства '+row.masteryReq}>МР {row.masteryReq}</span>
@@ -103,7 +124,14 @@
     {#key selectedRef}
     <aside class="db-details">
       {#if selected}
-        <div class="db-detail-top"><span class="db-detail-icon">{#if safeImage(selected.image)}<img src={safeImage(selected.image)} alt=""/>{:else}◇{/if}</span><span><small>{labels.get(selected.category)||selected.category}</small>
+        <div class="db-detail-top"><span class="db-detail-icon">
+          {#key selected.ref}
+            {#if safeImage(selected.image)}
+              <img src={safeImage(selected.image)} alt="" onerror={e=>e.currentTarget.hidden=true}/>
+            {/if}
+            {@render categoryMark(selected.category)}
+          {/key}
+        </span><span><small>{labels.get(selected.category)||selected.category}</small>
           <h2>{title(selected)}</h2>
           {#if selected.masteryReq!=null}<b class="db-mr" title="Требуемый ранг мастерства">МР {selected.masteryReq}</b>{/if}</span></div>
         {#if !selected.guide_source && (selected.mastered!=null || selected.owned!=null)}

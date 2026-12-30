@@ -1,0 +1,123 @@
+/* Local metalwork. Keep the shell, valuation ring and item artwork intact. */
+#tenno-archive :is(.tt-settings,.tt-relic-page,.tt-valuation-spread),
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page {
+  --rim-light:#bfa16a;
+  --case-edge:inset 0 1px #ffe6ae54,inset 0 -2px #03090bc9,inset 0 0 0 3px #09151a,
+    inset 0 0 0 4px #a1895242,0 4px 8px #0105078a;
+  --case-surface:linear-gradient(112deg,#537e6a30,transparent 34%,#060f1833 85%),
+    linear-gradient(160deg,#1b3337f5,#0b191df2 80%);
+}
+#tenno-archive :is(.tt-settings,.tt-relic-page,.tt-valuation-spread) :is(.tt-reading-panel,.tt-world-panels>.panel,.tt-trade-settings,.tt-scanner),
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-feature-panel {
+  background:var(--case-surface);border:1px solid #827350;border-top-color:var(--rim-light);
+  box-shadow:var(--case-edge);border-radius:4px 12px 4px 4px;padding:clamp(14px,1.42vw,22px);
+}
+#tenno-archive .archive-etch {
+  width:24px;height:24px;flex:none;stroke:currentColor;fill:none;stroke-width:1.55;
+  stroke-linecap:round;stroke-linejoin:round;color:var(--tt-gold);filter:drop-shadow(0 1px 1px #030908);
+}
+#tenno-archive :is(.tt-scanner,.tt-trade-settings) h2 {display:flex;align-items:center;gap:10px}
+#tenno-archive :is(.tt-settings-nav,.ux-page>.tenno-analytics-switch:not(.order-tabs)) button.active {
+  background:linear-gradient(transparent,#b79d6024);box-shadow:inset 0 -1px #ebce89
+}
+#tenno-archive .tt-settings .tt-pref-hero {box-shadow:var(--case-edge);border-color:#9c8456}
+#tenno-archive .tt-settings .tt-pref-row {border-top:1px solid #b69a623d;box-shadow:inset 0 1px #020b0f77}
+#tenno-archive .tt-settings .tt-pref-row :is(input:not([type=checkbox]),select) {
+  border:1px solid #766747;box-shadow:inset 0 2px 6px #000b,0 1px #b29a6738;background:#081619;color:var(--tt-heading);
+}
+#tenno-archive .tt-trade-settings header {display:flex;align-items:center;justify-content:space-between;padding:4px 0 11px}
+#tenno-archive .tt-trade-settings header span {font:600 12px var(--tt-ui);color:var(--tt-muted)}
+#tenno-archive .tt-trade-settings header span.linked {color:var(--tt-jade)}
+#tenno-archive .tt-trade-settings .tt-pref-row {
+  margin:0;grid-template-columns:auto minmax(0,1fr) auto;column-gap:18px;padding:clamp(15px,2.4vh,24px) 12px;
+  background:linear-gradient(90deg,#afc6a009,transparent 80%)
+}
+#tenno-archive .tt-trade-settings .tt-pref-row p {max-width:60ch;font-size:13px}
+#tenno-archive .tt-trade-settings .pref-seal {
+  display:grid;place-items:center;width:44px;height:44px;border:1px solid #a68d58;border-radius:12px 3px;
+  background:linear-gradient(145deg,#2c4844,#0a161c);box-shadow:inset 0 0 0 2px #071719,inset 0 0 0 3px #95835366,0 2px 4px #0007
+}
+#tenno-archive .tt-trade-settings .tt-toggle {cursor:pointer;color:var(--tt-muted)}
+#tenno-archive .tt-trade-settings .tt-toggle input {
+  appearance:none;width:40px;height:22px;min-height:0;padding:0;border:1px solid #9a8b68;border-radius:12px;
+  background:radial-gradient(circle at 10px,#e6ce97 0 6px,transparent 7px),#091415;box-shadow:inset 0 2px 4px #0009
+}
+#tenno-archive .tt-trade-settings .tt-toggle input:checked {
+  background:radial-gradient(circle at calc(100% - 10px),#a1f2cf 0 6px,transparent 7px),#18483d;border-color:#72bea3
+}
+#tenno-archive .tt-toggle:has(:checked) span {color:var(--tt-jade)}
+#tenno-archive .tt-trade-settings button:enabled {border-color:#ad725e;color:#ffc0a3;background:#49271f77}
+#tenno-archive .tt-trade-settings button:enabled:hover {background:#6f352a}
+#tenno-archive .tt-trade-settings>p {padding:10px 14px;border-left:2px solid #cbab69;background:#080e1399;color:#dbcba7;margin-bottom:0}
+#tenno-archive .tt-settings .events>div {padding:7px;border-bottom:1px solid #98835833}
+
+/* Balance strip and ledger */
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats {
+  background:linear-gradient(100deg,#152b31ee,#0c1c22ed 70%,#1c3734);box-shadow:var(--case-edge);
+  border:1px solid #a48b56;border-radius:4px;padding:4px;
+}
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats>div {padding:12px 16px;justify-content:center;gap:4px}
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats>div:last-child {
+  background:linear-gradient(110deg,#3b786954,#183c3499);box-shadow:inset 0 -2px #82ceaf;
+}
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats>div>span {font:600 11px/1.3 var(--tt-ui);letter-spacing:.045em}
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats>div>strong {
+  font:600 clamp(21px,1.9vw,30px)/1.2 var(--tt-ui);font-variant-numeric:tabular-nums;color:var(--tt-heading)
+}
+#tenno-archive .ux-analytics-stats>div .archive-etch {position:absolute;right:13px;top:38%;color:#dbbb7d;width:23px}
+#tenno-archive .ux-analytics-stats>div:nth-child(2) .archive-etch {color:#dc977a}
+#tenno-archive .ux-analytics-stats>div:nth-child(n+3) :is(.tt-journal-amount,.archive-etch),
+#tenno-archive .ux-profit-view>div:last-child .tt-journal-amount {color:var(--tt-jade)}
+#tenno-archive :is(.ux-profit-view,.ux-analytics-stats)>div.loss :is(.tt-journal-amount,.archive-etch) {color:#ffb399}
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats>div.loss {
+  box-shadow:inset 0 -2px #bb775f;background:linear-gradient(125deg,#73382655,#392c28)
+}
+#tenno-archive .ux-analytics-stats small {font:11px/1.3 var(--tt-ui);color:var(--tt-muted)}
+#tenno-archive .ux-analytics-layout .ux-summary-card,#tenno-archive .ux-profit-view>div {
+  background:linear-gradient(125deg,#21383b,#0d1b20);border:1px solid #83734f;border-radius:3px 9px;
+  box-shadow:inset 0 1px #ead19029,0 2px 6px #0006;padding:12px;gap:4px;position:relative
+}
+#tenno-archive .ux-profit-view .archive-etch {position:absolute;right:10px;bottom:10px;opacity:.5}
+#tenno-archive .ux-summary-card .tt-journal-amount {font-size:21px;color:var(--tt-paper)}
+#tenno-archive .ux-analysis-callout {background:linear-gradient(110deg,#4c40278a,#0d191b99);border:1px solid #a28a565c;border-left:3px solid #b5965a;padding:12px}
+#tenno-archive .ux-cost-copy .ux-cost-emblem {background:#0b1c20;border:1px solid #bda164;box-shadow:inset 0 0 0 3px #162c2e,inset 0 0 0 4px #a48c52aa}
+#tenno-archive .ux-cost-copy .archive-etch {width:32px;height:32px}
+#tenno-archive .ux-analytics-layout .ux-section-head h2 {font:400 20px/1.25 Cambria,serif;color:var(--tt-heading)}
+#tenno-archive .tt-ranked tbody tr:nth-child(odd),#tenno-archive .tt-journal-table tbody tr:nth-child(odd) {background:#6798860d}
+#tenno-archive .tt-ranked tbody tr:hover,#tenno-archive .tt-journal-table tbody tr:hover {background:#599a842b}
+#tenno-archive .tt-ranked tbody td:first-child {color:var(--tt-paper);font-weight:600}
+
+/* Recognition controls and live cycles */
+#tenno-archive .tt-relic-page .tt-scan-actions {margin:12px 0;gap:9px}
+#tenno-archive .tt-relic-page .tt-scan-actions .primary {
+  background:linear-gradient(115deg,#c59e63,#f3d9a1 48%,#c2a16b);color:#152022;font-weight:800;
+  box-shadow:inset 0 1px #fff3ccad,inset 0 -2px #754f2a88;clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)
+}
+#tenno-archive .tt-relic-page .tt-scan-actions .primary:hover:enabled {background:#f5dcaa}
+#tenno-archive .tt-scan-actions small {margin-left:auto;font-size:12px}
+#tenno-archive .scan-calibration summary {cursor:pointer;padding:7px;color:var(--tt-muted);font-size:12px}
+#tenno-archive .scan-calibration[open] {order:4;flex-basis:100%}
+#tenno-archive .scan-calibration>div {display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#08141890;padding:8px}
+#tenno-archive .tt-relic-page .relic-grid {background:#08191cb3;border:1px solid #91794977;box-shadow:inset 0 2px 7px #02070a88}
+#tenno-archive .tt-relic-page .relic-grid .relic-price-card {background:linear-gradient(#2c504b55,transparent);padding:10px 12px}
+#tenno-archive .tt-relic-page .relic-price-main b {color:var(--tt-jade)}
+#tenno-archive .tt-relic-page .relic-price-card>small {color:var(--tt-gold);letter-spacing:.12em}
+#tenno-archive .tt-relic-page .tt-world-header h2 {display:flex;align-items:center;gap:10px}
+#tenno-archive .tt-world-header h2::before {content:"";width:8px;height:8px;transform:rotate(45deg);border:1px solid #d6b572;background:#8fdcbc;box-shadow:inset 0 0 0 2px #0e2222}
+#tenno-archive .tt-world-panels .panel .world-cycle-line {border-bottom:1px solid #9a845337}
+#tenno-archive .tt-world-panels .panel .world-cycle-line time {font:600 13px var(--tt-ui);font-variant-numeric:tabular-nums}
+@media(max-width:1180px),(max-height:750px) {
+  #tenno-archive .tt-settings,#tenno-archive .tt-relic-page {gap:9px}
+  #tenno-archive .tt-settings .tt-pref-row {padding-block:10px}
+  #tenno-archive .tt-trade-settings .tt-pref-row p {font-size:12px}
+  #tenno-archive .tt-relic-page .tt-scan-actions {gap:6px;margin:6px 0}
+  #tenno-archive .tt-relic-page .relic-grid .relic-price-card {padding:7px;gap:2px}
+  #tenno-archive .tt-relic-page .relic-price-card .relic-price-extra {padding:1px 0}
+  #tenno-archive .tt-world-panels .panel .world-cycle-line {padding:4px 0}
+  #tenno-archive .tt-world-panels .world-cycle-line img {width:27px;height:27px}
+  #tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats>div {padding:8px 10px;min-height:76px}
+  #tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats>div>span {font-size:10px;letter-spacing:0}
+  #tenno-archive .ux-analytics-stats>div .archive-etch {width:17px;right:8px}
+  #tenno-archive .ux-cost-copy {padding:6px;gap:5px}
+  #tenno-archive .ux-analytics-layout .ux-summary-card {padding:9px}
+}

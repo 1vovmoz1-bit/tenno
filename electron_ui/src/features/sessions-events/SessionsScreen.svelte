@@ -172,7 +172,16 @@
           <header><h2>Календарь</h2><small>Местное время · {time.format(clockNow * 1000)}</small></header>
           {#each data.calendar as row (row.key)}
             {@const live = Number.isFinite(row.expiry) && row.expiry > clockNow}
-            <div class="event">
+            <div class="event" class:live class:baro={row.key==='baro'}>
+              {#if row.key==='baro'}
+                <svg class="void-mask" viewBox="0 0 36 40" aria-hidden="true">
+                  <path fill="#10232a" d="M18 2 30 9 33 4 31 23 23 35 18 38 13 35 5 23 3 4 6 9Z"/>
+                  <path fill="#947042" d="M6 9 18 2 30 9 22 14 18 10 14 14Z"/>
+                  <path d="M4 13 14 19 18 32 22 19 32 13M7 22l6 4 2 9M29 22l-6 4-2 9"/>
+                  <path fill="#87e3c5" d="m18 6 3 4-3 5-3-5Z"/>
+                  <path stroke="#a8f3d9" stroke-width="2" d="m8 15 5 2m15-2-5 2"/>
+                </svg>
+              {/if}
               <div>
                 <strong>{row.name}</strong>
                 {#if live && row.subtitle}<small>{row.subtitle}</small>{/if}

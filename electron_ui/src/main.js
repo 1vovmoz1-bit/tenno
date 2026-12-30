@@ -5,4 +5,7 @@ import './theme.css';
 import './workspace-scroll.css';
 import './archive-desktop.css';
 import './archive-secondary.css';
+import './archive-panels.css';
+import './terminal-v2.css';
+import './planning-v2.css';
 mount(App,{target:document.getElementById('app')});

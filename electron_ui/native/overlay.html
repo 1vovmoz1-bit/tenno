@@ -1,20 +1,28 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{--gold:#d9b47c;--line:#735836;--blue:#9cb5c1}
+:root{--gold:#efcd8f;--line:#b29560}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
 body{padding:5px;color:#e9e6dd;font:13px/1.3 'Segoe UI Variable','Segoe UI',sans-serif}
-.panel{width:100%;height:100%;padding:10px 16px 11px;background:linear-gradient(125deg,#142b36f7,#091620f8 82%);border:1px solid var(--line);border-radius:7px;box-shadow:inset 0 0 0 1px #4b5a5870,0 8px 25px #000a;display:flex;flex-direction:column;gap:5px}
-.header{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #92714965;padding-bottom:7px}
+.panel{width:100%;height:100%;padding:10px 16px 11px;border:1px solid var(--line);border-radius:3px;
+  background:url("../dist/wukong/archive/grain.svg") 0 0/94px 94px repeat,
+    linear-gradient(108deg,#73604144,transparent 30%,#0b141934 65%,#263a3a80),
+    linear-gradient(#1b3133f7,#0d2023f7 65%,#091619fa);
+  box-shadow:inset 0 1px #e8d4a638,inset 0 -2px #030a0c,inset 0 0 0 3px #0e1a1bd9,inset 0 0 0 4px #aa915334,0 3px 7px #0008;
+  display:flex;flex-direction:column;gap:7px}
+.header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:8px;
+  background:url("../dist/wukong/archive/inlay.svg") 52% 0/72px auto no-repeat,
+    linear-gradient(90deg,#93733a,#edcd91 36%,#79643c 63%,#b9995c) bottom/100% 1px no-repeat}
 .brand{font:700 14px/1 'Noto Serif Display',Georgia,serif;letter-spacing:.07em;color:var(--gold)}
-.source{font:10px/1.1 'Segoe UI',sans-serif;color:var(--blue);letter-spacing:.07em}
+.source{font:10px/1.1 'Segoe UI',sans-serif;color:#bbcec9;letter-spacing:.07em}
 .mid{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px}
 .sender{font:600 19px/1.2 'Noto Serif Display',Georgia,serif;color:#ffe4b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.price{display:flex;align-items:center;gap:5px;flex:0 0 auto;color:#e9c288;font-weight:700;font-size:21px;font-variant-numeric:tabular-nums}
+.price{display:flex;align-items:center;gap:5px;flex:0 0 auto;color:#97e6cf;font-weight:700;font-size:21px;font-variant-numeric:tabular-nums}
 .price img{width:23px;height:23px;object-fit:contain}
-.item{margin:0;font-size:13px;color:#c4d3d9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.footer{color:#899fa9;font-size:10px;letter-spacing:.04em}
+.item{margin:0;font-size:13px;color:#d5e5e3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.footer{color:#9fc6be;font-size:10px;letter-spacing:.04em}
+@media(max-width:405px){.header{background-size:0,100% 1px}}
 [hidden]{display:none!important}
 </style></head>
 <body><div class="panel">

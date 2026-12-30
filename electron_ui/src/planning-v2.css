@@ -1,0 +1,196 @@
+/* Shared edge treatment, confined to planning workspaces. */
+#tenno-archive :is(.collection,.db-page,.rp,.tt-relic-page,.sessions-screen) {
+  --plan-rim: inset 0 1px #ffe2a34a, inset 0 0 0 3px #07151b88, inset 0 0 0 4px #caa56825, 0 4px 10px #0005;
+  --plan-metal: var(--tt-grain), radial-gradient(ellipse at 15% 0%, #42675f55, transparent 62%), linear-gradient(118deg,#19323a,#10222a 68%,#0a1a21);
+}
+#tenno-archive :is(.collection .panes > section,.rp .layout > .panel,.tt-world-panels > .panel,.sessions-screen .columns > section,.db-page .db-details) {
+  box-shadow: var(--plan-rim);
+  border-color:#97835d;
+}
+#tenno-archive :is(.collection .record,.rp .result)[aria-pressed=true] {
+  background:linear-gradient(98deg,#22544f,#16383a 70%,#10292e);
+  box-shadow:inset 3px 0 #85e1c4,inset 0 1px #c9b1788a,inset 0 -1px #b6976177;
+}
+
+/* Component branches. Keep required counts visible even with long labels. */
+#tenno-archive .collection .details .hero {min-height:clamp(128px,22vh,228px)}
+#tenno-archive .collection .ingredients .tree {
+  flex:0 0 auto; align-content:start; gap:7px; min-width:0;
+}
+#tenno-archive .collection .tree .piece {
+  justify-content:flex-start; padding:6px 4px; gap:4px;
+  overflow-wrap:anywhere; box-shadow:inset 0 1px #fff3cc30,inset 0 -2px 6px #0005,0 2px 4px #0004;
+}
+#tenno-archive .collection .piece .part-art {height:clamp(42px,8vh,85px)}
+#tenno-archive .collection .piece .part-name {min-height:2.4em;font-size:12px}
+#tenno-archive .collection .piece .stock {
+  margin-top:auto; width:100%; padding:3px 1px; gap:3px;
+  border-top:1px solid color-mix(in srgb,var(--tone) 24%,transparent);
+  background:linear-gradient(90deg,transparent,#040e1380,transparent);
+  font-variant-numeric:tabular-nums;
+}
+#tenno-archive .collection .piece .part-state {color:var(--tone);font:500 11px/1.2 var(--tt-ui)}
+#tenno-archive .collection .tree .nested {
+  margin-left:6px; padding-left:7px; border-left:1px solid #b49a6777;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,90px),1fr));
+}
+#tenno-archive .collection .nested .part-art {height:39px}
+#tenno-archive .collection .nested .piece {gap:2px}
+#tenno-archive .collection .craft {background:var(--plan-metal)}
+#tenno-archive .collection .craft .gold {box-shadow:inset 0 1px #fff4bfaa,inset 0 -2px #8c643e99,0 3px 6px #0006}
+
+/* The illustration and progress grid retain their original bounds. */
+#tenno-archive .db-tile::after {
+  content:'';position:absolute;inset:3px;pointer-events:none;
+  background:linear-gradient(var(--metal),var(--metal)) top left/14px 1px,
+    linear-gradient(var(--metal),var(--metal)) top left/1px 14px,
+    linear-gradient(var(--metal),var(--metal)) bottom right/14px 1px,
+    linear-gradient(var(--metal),var(--metal)) bottom right/1px 14px;
+  background-repeat:no-repeat;opacity:.76;
+}
+#tenno-archive .db-tile.db-active {--metal:#86f4d0}
+#tenno-archive .db-details .db-detail-top {
+  background:url('/wukong/archive/diadem.svg') top center/105px auto no-repeat,var(--plan-metal);
+  border-bottom:1px solid #ac925f;box-shadow:inset 0 -3px 0 #08141788,inset 0 1px #ffe5b143;
+}
+#tenno-archive .db-detail-icon img:not([hidden]) + .db-placeholder {display:none}
+#tenno-archive .db-detail-icon img[hidden] {display:none}
+#tenno-archive .db-page .db-placeholder {
+  color:var(--metal,var(--tt-gold)); display:grid;place-items:center;
+  width:clamp(40px,6.8vh,78px);max-width:62%;filter:drop-shadow(0 3px 3px #0009);
+}
+#tenno-archive .db-page .db-placeholder svg {width:100%;height:auto}
+
+#tenno-archive .sessions-screen .preferences button {
+  color:#bed1cf;border-color:#587070;background:#0a1d24a8;font-size:12px;
+}
+#tenno-archive .sessions-screen .preferences button:hover {border-color:#d0b77f;color:#f9e3b1}
+#tenno-archive .tt-world-panels .panelhead {padding-bottom:8px;border-bottom:1px solid #a48d6266}
+#tenno-archive .rp .squad {background:#0b1c24c9;box-shadow:inset 0 0 0 1px #68817a66}
+#tenno-archive .rp .goals button[aria-pressed=true] {
+  color:#fff1c8;background:linear-gradient(#325a55,#17413e 72%,#10322f);
+  border-color:#f0cb8b;box-shadow:inset 0 1px #fff3cb55,inset 1px 0 #e7cc9066,inset -1px 0 #e7cc9066;
+}
+#tenno-archive .rp .result[aria-pressed=true] .active {color:#b4ffdf}
+#tenno-archive .rp .detail .payout {border-left-color:#d2ae6c}
+#tenno-archive .rp .detail .payout strong {color:#ffdc95;overflow-wrap:anywhere}
+#tenno-archive .rp .reward:has(.wish[aria-pressed=true]) {background:linear-gradient(90deg,#9b7d3b38,transparent)}
+#tenno-archive .sessions-screen .columns > section {background:var(--plan-metal);border:1px solid #938058}
+#tenno-archive .sessions-screen .clock span {color:#ffe8b6}
+#tenno-archive .sessions-screen .session:has(.running) .clock span {color:var(--tt-jade)}
+#tenno-archive .sessions-screen .session-calendar .event {
+  position:relative;padding-left:17px;
+}
+#tenno-archive .sessions-screen .event::before {
+  content:'';position:absolute;left:2px;top:calc(50% - 4px);width:6px;height:6px;
+  transform:rotate(45deg);border:1px solid #889896;
+}
+#tenno-archive .sessions-screen .event.live::before {
+  border-color:#89dabe;background:#418974;box-shadow:0 0 7px #76d0ad55;
+}
+#tenno-archive .sessions-screen .event.live b {color:#ffe0a2;font-weight:600}
+@media (max-height:770px) {
+  #tenno-archive .collection .details .hero {min-height:120px}
+  #tenno-archive .collection .tree .piece {gap:2px;padding-block:4px}
+  #tenno-archive .collection .piece .part-art {height:40px}
+}
+@container (min-width:380px) and (max-width:438px) {
+  #tenno-archive .collection .ingredients > .tree:has(>li:nth-child(5)) {
+    grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;
+  }
+}
+
+/* A nested recipe gets a full-width branch. Keep its siblings in reading order. */
+#tenno-archive .collection .ingredients>.tree:has(>.expanded) {
+  grid-template-columns:1fr;
+}
+#tenno-archive .collection .tree:has(>.expanded)>li:not(.expanded)>.piece {
+  display:grid;grid-template-columns:34px minmax(0,1fr) minmax(60px,19%) minmax(66px,22%);text-align:left;
+  padding:4px 7px;gap:6px;align-items:center;
+}
+#tenno-archive .collection .tree:has(>.expanded)>li:not(.expanded)>.piece .part-art {height:32px}
+#tenno-archive .collection .tree:has(>.expanded)>li:not(.expanded)>.piece .part-name {display:block;min-height:0}
+#tenno-archive .collection .tree:has(>.expanded)>li:not(.expanded)>.piece .stock {border:0;margin:0}
+#tenno-archive .collection .ingredients>.tree>.expanded>.nested {grid-template-columns:repeat(auto-fit,minmax(min(100%,78px),1fr))}
+#tenno-archive .tt-relic-page .relic-price-card .tenno-currency-icon {width:15px;height:15px;object-fit:contain;flex:none}
+#tenno-archive .tt-relic-page .relic-grid .relic-price-card .plat-inline {display:inline-flex;align-items:center;gap:4px}
+#tenno-archive .tt-relic-page .relic-price-extra {font-size:12px;line-height:1.35}
+@media(min-width:1050px) {
+  #tenno-archive .tt-relic-page .relic-grid {grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@container (min-width:800px) and (max-width:980px) {
+  #tenno-archive .rp .body {--gap:9px;padding:8px 6px}
+  #tenno-archive .rp .layout {grid-template-columns:minmax(0,1.21fr) minmax(0,1fr)}
+  #tenno-archive .rp .squad {padding:6px 12px}
+  #tenno-archive .rp .size {width:auto;gap:12px}
+  #tenno-archive .rp .size h2 {font-size:16px}
+  #tenno-archive .rp .squad p {font-size:11px}
+  #tenno-archive .rp .tools {flex-wrap:wrap;gap:6px;padding:6px 0}
+  #tenno-archive .rp .tools h2 {font-size:17px}
+  #tenno-archive .rp .tools :is(select,input),#tenno-archive .rp .goals button {font-size:11px}
+  #tenno-archive .rp .goals button {gap:4px;padding-block:6px}
+  #tenno-archive .rp .line {font-size:12px;gap:3px;padding-right:3px}
+  #tenno-archive .rp .line.columns {font-size:10px}
+  #tenno-archive .rp .result {min-height:43px}
+  #tenno-archive .rp .rows {max-height:clamp(196px,calc(100vh - 422px),345px)}
+  #tenno-archive .rp .detail .hero {grid-template-columns:19% minmax(0,1fr) 32%;gap:4px;min-height:68px;padding-block:5px}
+  #tenno-archive .rp .summary h2 {font-size:20px}
+  #tenno-archive .rp .payout strong {font-size:20px}
+  #tenno-archive .rp .payout span,#tenno-archive .rp .cost {font-size:11px}
+  #tenno-archive .rp .reward {font-size:12px;min-height:32px}
+}
+
+/* Baro's gilded mask replaces the reset marker without shifting the timers. */
+#tenno-archive .sessions-screen .session-calendar .event.baro {padding-left:42px}
+#tenno-archive .sessions-screen .event.baro::before {content:none}
+#tenno-archive .session-calendar .void-mask {
+  position:absolute;left:0;top:50%;transform:translateY(-50%);width:32px;height:36px;
+  fill:none;stroke:#ebc781;stroke-linejoin:round;stroke-linecap:round;stroke-width:1.5;
+}
+#tenno-archive .session-calendar .baro strong {color:#f4d49b}
+
+/* Trim inherited reward spacing without clipping long OCR captions. */
+#tenno-archive .tt-scanner .relic-grid .relic-price-card {
+  position:relative;display:grid;grid-template-rows:auto 1fr auto auto auto auto;
+  align-content:start;gap:3px;min-width:0;padding:10px 12px;
+}
+#tenno-archive .tt-scanner .relic-price-card strong {min-height:0;margin:0}
+#tenno-archive .tt-scanner .relic-price-card>small {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+#tenno-archive .tt-scanner .relic-price-card em {font:600 11px var(--tt-ui);letter-spacing:0;color:#ffebac}
+#tenno-archive .tt-scanner .relic-price-card .relic-price-status {margin:0;line-height:1.3}
+#tenno-archive .tt-scanner .relic-price-card :is(.relic-price-main,.relic-price-extra) {
+  align-items:center;line-height:1.25;padding:1px 0;margin:0
+}
+#tenno-archive .tt-scanner .relic-price-main .plat-inline span {font-size:16px;color:var(--tt-paper)}
+#tenno-archive .tt-scanner .relic-price-card.best {
+  box-shadow:inset 0 0 0 1px #f6d79a,inset 0 0 0 3px #122524,inset 0 0 0 4px #d4ae6e9c,inset 0 0 38px #44897580;
+  background:linear-gradient(180deg,#48866e50,transparent)
+}
+#tenno-archive .tt-scanner .best::after {
+  content:"";position:absolute;inset:auto 0 0;height:3px;
+  background:linear-gradient(90deg,#83633b,#ffde97 28%,#fff5cd 50%,#ffde97 72%,#83633b)
+}
+#tenno-archive .tt-scanner .best .relic-price-main .plat-inline span {color:#ffebac}
+
+@media (max-width:1180px),(max-height:750px) {
+  #tenno-archive .tt-relic-page {gap:6px}
+  #tenno-archive .tt-relic-page .tt-scanner {padding:9px 12px}
+  #tenno-archive .tt-relic-page .tt-scan-actions {margin:5px 0 7px}
+  #tenno-archive .tt-relic-page .tt-section-row small {margin:0}
+  #tenno-archive .tt-scanner .relic-grid .relic-price-card {padding:8px 10px;gap:2px}
+  #tenno-archive .tt-relic-page .tt-world-panels>.panel {padding:10px 12px}
+  #tenno-archive .tt-world-panels .panel .panelhead {padding-bottom:4px;margin-bottom:2px}
+  #tenno-archive .planning-host .rp .mast {padding-bottom:4px;min-height:36px}
+  #tenno-archive .rp .body {padding-block:3px}
+  #tenno-archive .rp .body .squad {margin-bottom:6px;padding-block:4px}
+  #tenno-archive .rp .ranking .tools {min-height:42px;padding-block:3px}
+  #tenno-archive .rp .ranking .result {min-height:39px}
+  #tenno-archive .rp .ranking .counts {min-height:29px}
+  #tenno-archive .rp .detail .warnings {padding-block:5px}
+  #tenno-archive .rp .detail .warnings p+p {margin-top:2px}
+  #tenno-archive .rp .detail .cost {padding-block:4px}
+  #tenno-archive .rp .detail .drop-title {padding-block:3px 1px}
+  #tenno-archive .rp .detail .loot.reward {min-height:32px;padding-block:1px}
+  #tenno-archive .rp .detail .notes {min-height:28px;padding-block:1px}
+  #tenno-archive .rp .detail .source {padding-block:4px}
+}

@@ -5,6 +5,12 @@
   let writing = $state(false);
 </script>
 
+{#snippet externalLink()}
+  <svg class="external-link" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M7 3H3v10h10V9M8 8l6-6M9 2h5v5"/>
+  </svg>
+{/snippet}
+
 <script>
   import {onMount, tick, untrack} from 'svelte';
   import MarketHistory from './MarketHistory.svelte';
@@ -256,11 +262,11 @@
           <div class="item-art" aria-hidden="true">
             {#key item.image}{#if picture(item.image)}<img src={picture(item.image)} alt="" onerror={e => { e.currentTarget.hidden = true; }}/>{/if}{/key}
           </div>
-          <div class="item-names"><small>{categoryName(item.category)}</small><h2>{item.name}</h2>
+          <div class="item-names"><small>Паспорт предмета · {categoryName(item.category)}</small><h2>{item.name}</h2>
             {#if item.name_en && item.name_en !== item.name}<p>{item.name_en}</p>{/if}
           </div>
         </div>
-        {#if itemLink(item)}<a class="item-link" href={itemLink(item)} target="_blank" rel="noopener noreferrer">На WFM ↗</a>{/if}
+        {#if itemLink(item)}<a class="item-link" href={itemLink(item)} target="_blank" rel="noopener noreferrer">На WFM {@render externalLink()}</a>{/if}
       </header>
       {#if fields.length}
         <div class="variants" role="group" aria-label="Ранг и вариант предмета">
@@ -278,45 +284,47 @@
           onitem={row => selected = row}/>
       {/key}
     {:else if item}
-      <div class="book-head">
-        <h3>Предложения</h3>
-        {#if book && !loading}<small class:warning={!fresh}>{fresh ? 'Проверено' : 'Устарело'} {stamp(book.checked)}</small>{/if}
-        <button class="text-action" aria-label="Обновить предложения WFM" disabled={loading || locked} onclick={() => loadBook(true, true)}>↻ Обновить</button>
-      </div>
-      {#if loading}
-        <p class="book-note" role="status">Загружаем предложения WFM…</p>
-      {:else if bookError}
-        <p class="book-note warning" role="status">{bookError}</p>
-      {:else if book}
-        {#if book.stale || item.stale}<p class="book-note warning">WFM не подтвердил свежие данные. Показана сохранённая копия.</p>{/if}
-        <div class="book-grid">
-          {#each sides as list (list.key)}
-            {@const offers = book[list.key] ?? []}
-            {@const count = list.key === 'sellers' ? book.sell_total : book.buy_total}
-            <section class="quote-side" class:buyers={list.key === 'buyers'} aria-label={list.label}>
-              <div class="quote-head"><h4>{list.label} <span title="Видимые объявления WFM">{count ?? offers.length}</span></h4><small>Пл. / шт.</small></div>
-              <div class="quotes" role="region" aria-label={'Список предложений · ' + list.label}>
-                {#each offers as offer (offer)}
-                  {@const variantLabel = variantText(offer, item.subtype_labels)}
-                  <div class="quote">
-                    <div class="who">
-                      {#if playerLink(offer)}<a href={playerLink(offer)} target="_blank" rel="noopener noreferrer" title={'Профиль WFM · ' + offer.name}>{offer.name}</a>
-                      {:else}<b>{offer.name}</b>{/if}
-                      <small><span class="presence" class:online={offer.status === 'online'} class:ingame={['ingame','in_game'].includes(offer.status)}></span>{playerStatus[offer.status] ?? 'Статус неизвестен'} · {format(offer.quantity)} шт.</small>
-                      {#if variantLabel}<small class="quote-variant">{variantLabel}</small>{/if}
-                    </div>
-                    <div class="ask"><b>{format(offer.unit_price)}</b>
-                      {#if offer.per_trade > 1}<small>{format(offer.platinum)} за {offer.per_trade} шт.</small>{/if}
-                      <small class="quote-stamp" title="Изменение объявления">{stamp(offer.updated_at)}</small>
-                    </div>
-                  </div>
-                {:else}<p class="no-quotes">Нет объявлений для выбранного варианта.</p>{/each}
-              </div>
-              {#if count > offers.length}<small class="quote-limit">Показано {offers.length} из {format(count)}</small>{/if}
-            </section>
-          {/each}
+      <section class="market-book" aria-label="Предложения WFM">
+        <div class="book-head">
+          <h3>Предложения</h3>
+          {#if book && !loading}<small class:warning={!fresh}>{fresh ? 'Проверено' : 'Устарело'} {stamp(book.checked)}</small>{/if}
+          <button class="text-action" aria-label="Обновить предложения WFM" disabled={loading || locked} onclick={() => loadBook(true, true)}>↻ Обновить</button>
         </div>
-      {/if}
+        {#if loading}
+          <p class="book-note" role="status">Загружаем предложения WFM…</p>
+        {:else if bookError}
+          <p class="book-note warning" role="status">{bookError}</p>
+        {:else if book}
+          {#if book.stale || item.stale}<p class="book-note warning">WFM не подтвердил свежие данные. Показана сохранённая копия.</p>{/if}
+          <div class="book-grid">
+            {#each sides as list (list.key)}
+              {@const offers = book[list.key] ?? []}
+              {@const count = list.key === 'sellers' ? book.sell_total : book.buy_total}
+              <section class="quote-side" class:buyers={list.key === 'buyers'} aria-label={list.label}>
+                <div class="quote-head"><h4>{list.label} <span title="Видимые объявления WFM">{count ?? offers.length}</span></h4><small>Пл. / шт.</small></div>
+                <div class="quotes" role="region" aria-label={'Список предложений · ' + list.label}>
+                  {#each offers as offer (offer)}
+                    {@const variantLabel = variantText(offer, item.subtype_labels)}
+                    <div class="quote">
+                      <div class="who">
+                        {#if playerLink(offer)}<a href={playerLink(offer)} target="_blank" rel="noopener noreferrer" title={'Профиль WFM · ' + offer.name}>{offer.name}</a>
+                        {:else}<b>{offer.name}</b>{/if}
+                        <small><span class="presence" class:online={offer.status === 'online'} class:ingame={['ingame','in_game'].includes(offer.status)}></span>{playerStatus[offer.status] ?? 'Статус неизвестен'} · {format(offer.quantity)} шт.</small>
+                        {#if variantLabel}<small class="quote-variant">{variantLabel}</small>{/if}
+                      </div>
+                      <div class="ask"><b>{format(offer.unit_price)}</b>
+                        {#if offer.per_trade > 1}<small>{format(offer.platinum)} за {offer.per_trade} шт.</small>{/if}
+                        <small class="quote-stamp" title="Изменение объявления">{stamp(offer.updated_at)}</small>
+                      </div>
+                    </div>
+                  {:else}<p class="no-quotes">Нет объявлений для выбранного варианта.</p>{/each}
+                </div>
+                {#if count > offers.length}<small class="quote-limit">Показано {offers.length} из {format(count)}</small>{/if}
+              </section>
+            {/each}
+          </div>
+        {/if}
+      </section>
 
       <section class="composer" aria-label="Создание ордера WFM">
         <div class="composer-head"><h3>Новый ордер</h3><div class="side-switch" role="group" aria-label="Тип нового ордера">
@@ -336,7 +344,7 @@
         {:else}<p class="stock">Для ордера на покупку предмет в инвентаре не требуется.</p>{/if}
         {#if perTrade > 1 && unitPrice !== null}<p class="stock">Цена за единицу <b>{format(unitPrice)} пл.</b></p>{/if}
         {#if feedback || uncertain}<p class="feedback" class:warning={problem || uncertain} role="status">{unresolvedWrites.get(account) || feedback}
-          {#if uncertain}<a href={playerLink({slug:session?.username}) || 'https://warframe.market/'} target="_blank" rel="noopener noreferrer">Проверить на WFM ↗</a>{/if}</p>{/if}
+          {#if uncertain}<a href={playerLink({slug:session?.username}) || 'https://warframe.market/'} target="_blank" rel="noopener noreferrer">Проверить на WFM {@render externalLink()}</a>{/if}</p>{/if}
         {#if preview && !reason && preview.owner === account && now < preview.deadline}
           <div class="review" bind:this={reviewPanel} tabindex="-1" role="region" aria-label="Проверка ордера перед публикацией">
             <h4>Проверь параметры публикации</h4>
@@ -360,6 +368,7 @@
 </div>
 
 <style>
+  .external-link {width:14px;height:14px;vertical-align:-2px;margin-left:3px;fill:none;stroke:var(--tt-gold,#e8c17c);stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
   .terminal {display:grid;grid-template-columns:clamp(240px,22%,330px) minmax(0,1fr);align-items:start;gap:var(--tt-gap);min-width:0;color:var(--tt-paper);font:13px/1.35 var(--tt-ui)}
   .panel-surface {min-width:0;overflow:hidden;border:1px solid #536365;border-top-color:#918468;border-radius:4px;background:var(--tt-slate);box-shadow:inset 0 1px #e6debb28,0 3px 8px #0005}
   .terminal :is(h2,h3,h4,p){margin:0;padding:0;letter-spacing:normal;text-transform:none}

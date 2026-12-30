@@ -191,7 +191,13 @@
             <span aria-hidden="true">{ready ? '✓' : uncertain ? '?' : node.batches ? '◇' : '−'}</span>
             {uncertain ? 'Нужно ' + format(node.required) : format(node.used) + ' / ' + format(node.required)}
           </b>
-          {#if node.batches > 0}<small>Собрать ×{node.batches}</small>{/if}
+          <small class="part-state">
+            {#if uncertain}Нет данных
+            {:else if ready}В наличии
+            {:else if node.batches > 0}Собрать ×{node.batches}
+            {:else if node.missing > 0}Не хватает {format(node.missing)}
+            {:else}Проверить{/if}
+          </small>
         </div>
         {#if node.children.length}
           {@render branch(node.children, part, depth + 1)}
