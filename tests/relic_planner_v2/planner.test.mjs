@@ -350,3 +350,19 @@ test('unidentified rewards and conflicting tables cannot silently lower the odds
   data.tables.push(data.tables[0]);
   assert.equal(current(planRelics(data)).ducats, null);
 });
+
+test('one squad opening never mixes Requiem with the four Omnia-compatible tiers', () => {
+  const ordinary = {id:'Lith A1', state:'Intact'}, axi = {id:'Axi B2', state:'Intact'};
+  const eterna = {id:'Requiem Eterna', state:'Unrefinable'}, legacy = {id:'Requiem IV', state:'Radiant'};
+  const all = [ordinary, axi, eterna, legacy];
+  const snapshot = {inventory:all.map(r => ({...r,quantity:1})), traces:100,
+    tables:all.map(r => ({...r,rewards:[{id:'lohk',chance:100,name:'Лок'}]})), wanted:['lohk']};
+  const ids = squad => [...new Set(planRelics(snapshot, squad).options.map(o => o.id))].sort();
+  assert.deepEqual(ids([ordinary]), [axi.id,ordinary.id]);
+  assert.deepEqual(ids([legacy]), [eterna.id,legacy.id]);
+  const mixed = planRelics(snapshot,[ordinary,eterna]);
+  assert.deepEqual(mixed.options, []);
+  assert.equal(mixed.rankings.wanted.length,0);
+  assert.match(mixed.issues.join(' '), /Реквием/);
+  assert.equal(planRelics({...snapshot,inventory:[{...eterna,quantity:1}]},[ordinary]).options.length,0);
+});
