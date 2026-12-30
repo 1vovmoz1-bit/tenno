@@ -51,6 +51,9 @@ class HelperFailureTests(unittest.TestCase):
     def test_game_log_extra_fields(self):
         root = full_root()
         root['Suits'][0]['UnlockLevel'] = 1
+        root['Upgrades'] = [{'ItemType': '/Lotus/Upgrades/Mods/Test',
+                             'UpgradeFingerprint': {'lvl': 0}}]
+        root['RawUpgrades'] = [{'ItemType': '/Lotus/Upgrades/Mods/Other', 'ItemCount': 0}]
         root.update(CrewMembers=[{'IsNew': True}], Mailbox={}, WebFlags=[],
                     DialogueHistory={'Dialogues': [{'WeeklyRewardDate': 0}]})
         sn = self.invoke(0, json.dumps(root))
@@ -70,9 +73,22 @@ class HelperFailureTests(unittest.TestCase):
         partial = full_root()
         del partial['Upgrades']
         partial['Recipes'] = [{'ItemType': '/Lotus/Types/Recipes/Test', 'ItemCount': 1}]
+        ref = '/Lotus/Types/Items/MiscItems/Test'
+        malformed = []
+        for section, row in [
+            ('MiscItems', {}), ('MiscItems', {'ItemType': ref}),
+            ('MiscItems', {'ItemType': '/Lotus/ ', 'ItemCount': 1}),
+            ('MiscItems', {'ItemType': ref, 'ItemCount': '12'}),
+            ('Recipes', {'ItemType': ref}), ('RawUpgrades', {'ItemType': ref, 'ItemCount': True}),
+            ('Upgrades', {'ItemType': '/Lotus/', 'ItemCount': 1}),
+            ('Upgrades', {'ItemType': ref, 'ItemCount': -1}),
+        ]:
+            broken = full_root()
+            broken[section] = [row]
+            malformed.append((0, json.dumps(broken)))
         with (patch('electron_bridge.send') as send, patch.object(engine, '_bind_catalog'),
               patch('electron_bridge.save_last_snapshot', side_effect=OSError('disk full')) as save):
-            for code, payload in [(3, None), (0, '{'), (0, '{}'), (0, json.dumps(partial))]:
+            for code, payload in [(3, None), (0, '{'), (0, '{}'), (0, json.dumps(partial)), *malformed]:
                 with self.assertRaises(provider.InventorySourceError):
                     self.invoke(code, payload, engine)
                 self.assertIs(engine.snapshot, previous)

@@ -14,3 +14,8 @@ test('guide searches the entire catalog in RU and EN with exact matches first', 
   assert.deepEqual(searchCatalog(all,'Прайм Braton 119','Primary'),[rows[119]]);
   assert.deepEqual(searchCatalog(all,'Braton','Secondary'),[]);
 });
+
+test('a richly described guide row enriched by WFM is searchable in RU and EN',()=>{
+  const fish={category:'Fish',name:'Namaes',name_ru:'Намэс',ref:'/Lotus/Types/Items/Fish/Namaes',habitat:'Дувири'};
+  for(const name of ['Namaes','намэс']) assert.deepEqual(searchCatalog([fish],name,'Fish'),[fish]);
+});

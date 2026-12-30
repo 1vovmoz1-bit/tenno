@@ -109,6 +109,40 @@ class GuideRelicTest(unittest.TestCase):
             self.assertNotEqual(updated['revision'],result['revision'])
             self.assertEqual(len([r for r in updated['items'] if r['name']=='Lith A1']),1)
 
+    def test_unique_english_market_alias_enriches_cold_guide_without_merging_ambiguity(self):
+        rich = dict(category='Fish', name='Namaes', ref='/Lotus/Types/Items/Fish/Namaes',
+                    habitat='Дувири', tradable=True)
+        other = dict(category='Fish', name='Haav', ref='/Lotus/Haav', name_ru='Старое имя')
+        dups = [dict(category='Fish', name='Example', ref='/Lotus/Example'+str(i))
+                for i in range(2)]
+        unique = dict(category='Fish', name='Xiran', ref='/Lotus/Fish/Xiran')
+        self.database.return_value = ([rich, other, *dups, unique], [])
+        self.engine.catalog = [
+            dict(id='1', slug='namaes', gameRef='/Lotus/Types/Gameplay/DuviriFish/Namaes',
+                 i18n={'en':{'name':'Namaes'}, 'ru':{'name':'Намэс'}}),
+            dict(id='2', slug='haav', gameRef='/Lotus/OtherHaav',
+                 i18n={'en':{'name':'Haav'}, 'ru':{'name':'Хаав'}}),
+            dict(id='3', slug='example', i18n={'en':{'name':'Example'}, 'ru':{'name':'Пример'}}),
+            dict(id='4', slug='xiran_a', i18n={'en':{'name':'Xiran'}, 'ru':{'name':'Ксиран'}}),
+            dict(id='5', slug='xiran_b', i18n={'en':{'name':'Xiran'}, 'ru':{'name':'Другое'}}),
+        ]
+        with patch('mod_localization.load_mod_russian',return_value={}):
+            rows = self.guide(local_only=True)['items']
+        matches = [r for r in rows if r['name'] == 'Namaes']
+        self.assertEqual(len(matches), 1)
+        self.assertEqual((matches[0]['ref'], matches[0]['name_ru']), (rich['ref'], 'Намэс'))
+        self.assertEqual(matches[0]['habitat'], 'Дувири')
+        self.assertEqual(next(r for r in rows if r['name']=='Haav')['name_ru'], 'Старое имя')
+        ambiguous = [r for r in rows if r['name']=='Example']
+        self.assertEqual(len(ambiguous), 3)
+        self.assertTrue(all(not r.get('name_ru') for r in ambiguous if r['category']=='Fish'))
+        self.assertEqual(next(r for r in ambiguous if r['category']=='Market')['name_ru'], 'Пример')
+        xiran = [r for r in rows if r['name']=='Xiran']
+        self.assertEqual(len(xiran), 3)
+        self.assertFalse(next(r for r in xiran if r['category']=='Fish').get('name_ru'))
+        self.assertEqual({r['name_ru'] for r in xiran if r['category']=='Market'}, {'Ксиран','Другое'})
+        self.network.assert_not_called()
+
     def test_market_guide_uses_cached_russian_details_by_game_ref(self):
         self.engine.catalog = [dict(id='1', slug='example_mod', gameRef='/Lotus/StoreItems/Mods/Example',
                                     i18n={'en':{'name':'Example Mod'}})]

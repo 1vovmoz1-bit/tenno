@@ -68,7 +68,7 @@ def _extract_root(value: object) -> dict:
     raise InventorySourceError('Ответ не содержит подтверждённой структуры инвентаря. Продажи не разрешены.')
 
 
-def load_inventory_file(path: str | os.PathLike) -> Snapshot:
+def load_inventory_file(path: str | os.PathLike, *, require_verified: bool = False) -> Snapshot:
     """Parse a local helper export, retaining only sanitized trade data in RAM."""
     p = Path(path)
     try:
@@ -83,6 +83,20 @@ def load_inventory_file(path: str | os.PathLike) -> Snapshot:
         raise InventorySourceError('Файл inventory.json не содержит корректный JSON.') from exc
     root = _extract_root(decoded)
     complete = verified_inventory_shape(root) is not None
+    if require_verified:
+        if not complete:
+            raise InventorySourceError('Неполный снимок helper. Инвентарь не обновлён.')
+        # Only a complete, well-formed helper export may replace the last
+        # verified stock. Individual Upgrades legitimately have no ItemCount.
+        for section in ('MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades'):
+            for row in root[section]:
+                ref = row.get('ItemType')
+                count = row.get('ItemCount', 1 if section == 'Upgrades' else None)
+                if (not isinstance(ref, str) or not ref.startswith('/Lotus/')
+                        or not 7 < len(ref) <= 512 or not ref[7:].strip()
+                        or type(count) is not int
+                        or not 0 <= count <= 10**9):
+                    raise InventorySourceError('Некорректная запись в снимке helper. Инвентарь не обновлён.')
     try:
         sn = snapshot_from_root(root, require_complete=complete)
     except (ValueError, TypeError, AttributeError) as exc:
@@ -209,7 +223,7 @@ def acquire_with_helper(helper: str | os.PathLike, *,
                     raise error(f'{reason} Инвентарь не обновлён (код helper: {code}).')
                 if file.is_file():
                     try:
-                        sn = load_inventory_file(file)
+                        sn = load_inventory_file(file, require_verified=True)
                     except InventorySourceError as exc:
                         # The output file may still be in the middle of a write.
                         last_problem = exc
