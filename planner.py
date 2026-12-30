@@ -69,6 +69,8 @@ def eligible(item, manual_check: bool=False) -> tuple[bool,str]:
         return False, "Сцена Сатурн 6 — исключена как непередаваемая"
     if not item.slug or not item.market_id:
         return False, "Нет однозначного соответствия каталогу и ID рынка"
+    if item.game_tradable is False:
+        return False, "Обмен запрещён в игре"
     if item.tradable is False:
         return False, "Warframe Market указывает tradable=false"
     if item.tradable is not True and not manual_check:
@@ -213,6 +215,14 @@ def clean_export(d: Draft) -> dict:
         "approved":d.approved,
         "url":"https://warframe.market/items/"+d.slug,
     }
+
+
+def potential_sell_duplicate(order, candidate):
+    """Same conservative check for a planner item and its eventual WFM draft."""
+    return (order.get('type') == 'sell'
+            and str(order.get('itemId', '')) == str(candidate.market_id)
+            and (candidate.charges is None or order.get('charges') in (None, candidate.charges))
+            and (candidate.rank is None or order.get('rank') in (None, candidate.rank)))
 
 
 def conflicts_with_visible_sell_orders(drafts: list[Draft], orders: list[dict]) -> list[str]:

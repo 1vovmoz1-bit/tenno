@@ -120,6 +120,23 @@ class MarketOrdersTests(unittest.TestCase):
                     self.confirm(review)
                 self.assertEqual(self.market.writes, [])
 
+    def test_inventory_sale_cannot_borrow_another_stacks_free_copies(self):
+        from dataclasses import replace
+        selected = self.inventory(2)
+        self.engine.items.append(replace(selected, key='other', quantity=5))
+        # A terminal sale can draw from all identical stacks. Choosing an inventory
+        # row explicitly must honor that row's last-copy and craft reservations.
+        self.assertEqual(self.create('sell', quantity=6)['available'], 6)
+        with self.assertRaisesRegex(ValueError, 'Лимит SELL'):
+            self.create('sell', key=selected.key, quantity=2)
+        review = self.create('sell', key=selected.key, quantity=1)
+        self.assertEqual(review['available'], 1)
+        self.reserve(selected.key, craft=2)
+        with self.assertRaisesRegex(ValueError, 'Лимит SELL'):
+            self.confirm(review)
+        self.assertEqual(self.market.writes, [])
+        self.assertEqual(self.create('sell', key='other', quantity=5)['available'], 5)
+
     def test_stage_one_reserve_saved_between_review_and_confirmation_blocks_post(self):
         item = self.inventory(10)
         self.reserve(item.key, manual=2, craft=3, mastery=1)

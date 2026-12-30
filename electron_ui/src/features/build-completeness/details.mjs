@@ -1,3 +1,4 @@
+import {specialBase} from './engine.mjs';
 import { modCapacityDrain } from '../../mod-card-theme.mjs';
 
 export function describeSlot(mod, slot, result) {
@@ -7,7 +8,9 @@ export function describeSlot(mod, slot, result) {
     return { stock: 'Неизвестно', reason: 'Нет данных о моде', base: null, effective };
   }
 
-  const base = modCapacityDrain({ ...mod, rank: slot.rank, fusion_limit: mod.max_rank });
+  const extra = specialBase(mod,slot.rank);
+  const base = extra !== null ? -extra : mod.base_drain===0 && mod.fits ? slot.rank :
+    modCapacityDrain({ ...mod, rank: slot.rank, fusion_limit: mod.max_rank });
   if (!Array.isArray(mod.stacks) || mod.stacks.some(s => !Number.isSafeInteger(s.quantity) || s.quantity < 0)) {
     return { stock: 'Неизвестно', reason: 'Нет данных об инвентаре', base, effective };
   }
@@ -16,7 +19,7 @@ export function describeSlot(mod, slot, result) {
   const count = mod.stacks.reduce((sum, s) => sum + s.quantity, 0);
   const partial = mod.stacks_complete === false;
   const stock = count ? (partial ? 'Не менее ' : '') + count + ' шт.' : partial ? 'Неизвестно' : 'Нет';
-  return { stock, reason: explain(mod, slot.rank, result?.status, count), base, effective };
+  return { stock, reason: result?.invalidReason || explain(mod, slot.rank, result?.status, count), base, effective };
 }
 
 function explain(mod, target, status, count) {

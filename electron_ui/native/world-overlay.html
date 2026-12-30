@@ -120,8 +120,9 @@ footer span{color:#dbc9a6}
 <script>
 const time=(expiry,now)=>{
   if(!expiry||expiry<=now)return '—';
-  const s=Math.floor(expiry-now);
-  return s>=3600?Math.floor(s/3600)+' ч '+Math.floor(s%3600/60)+' мин':Math.floor(s/60)+' мин '+String(s%60).padStart(2,'0')+' с';
+  const s=Math.max(1,Math.floor(expiry-now));
+  const pad=n=>String(n).padStart(2,'0');
+  return s>=3600?Math.floor(s/3600)+':'+pad(Math.floor(s%3600/60))+':'+pad(s%60):Math.floor(s/60)+' мин '+pad(s%60)+' с';
 };
 function element(tag,text,className){
   const node=document.createElement(tag);

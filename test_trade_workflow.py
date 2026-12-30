@@ -42,6 +42,14 @@ class WorkflowTests(TestCase):
     def history(self):
         return [r['event'] for r in self.engine.journal.entries]
 
+    def test_game_sale_notifies_inventory_of_sale_block_without_waiting_for_orders(self):
+        self.assertFalse(self.engine.state()['sell_block_reason'])
+        self.engine._record_game(self.game)
+        event, = [c.args[0]['value'] for c in self.events.call_args_list if c.args[0]['event'] == 'game_trade']
+        self.assertTrue(self.engine.state()['sell_block_reason'])
+        self.assertEqual(event.get('sell_block_reason'), self.engine.state()['sell_block_reason'])
+        self.assertEqual(self.market.writes, [])
+
     def test_partial_then_repeated_log_and_ticket(self):
         self.assertEqual(self.view['selected'], 'mine')
         self.assertEqual(self.history(), ['inquiry'])

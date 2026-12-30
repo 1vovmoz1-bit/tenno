@@ -1,3 +1,4 @@
+import {capacity,evaluate} from './engine.mjs';
 import {call} from '../planning-bridge.mjs';
 
 export const polarities = {
@@ -43,17 +44,92 @@ function checkItem(id, kind, catalog, rank) {
   if (kind === 'mod' && (!integer(rank,15) || (item?.max_rank != null && rank > item.max_rank)))
     throw new Error('Недопустимый ранг мода.');
 }
+// Clicks can find a free special slot. Explicit drops must use the exact target.
+export function placement(item,gear,mod,catalog,preferred,exact=false) {
+  if (!gear || gear.id!==item?.id || !mod || gear.slots.some(s=>s.id && catalog.get(s.id)?.family===mod.family)) return -1;
+  const fits=i=>!gear.slots[i]?.id && compatible(item,mod,i);
+  if (fits(preferred)) return preferred;
+  if (!exact) {
+    for(let i=0;i<8+(item.sockets?.length ?? 0);i++) if(fits(i)) return i;
+  }
+  return -1;
+}
+
+// Legacy Beginner/Intermediate cards share a title. Keep the full card's
+// identity and stock, never credit a weaker variant as a max-rank copy.
+export function libraryCards(rows) {
+  const cards=new Map();
+  const legacy=row=>/\/(beginner|intermediate)\//i.test(row.id);
+  for(const row of rows) {
+    const key=row.kind==='mod' && row.name_en ?
+      JSON.stringify([row.name_en,row.family,row.fits,row.group,row.requires,row.excludes]) : row.id;
+    const previous=cards.get(key);
+    if(!previous || (legacy(previous)!==legacy(row) ? legacy(previous) : previous.max_rank<row.max_rank))
+      cards.set(key,row);
+  }
+  return [...cards.values()];
+}
+
+export function socketAt(item, index) {
+  return index < 8 ? 'normal' : item?.sockets?.[index-8];
+}
+
+export function compatible(item, mod, index) {
+  if (!integer(index,15) || !item?.group || !Array.isArray(item.tags) ||
+      !Array.isArray(mod?.requires) || !Array.isArray(mod.excludes) ||
+      !Array.isArray(item.accepts) || !Array.isArray(item.sockets)) return false;
+  if (item?.kind!=='equipment' || mod?.kind!=='mod' || !mod.fits || !mod.family ||
+      !item.accepts?.includes(mod.fits) || !integer(mod.max_rank,15) ||
+      !Number.isInteger(mod.base_drain) || !mod.polarity) return false;
+  if (mod.group!==item.group || (mod.requires?.length && !mod.requires.some(t=>item.tags?.includes(t))) ||
+      mod.excludes?.some(t=>item.tags?.includes(t))) return false;
+  const socket=socketAt(item,index);
+  const special=socket==='aura' || socket==='stance';
+  if ((mod.base_drain<0)!==special || !(mod.polarity==='aura' && socket==='aura' ||
+      Object.hasOwn(polarities,mod.polarity) && !['none','universal'].includes(mod.polarity))) return false;
+  return !!socket && (mod.socket===socket || (mod.socket==='utility' && ['normal','exilus'].includes(socket)));
+}
+
+function checkSlot(item,slot,i,catalog,families) {
+  const mod=catalog.get(slot.id);
+  if (!compatible(item,mod,i)) throw new Error('Мод несовместим с предметом или слотом '+(i+1)+'.');
+  if (!slot.polarity) throw new Error('Укажи полярность слота '+(i+1)+'.');
+  if (families.has(mod.family)) throw new Error('Повторяющиеся или конфликтующие моды.');
+  families.add(mod.family);
+}
+
+function checkLayout(gear,catalog) {
+  const item=catalog.get(gear.id);
+  if (!item.accepts?.length || !item.sockets || !integer(item.max_capacity,80))
+    throw new Error('Тип снаряжения не подтверждён каталогом.');
+  if (!integer(gear.capacity,item.max_capacity))
+    throw new Error('Укажи исходную ёмкость от 0 до '+item.max_capacity+'.');
+  if (gear.slots.length>8+item.sockets.length) throw new Error('Слишком много слотов.');
+  const families=new Set();
+  gear.slots.forEach((slot,i)=>{
+    if (!slot.id) return;
+    checkSlot(item,slot,i,catalog,families);
+  });
+  if (!families.size) return;
+  const result=capacity(gear,gear.slots.map(slot=>({drain:slot.id?null:0})),catalog);
+  if (result.drain===null) throw new Error('Не удалось проверить стоимость модов.');
+  if (result.drain>gear.capacity+result.bonus) throw new Error('Превышена ёмкость снаряжения.');
+}
+
 export function validate(build, catalog) {
   if (!shape(build,['name','equipment']) || typeof build.name !== 'string'
       || !build.name.trim() || build.name.length > 80 || /[\x00-\x1f]/.test(build.name))
     throw new Error('Укажи название билда до 80 символов.');
   if (!Array.isArray(build.equipment) || !build.equipment.length || build.equipment.length > 16)
     throw new Error('Добавь снаряжение. В билде может быть до 16 предметов.');
+  const seen=new Set();
   for (const gear of build.equipment) {
     if (!shape(gear,['id','capacity','slots']) || !Array.isArray(gear.slots) || gear.slots.length > 16
         || !(gear.capacity === null || integer(gear.capacity,999)))
       throw new Error('Проверь ёмкость и слоты снаряжения.');
     checkItem(gear.id,'equipment',catalog);
+    if (catalog && seen.has(gear.id)) throw new Error('Снаряжение уже добавлено.');
+    seen.add(gear.id);
     for (const slot of gear.slots) {
       if (!shape(slot,['id','polarity','rank']) || !(slot.polarity === null ||
         (typeof slot.polarity === 'string' && Object.hasOwn(polarities,slot.polarity))))
@@ -61,9 +137,50 @@ export function validate(build, catalog) {
       if (slot.id !== '') checkItem(slot.id,'mod',catalog,slot.rank);
       else if (slot.rank !== 0) throw new Error('У пустого слота не может быть ранга.');
     }
+    if (catalog) checkLayout(gear,catalog);
   }
   return build;
 }
+// Inventory evaluation alone is not proof that the loadout is playable.
+// Keep an invalid draft editable, but do not allocate stock to illegal slots or
+// expose a completion, purchase or reserve plan until it passes the same rules as save.
+export function evaluateDraft(build,snapshot,now) {
+  const catalog=new Map((snapshot.items ?? []).map(item=>[item.id,item]));
+  let invalid='';
+  if(build.equipment.length) {
+    try {validate(build,catalog);} catch(e) {invalid=e.message;}
+  }
+  if(!invalid) return {...evaluate(build,snapshot,now),invalid};
+
+  const blocked=[];
+  const equipment=build.equipment.map(gear=>{
+    const item=catalog.get(gear.id), families=new Set(), rejected=new Map();
+    blocked.push(rejected);
+    const slots=gear.slots.map((slot,i)=>{
+      if(!slot.id) return slot;
+      try {
+        checkItem(slot.id,'mod',catalog,slot.rank);
+        checkSlot(item,slot,i,catalog,families);
+        return slot;
+      } catch(e) {
+        rejected.set(i,e.message);
+        return {...slot,id:'',rank:0};
+      }
+    });
+    return {...gear,slots};
+  });
+  const result=evaluate({...build,equipment},snapshot,now);
+  blocked.forEach((rejected,i)=>{
+    const row=result.equipment[i];
+    for(const [j,invalidReason] of rejected) {
+      row.slots[j]={status:'unknown',invalidReason,stale:false,platinum:null,
+        ownedRank:null,purchaseRank:null,endo:null,credits:null,drain:null};
+    }
+    if(rejected.size) Object.assign(row,{drain:null,bonus:null,forma:null});
+  });
+  return {...result,invalid,platinum:null,endo:null,credits:null,missing:[],needs:{}};
+}
+
 export function exportBuild(build) {
   return JSON.stringify({version:1, build:validate(build)},null,2);
 }
@@ -87,8 +204,10 @@ export function openLibrary(storage) {
       new Set(rows.map(row=>row.id)).size !== rows.length) throw new Error('Повреждён список билдов.');
   return {
     list: () => structuredClone(rows),
-    save(id, build) {
-      const row = {id:id || crypto.randomUUID(), build:JSON.parse(JSON.stringify(validate(build)))};
+    save(id, build, catalog) {
+      if (!(catalog instanceof Map)) throw new Error('Для сохранения нужен каталог.');
+      const copy=importBuild(exportBuild(build),catalog);
+      const row = {id:id || crypto.randomUUID(), build:copy};
       if (id && !rows.some(old => old.id === id)) throw new Error('Билд не найден.');
       const next = [row,...rows.filter(old=>old.id !== row.id)];
       const raw = JSON.stringify(next);
@@ -148,6 +267,7 @@ export async function addBuildGoals(data, goals, load=ids=>loadSnapshot(call,{id
 }
 
 export function reserveRows(build, report, keys, equipped={}) {
+  if(report.invalid) return [];
   const rows = new Map();
   function take(id, result, rank) {
     if (!['ready','upgrade'].includes(result.status)) return;

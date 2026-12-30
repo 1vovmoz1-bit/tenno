@@ -32,7 +32,7 @@ class BuildReserve(unittest.TestCase):
         self.enterContext(patch('electron_bridge.load_detail_cache', return_value={}))
         engine._restored_inventory = engine._sales_dirty = False
         engine._sales_changed_at = 0
-        self.ref = '/Lotus/Upgrades/Test'
+        self.ref = '/Lotus/Upgrades/Mods/Warframe/AvatarHealthMaxMod'
         engine.snapshot = snapshot_from_root(dict(LastInventorySync=f'{int(time.time()):08x}'+'0'*16,
             MiscItems=[], RawUpgrades=[dict(ItemType=self.ref, ItemCount=3)],
             Upgrades=[dict(ItemType=self.ref, ItemId='copy1', UpgradeFingerprint={'lvl': 4})]),
@@ -41,9 +41,27 @@ class BuildReserve(unittest.TestCase):
         for item in engine.items:
             item.market_id, item.slug, item.tradable, item.max_rank = 'wfm-mod', 'test_mod', True, 5
         self.need = dict(id=self.ref, rank=4, quantity=1)
+        engine.metadata[self.ref.lower()] = dict(uniqueName=self.ref, name='Vitality', category='Mods',
+            type='Warframe Mod', compatName='WARFRAME', baseDrain=2, fusionLimit=5, polarity='vazarin')
+        self.frames = ['/Lotus/Powersuits/'+name for name in ('Volt/Volt','Mag/Mag','Excalibur/Excalibur')]
+        for ref in self.frames:
+            engine.metadata[ref.lower()] = dict(uniqueName=ref, name=ref.split('/')[-1], category='Warframes',
+                                                type='Warframe', productCategory='Suits')
 
     def offer(self, *rows):
-        return self.engine.dispatch('craft_reserve_preview', dict(fingerprint='current', build=list(rows)))
+        ranks = [row['rank'] for row in rows for _ in range(row['quantity'])]
+        gear = [dict(id=ref, capacity=30, slots=[dict(id=self.ref, rank=rank, polarity='none')])
+                for ref, rank in zip(self.frames, ranks)]
+        return self.engine.dispatch('craft_reserve_preview', dict(fingerprint='current', build=list(rows),
+                                    loadout=dict(name='Резерв', equipment=gear)))
+
+    def test_no_reserve_without_valid_loadout(self):
+        for loadout in (None, dict(name='Подмена',equipment=[dict(id=self.ref,capacity=30,slots=[])]),
+                        dict(name='Пусто',equipment=[dict(id=self.frames[0],capacity=30,slots=[])])):
+            with self.assertRaises(ValueError):
+                self.engine.dispatch('craft_reserve_preview', dict(fingerprint='current',
+                                     build=[self.need],loadout=loadout))
+        self.engine.trade.my_orders.assert_not_called()
 
     def test_preview_cancel_and_confirm_only_specific_rank(self):
         ticket = self.offer(self.need)['ticket']

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {inventoryValuation} from './inventory-analytics.mjs';
+import {inventoryValuation,overviewMetrics} from './inventory-analytics.mjs';
 test('portfolio values real priced inventory only, no fictitious sold platinum',()=>{
  const items=[
   {name:'Джаху',category:'mods',quantity:4,sell:8},
@@ -14,4 +14,14 @@ test('portfolio values real priced inventory only, no fictitious sold platinum',
  assert.equal(v.totalUnits,10);assert.equal(v.top[0].value,32);
  assert.equal(v.byCategory[0].category,'mods');
  assert.deepEqual(inventoryValuation([]).top,[]);
+});
+test('a guest, an unread inventory and an unpriced inventory are not known zeros',()=>{
+ const empty=inventoryValuation([]);
+ assert.deepEqual(overviewMetrics({},empty,null),{inventory:null,priced:null,value:null,active:null});
+ const partial=inventoryValuation([{name:'Живучесть',quantity:1,sell:null}]);
+ assert.deepEqual(overviewMetrics({cached_inventory:true,inventory_count:1},partial,[]),
+   {inventory:1,priced:0,value:null,active:null});
+ assert.deepEqual(overviewMetrics({verified:true,inventory_count:0,connected:true},empty,[]),
+   {inventory:0,priced:0,value:0,active:0});
+ assert.equal(overviewMetrics({connected:true},empty,[{visible:false},{visible:true}]).active,1);
 });

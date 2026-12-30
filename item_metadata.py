@@ -33,7 +33,7 @@ def _normalized_ref(ref: str) -> str:
     return ref
 
 
-def _read_data(category: str, *, directory: Path, refresh: bool, upgrade_missing_images: bool = False, upgrade_missing_descriptions: bool = False) -> list[dict]:
+def _read_data(category: str, *, directory: Path, refresh: bool, upgrade_missing_images: bool = False, upgrade_missing_descriptions: bool = False, build_rules=False) -> list[dict]:
     path = directory / f'{category}.json'
     def cached():
         try:
@@ -54,7 +54,9 @@ def _read_data(category: str, *, directory: Path, refresh: bool, upgrade_missing
             missing_images = upgrade_missing_images and not has_images
             missing_mod_descriptions = (upgrade_missing_descriptions and category == 'Mods'
                                         and not has_descriptions)
-            if not missing_images and not missing_mod_descriptions:
+            missing_rules = build_rules and not any('compatName' in row if category == 'Mods'
+                                                     else 'productCategory' in row for row in old if isinstance(row, dict))
+            if not missing_images and not missing_mod_descriptions and not missing_rules:
                 return old
     try:
         req = Request(ROOT_URL + category + '.json', headers={'User-Agent': 'TENNO-TRADE/0.5.4', 'Accept':'application/json'})
@@ -84,6 +86,17 @@ def _read_data(category: str, *, directory: Path, refresh: bool, upgrade_missing
                         row[media_field] = value[:80]
                     elif type(value) is int and media_field in ('baseDrain', 'fusionLimit') and 0 <= value <= 100:
                         row[media_field] = value
+                if category in ('Warframes', 'Primary', 'Secondary', 'Melee', 'Pets', 'Sentinels', 'Mods'):
+                    for field in ('compatName', 'productCategory'):
+                        if isinstance(item.get(field), str):
+                            row[field] = item[field][:100]
+                    for field in ('isExilus', 'isUtility', 'excludeFromCodex'):
+                        if type(item.get(field)) is bool:
+                            row[field] = item[field]
+                    if type(item.get('slot')) is int:
+                        row['slot'] = item['slot']
+                    if category == 'Mods' and type(item.get('baseDrain')) is int and -100 <= item['baseDrain'] < 0:
+                        row['baseDrain'] = item['baseDrain']
                 if type(item.get('tradable')) is bool:
                     row['tradable']=item['tradable']
                 description=item.get('description')

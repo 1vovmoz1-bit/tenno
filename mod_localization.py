@@ -132,7 +132,7 @@ def _read_response(request, opener, *, timeout, max_bytes=MAX_RESPONSE):
     return json.loads(raw.decode('utf-8-sig'))
 
 
-def load_mod_russian(mod_refs, *, file=CACHE_FILE, opener=None, now=None, cache_only=False):
+def load_mod_russian(mod_refs, *, file=CACHE_FILE, opener=None, now=None, cache_only=False, cancelled=None):
     """Load the dedicated WFCD locale pack once and keep a reusable subset.
 
     Cache format 2 stores *all* translated records (not just one selected item),
@@ -163,6 +163,8 @@ def load_mod_russian(mod_refs, *, file=CACHE_FILE, opener=None, now=None, cache_
             mod_ru_log('catalog.cache',result='fresh',detail=f'wanted={len(wanted)} matched={len(matched)}')
             return matched
         for index,url in enumerate((URL,FALLBACK_URL)):
+            if cancelled and cancelled.is_set():
+                return matched
             try:
                 req=Request(url,headers={'User-Agent':'TENNO-TRADE/0.6',
                                           'Accept':'application/json'})

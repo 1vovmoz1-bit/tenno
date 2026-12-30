@@ -1,13 +1,14 @@
 """Offline contract between WFCD compaction, inventory sync and the craft planner."""
 import json
+from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import RLock
+from threading import Event, RLock
 import unittest
 from unittest.mock import patch
 
 from core import snapshot_from_root
-from electron_bridge import Engine
+from electron_bridge import Engine, main
 from features.collection_crafting.projection import sales_keys
 from item_database import compact, load_database
 from snapshot_cache import load_last_snapshot, save_last_snapshot
@@ -33,6 +34,84 @@ def catalog():
 
 
 class CollectionProjection(unittest.TestCase):
+    def test_incomplete_offline_snapshot_can_recover_on_reopen(self):
+        engine = Engine.__new__(Engine)
+        incomplete = dict(items=[], failed=['Primary'], stale=[])
+        recovered = dict(items=[{'id': GUN}], failed=[], stale=[])
+        with patch('features.collection_crafting.projection.collection_snapshot',
+                   side_effect=[incomplete, incomplete, incomplete, recovered]):
+            first = engine.collection_snapshot({'planner': True})
+            retry = engine.collection_snapshot({'planner': True, 'known': first['version']})
+            self.assertEqual(retry['items'], recovered['items'])
+
+    def test_warm_projection_preserves_compact_response_and_ordinary_reads(self):
+        engine = Engine.__new__(Engine)
+        result = dict(items=[{'id': GUN}], failed=['Secondary'], stale=['Primary'])
+        with patch('features.collection_crafting.projection.collection_snapshot',
+                   return_value=result) as projection:
+            self.assertEqual(engine.collection_snapshot({'warm_only': True}),
+                             dict(count=1, failed=['Secondary'], stale=['Primary']))
+            projection.assert_called_once_with(engine, local_only=False)
+            self.assertEqual(engine.collection_snapshot({'local_only': True}), result)
+            projection.assert_called_with(engine, local_only=True)
+
+    def test_planner_retries_stale_category_even_with_cached_recipes(self):
+        engine = Engine.__new__(Engine)
+        stale = dict(items=[{'id': GUN, 'recipe': {'ingredients': []}}],
+                     failed=[], stale=['Primary'])
+        fresh = dict(items=stale['items'], failed=[], stale=[])
+        cancelled = Event()
+        with patch('features.collection_crafting.projection.collection_snapshot',
+                   side_effect=[stale, fresh]) as projection:
+            result = engine.collection_snapshot({'planner': True}, cancelled)
+            self.assertEqual(result['stale'], [])
+            self.assertIn('version', result)
+            self.assertEqual([x.kwargs['local_only'] for x in projection.call_args_list],
+                             [True, False])
+            self.assertTrue(all(x.kwargs['cancelled'] is cancelled
+                                for x in projection.call_args_list))
+
+    def test_leave_before_worker_starts_skips_projection_and_replies_small(self):
+        requests = [json.dumps(dict(id=i, command='collection_snapshot',
+                                    args=dict(planner=True, request='a', cancel=bool(i))))
+                    for i in range(2)]
+        with patch('electron_bridge.Engine') as factory, patch('electron_bridge.log_world_start'), \
+                patch('electron_bridge.send') as send, patch('sys.stdin', requests), \
+                patch('item_database.load_database') as load:
+            engine = factory.return_value
+            engine.collection_snapshot.side_effect = Engine.collection_snapshot.__get__(engine)
+            main()
+            engine.pool.submit.assert_called_once()
+            engine.pool.submit.call_args.args[0]()
+            load.assert_not_called()
+            send.assert_called_with({'id': 0, 'ok': True, 'data': {'cancelled': True}})
+
+    def test_planner_revalidates_all_fields_despite_category_completion_order(self):
+        engine = Engine.__new__(Engine)
+        engine.lock, engine.snapshot, engine.metadata = RLock(), None, {}
+        args = {'planner': True}
+        with patch('item_database.load_database', side_effect=[
+                (catalog(), []), (catalog()[::-1], []), (catalog(), [])]), \
+                patch('mod_localization.load_mod_russian', return_value={}):
+            first = engine.dispatch('collection_snapshot', args)
+            args['known'] = first['version']
+            self.assertEqual(engine.dispatch('collection_snapshot', args), {'unchanged': True})
+            engine.metadata[GUN.lower()] = {'name_ru': 'Новое имя'}
+            updated = engine.dispatch('collection_snapshot', args)
+            self.assertNotEqual(updated['version'], first['version'])
+            self.assertTrue(updated['items'])
+
+    def test_leave_stops_queued_downloads_and_keeps_completed_cache(self):
+        cancelled = Event()
+        def finish(*args, **kwargs):
+            cancelled.set()
+            return BytesIO(json.dumps([dict(uniqueName=GUN, name='Test')]).encode())
+        with TemporaryDirectory() as temp, patch('item_database.urlopen', side_effect=finish) as opened, \
+                patch('item_database.WFCD_SOURCE_SLOTS', RLock()):
+            load_database(Path(temp), collection=True, cancelled=cancelled)
+            self.assertEqual(opened.call_count, 1)
+            self.assertEqual(len(list(Path(temp).glob('*.json'))), 1)
+
     def setUp(self):
         directory = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch('item_metadata.DATA_DIR', directory))

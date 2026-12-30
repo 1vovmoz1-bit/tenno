@@ -19,6 +19,8 @@ export function publishBlockReason(item,state,platinum,quantity,{busy='',busyCom
     return 'Укажи целую цену от 1 до 900000 платины.';
   if(!Number.isInteger(stock) || stock<1 || stock>9999 || stock>available)
     return 'Количество должно быть целым и не превышать подтверждённый запас.';
+  if(Number.isSafeInteger(item.item_reserve_limit) && stock>item.item_reserve_limit)
+    return 'С учётом резервов предмета можно предложить не более '+item.item_reserve_limit+' шт.';
   if(publishing)return 'Публикация уже выполняется.';
   if(busy && !NON_MUTATING_COMMANDS.has(busyCommand))
     return 'Заверши текущую операцию: '+busy+'.';

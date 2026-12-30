@@ -25,8 +25,8 @@ WORLDSTATE_URL = 'https://api.warframestat.us/pc'
 # Official Digital Extremes worldstate, independent of the WFCD parser.
 # These return a DIFFERENT, raw schema; never treat them as /pc JSON.
 OFFICIAL_WORLDSTATE_URLS = (
-    'https://content.warframe.com/dynamic/worldState.php',
     'https://api.warframe.com/cdn/worldState.php',
+    'https://content.warframe.com/dynamic/worldState.php',
 )
 OFFICIAL_MAX_RESPONSE_BYTES = 12_000_000
 
@@ -108,12 +108,15 @@ MISSION_RU = {
     'void armageddon': 'Армагеддон Бездны', 'void cascade': 'Каскад Бездны',
     'void flood': 'Поток Бездны', 'alchemy': 'Алхимия',
     'mirror defense': 'Зеркальная оборона', 'ascension': 'Восхождение',
+    'assault': 'Штурм', 'hive': 'Улей', 'skirmish': 'Стычка', 'volatile': 'Налёт',
+    'convoy_defense': 'Конвой', 'convoy defense': 'Конвой', 'convoy': 'Конвой',
 }
 TIER_RU = {'lith': 'Лит', 'meso': 'Мезо', 'neo': 'Нео', 'axi': 'Акси', 'requiem': 'Реквием', 'omnia': 'Омния'}
 PLANET_RU = {'Earth':'Земля','Venus':'Венера','Mercury':'Меркурий','Mars':'Марс','Phobos':'Фобос',
              'Ceres':'Церера','Jupiter':'Юпитер','Europa':'Европа','Saturn':'Сатурн',
              'Uranus':'Уран','Neptune':'Нептун','Pluto':'Плутон','Sedna':'Седна',
-             'Eris':'Эрида','Lua':'Луа','Void':'Бездна','Deimos':'Деймос','Zariman':'Зариман'}
+             'Eris':'Эрида','Lua':'Луа','Void':'Бездна','Deimos':'Деймос','Zariman':'Зариман',
+             'Fornax':'Форнакс', 'Perita':'Перита', 'Veil':'Вуаль'}
 
 
 # WFCD uses `SolNode###` and `MT_*` internally. They are NOT display names.
@@ -148,6 +151,17 @@ _NODE_OVERRIDES = {
     'SolNode747': 'Pago (Крепость Кувы)',
     'SolNode748': 'Garus (Крепость Кувы)',
 }
+# DE PublicExport/ExportRegions_ru, 2026-12-30. WFCD's Russian catalog
+# currently omits Tau, but let a later localized catalog take precedence.
+_TAU_NODES = {
+    'TauNode102': 'Убийство (Форнакс)', 'TauNode104': 'Каскад Бездны (Форнакс)',
+    'TauNode112': 'Погром (Форнакс)', 'TauNode120': 'Рэкет (Форнакс)',
+    'TauNode122': 'Шпионаж (Форнакс)', 'TauNode124': 'Выживание (Форнакс)',
+    'TauNode151': 'Olivine (Перита)', 'TauNode152': 'Ooid (Перита)',
+    'TauNode153': 'Garnet (Перита)', 'TauNode154': 'Silica (Перита)',
+    'TauNode155': 'Coral (Перита)', 'TauNode156': 'Basalt (Перита)',
+}
+_NODE_ID = re.compile(r'(?:(?:Sol|Tau|Settlement|CrewBattle)Node\d{1,5}|[A-Za-z]{3,20}HUB)')
 _NODE_CATALOG_URL = ('https://raw.githubusercontent.com/WFCD/'
                      'warframe-worldstate-data/master/data/ru/solNodes.json')
 _NODE_CACHE_MAX_BYTES = 280_000
@@ -160,23 +174,28 @@ def _node_cache_path():
     return log_folder().parent / 'cache' / 'sol_nodes_ru.json'
 
 
-def _validated_node_catalog(obj):
+def _validated_node_catalog(obj, *, field='value'):
     """Keep only exact node IDs and display names, never arbitrary JSON/HTML."""
     if not isinstance(obj, dict):
         return {}
     result = {}
     for node, data in obj.items():
-        if not isinstance(node, str) or re.fullmatch(r'(?:Sol|Tau)Node\d{1,5}', node) is None:
+        if not isinstance(node, str) or not _NODE_ID.fullmatch(node):
             continue
-        if not isinstance(data, dict):
-            continue
-        value = data.get('value')
+        # Older releases cached a flat ID -> name map.
+        value = data.get(field) if isinstance(data, dict) else data if field == 'value' else None
         if not isinstance(value, str) or not (2 <= len(value) <= 130):
             continue
         if value == node or '\n' in value or '\r' in value:
             continue
         result[node] = value
     return result
+
+
+def _catalog_records(obj):
+    names = _validated_node_catalog(obj)
+    missions = _validated_node_catalog(obj, field='type')
+    return {node: {'value': name, 'type': missions.get(node)} for node, name in names.items()}
 
 
 def _catalog_nodes():
@@ -196,7 +215,7 @@ def _catalog_nodes():
         if _NODE_CATALOG is None:
             try:
                 if path.stat().st_size <= _NODE_CACHE_MAX_BYTES:
-                    _NODE_CATALOG = _validated_node_catalog(json.loads(path.read_text('utf-8')))
+                    _NODE_CATALOG = _catalog_records(json.loads(path.read_text('utf-8')))
             except (OSError, UnicodeError, ValueError, TypeError):
                 pass
         if _NODE_CATALOG is None:
@@ -205,7 +224,7 @@ def _catalog_nodes():
             current = path.stat().st_mtime
         except OSError:
             current = 0
-        if _NODE_CATALOG and now-current < 7*86400:
+        if any(node.startswith('CrewBattleNode') for node in _NODE_CATALOG) and now-current < 7*86400:
             _NODE_NEXT_DOWNLOAD = now + 24*3600
             return _NODE_CATALOG
         # No cookies, auth or WFM endpoint. A small, strictly capped public
@@ -219,7 +238,7 @@ def _catalog_nodes():
                 raw = res.read(_NODE_CACHE_MAX_BYTES+1)
             if len(raw) > _NODE_CACHE_MAX_BYTES:
                 raise ValueError('oversized catalog')
-            parsed = _validated_node_catalog(json.loads(raw.decode('utf-8-sig')))
+            parsed = _catalog_records(json.loads(raw.decode('utf-8-sig')))
             if len(parsed) < 100:
                 raise ValueError('incomplete node catalog')
             _NODE_CATALOG = parsed
@@ -245,8 +264,10 @@ def _node(text):
     raw = str(text or '').strip()
     if not raw:
         return 'Неизвестная локация'
-    if re.fullmatch(r'(?:Sol|Tau)Node\d{1,5}', raw):
-        known = _NODE_OVERRIDES.get(raw) or _catalog_nodes().get(raw)
+    if _NODE_ID.fullmatch(raw):
+        known = _NODE_OVERRIDES.get(raw) or _catalog_nodes().get(raw) or _TAU_NODES.get(raw)
+        if isinstance(known, dict):
+            known = known.get('value')
         if not known:
             log_world('unmapped_node', field=raw, result='catalog_miss')
             return 'Локация не определена'
@@ -263,10 +284,12 @@ def _mission_name(value):
     raw = str(value or '').strip()
     if raw in _RAW_MISSIONS:
         return _RAW_MISSIONS[raw]
+    if raw.startswith('MT_'):
+        return 'Неизвестная миссия'
     return _word(raw or '—', MISSION_RU)
 
 
-def normalize(payload):
+def normalize(payload, *, now=None):
     """Produce stable Russian events from WFCD worldstate; missing fields stay unknown."""
     if not isinstance(payload, dict):
         raise ValueError('Некорректный формат worldstate')
@@ -341,12 +364,19 @@ def normalize(payload):
         if not isinstance(raw,dict) or raw.get('expired') is True:
             continue
         expiry=utc_timestamp(raw.get('expiry'))
+        if now is not None:
+            activation=utc_timestamp(raw.get('activation'))
+            if expiry is None or expiry<=now or (activation is not None and activation>now):
+                continue
         node=_node(raw.get('node'))
         tier=_word(raw.get('tier') or '—', TIER_RU)
         mission=_mission_name(raw.get('missionType'))
+        if raw.get('isStorm') is True:
+            if mission=='—' and str(raw.get('node')).startswith('CrewBattleNode'):
+                data=_catalog_nodes().get(raw['node']) or {}
+                mission=data.get('type') or 'Неизвестная миссия'
+            mission='Буря Бездны · '+mission
         subtitle=f'{mission} · {node}'
-        if raw.get('isStorm'):
-            subtitle='Буря Бездны · '+subtitle
         is_hard=raw.get('isHard') if type(raw.get('isHard')) is bool else None
         if is_hard is True:
             subtitle='Стальной путь · '+subtitle
@@ -408,6 +438,7 @@ _RAW_MISSIONS = {'MT_EXTERMINATION': 'Зачистка', 'MT_CAPTURE': 'Захв
                  'MT_VOID_CASCADE': 'Каскад Бездны',
                  'MT_VOID_ARMAGEDDON': 'Армагеддон Бездны',
                  'MT_ASSAULT': 'Штурм', 'MT_ALCHEMY': 'Алхимия',
+                 'MT_CONVOY_DEFENSE': 'Конвой',
                  'MT_ASCENSION': 'Восхождение', 'MT_PURIFY': 'Утилизация заражённых',
                  'MT_HIVE': 'Улей', 'MT_INTEL': 'Шпионаж',
                  'MT_TERRITORY': 'Перехват', 'MT_EVACUATION': 'Дезертирство',
@@ -448,20 +479,24 @@ def _read_official_json(url, opening, timeout):
 def _official_to_wfcd(raw, now):
     """Adapt a fresh *official* raw payload; do not invent live server values."""
     if not isinstance(raw, dict) or not any(k in raw for k in
-                                             ('SyndicateMissions','ActiveMissions','VoidTraders')):
+            ('SyndicateMissions','ActiveMissions','VoidStorms','VoidTraders','PrimeVaultTraders')):
         raise ValueError('Официальный worldstate имеет неожиданный формат')
     server_time=utc_timestamp(raw.get('Time'))
     # A cached/stale raw JSON is NOT evidence of current events.
     if server_time is None or abs(now-server_time)>900:
         raise ValueError('Официальный worldstate устарел или не имеет отметки времени')
     payload={}
-    for mission in raw.get('SyndicateMissions', []):
+    for mission in raw.get('SyndicateMissions') or []:
         if not isinstance(mission,dict) or mission.get('Tag')!='CetusSyndicate':
             continue
         anchor=utc_timestamp(mission.get('Activation'))
         if anchor is None or anchor>now+300 or now-anchor>86400:
             continue
-        # WFCD uses this source for the 100min-day/50min-night cycle.
+        # WFCD CetusCycle uses the end of Ostron bounties, rounded down
+        # to a UTC minute. Activation can lag the actual dawn by seconds.
+        end=utc_timestamp(mission.get('Expiry'))
+        if end is not None and abs((end-anchor)-9000)<=300:
+            anchor=(end//60)*60-9000
         offset=(now-anchor)%9000
         is_day=offset<6000
         expiry=now+(6000-offset if is_day else 9000-offset)
@@ -477,7 +512,8 @@ def _official_to_wfcd(raw, now):
     payload['earthCycle']={'isDay':segment%2==0, 'expiry':earth_expiry, '_derived':True}
     log_world('official_cycle',field='earthCycle',source='utc_schedule',
               result='derived',expiry_remaining_s=round(earth_expiry-now))
-    vallis_anchor=1541837628.0  # Calibrated cycle beginning (10 Nov 2018 UTC).
+    # WFCD warframe-worldstate-parser/lib/models/VallisCycle.ts (lStart).
+    vallis_anchor=utc_timestamp('2026-02-04T19:46:48Z')
     offset=(now-vallis_anchor)%1600
     warm=offset<400
     vallis_expiry=now+(400-offset if warm else 1600-offset)
@@ -488,21 +524,25 @@ def _official_to_wfcd(raw, now):
     # never create its phase or timestamp independently of a valid Cetus anchor.
 
     fissures=[]
-    for mission in raw.get('ActiveMissions', []):
+    missions=[(mission, False) for mission in raw.get('ActiveMissions') or []]
+    missions.extend((storm, True) for storm in raw.get('VoidStorms') or [])
+    for mission, is_storm in missions:
         if not isinstance(mission,dict):
             continue
-        tier=_RAW_FISSURE_TIERS.get(mission.get('Modifier'))
+        tier=_RAW_FISSURE_TIERS.get(mission.get('ActiveMissionTier' if is_storm else 'Modifier'))
         expiry=utc_timestamp(mission.get('Expiry'))
         activation=utc_timestamp(mission.get('Activation'))
         if not tier or expiry is None or not now<expiry or (activation is not None and activation>now):
             continue
         raw_node=mission.get('Node')
         raw_mission=mission.get('MissionType')
-        node=raw_node if isinstance(raw_node,str) and raw_node else 'Неизвестный узел'
-        mission_name=_RAW_MISSIONS.get(raw_mission, raw_mission if isinstance(raw_mission,str) else 'Неизвестная миссия')
+        node=raw_node if isinstance(raw_node,str) and raw_node else 'Неизвестная локация'
+        mission_name=raw_mission if isinstance(raw_mission,str) else (None if is_storm else 'Неизвестная миссия')
+        identifier=mission.get('_id')
+        oid=identifier.get('$oid') if isinstance(identifier,dict) else None
         fissures.append({
-            'id': str((mission.get('_id') or {}).get('$oid','')) or f'{node}|{tier}|{expiry}',
-            'tier':tier, 'missionType':mission_name, 'node':node,
+            'id': oid or f'{node}|{tier}|{expiry}',
+            'tier':tier, 'missionType':mission_name, 'node':node, 'isStorm':is_storm,
             'expiry':expiry, 'isHard':(mission.get('Hard')
                                       if type(mission.get('Hard')) is bool else None),
         })
@@ -519,6 +559,14 @@ def _official_to_wfcd(raw, now):
                 payload['voidTrader']={'active': activation is not None and activation<=now,
                                        'activation':activation,'expiry':expiry,
                                        'location':str(t.get('Node',''))}
+    for vault in raw.get('PrimeVaultTraders') or []:
+        if not isinstance(vault,dict):
+            continue
+        activation=utc_timestamp(vault.get('Activation'))
+        expiry=utc_timestamp(vault.get('Expiry'))
+        if activation is not None and expiry is not None and activation<=now<expiry:
+            payload['vaultTrader']={'expiry':expiry}
+            break
     return payload
 
 
@@ -575,6 +623,25 @@ def _failure_summary(error):
     return 'некорректный ответ'
 
 
+def _missing_world_data(result, now, *, include_fissures):
+    cycles, fissures = result
+    valid = {e.key for e in cycles if e.expiry and e.expiry > now and e.state != 'Нет данных'}
+    missing = {'earth', 'cetus', 'vallis', 'cambion'} - valid
+    if include_fissures and not fissures:
+        missing.add('fissures')
+    return missing
+
+
+def _restore_world_data(result, official, missing, now):
+    """Only repair outstanding fields. Keep independently verified WFCD deadlines."""
+    cycles, fissures = normalize(official, now=now)
+    by_key = {e.key: e for e in result[0]}
+    for event in cycles:
+        if event.key in missing and event.expiry and event.expiry > now and event.state != 'Нет данных':
+            by_key[event.key] = event
+    return list(by_key.values()), fissures if 'fissures' in missing else result[1]
+
+
 def fetch_worldstate(*, timeout=9, opener=None, now=None, refresh_expired=None, refresh_missing_fissures=None):
     """Fetch live worldstate with a per-field fallback; never manufacture phases.
 
@@ -586,8 +653,10 @@ def fetch_worldstate(*, timeout=9, opener=None, now=None, refresh_expired=None, 
     Optional opener/now/refresh_expired make all paths testable without internet.
     """
     opening=opener or urllib.request.urlopen
+    live_clock=now is None
     now=time.time() if now is None else now
     started=time.monotonic()
+    tried_official=False
     log_world('fetch_start', source='public_wfcd', endpoint='root')
     if refresh_missing_fissures is None:
         refresh_missing_fissures=opener is None
@@ -626,6 +695,7 @@ def fetch_worldstate(*, timeout=9, opener=None, now=None, refresh_expired=None, 
                               reason=_diagnostic_reason(exc), error_type=type(exc).__name__)
         if not payload:
             log_world('official_fallback_requested',reason='wfcd_all_unavailable')
+            tried_official=True
             payload=_fetch_official_fallback(opening,timeout,now) or {}
         if not payload:
             reason=_failure_summary(primary_error)
@@ -683,7 +753,19 @@ def fetch_worldstate(*, timeout=9, opener=None, now=None, refresh_expired=None, 
                                 OSError, ValueError, json.JSONDecodeError) as exc:
                             log_world('repair_result', field=field, result='failed',
                                       reason=_diagnostic_reason(exc), error_type=type(exc).__name__)
-    result=normalize(payload)
+    if live_clock:
+        now=time.time()
+    result=normalize(payload, now=now if refresh_expired else None)
+    # WFCD can serve stale data on both /pc and /pc/{field} after a
+    # transition. A successful response for one location must not block
+    # recovery of the others from a separately validated official source.
+    if refresh_expired and not tried_official:
+        missing=_missing_world_data(result,now,include_fissures=refresh_missing_fissures)
+        if missing:
+            log_world('official_fallback_requested',reason='wfcd_partial',missing=','.join(sorted(missing)))
+            official=_fetch_official_fallback(opening,timeout,now)
+            if official:
+                result=_restore_world_data(result,official,missing,now)
     known={e.key:e for e in result[0]}
     for key,field in (('earth','earthCycle'),('cetus','cetusCycle'),
                       ('vallis','vallisCycle'),('cambion','cambionCycle')):
