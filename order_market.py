@@ -185,9 +185,10 @@ def parse_market_orders(payload, *, variant=None, own_name='', max_list=12):
     return _summarize(_listings(payload), variant=variant or {}, own_name=own_name, max_list=max_list)
 
 
-class PublicOrderMarket:
-    def __init__(self, *, loader=request_json, clock=time.time, ttl=90):
-        self.loader = loader
+class SnapshotCache:
+    """Bounded single-flight cache shared by public order and statistics readers."""
+    def __init__(self, *, ttl, clock=time.time, limit=100):
+        self.limit = limit
         self.clock = clock
         self.ttl = ttl
         self.lock = threading.RLock()
@@ -195,7 +196,7 @@ class PublicOrderMarket:
         self.pending = {}
         self.retry = set()
 
-    def _snapshot(self, path, force):
+    def _snapshot(self, path, load, force):
         with self.lock:
             cached = self.cache.get(path)
             if not force and cached and path not in self.retry and 0 <= self.clock() - cached[0] < self.ttl:
@@ -210,13 +211,13 @@ class PublicOrderMarket:
         if not leader:
             return future.result()
         try:
-            rows = _listings(self.loader(BASE + path))
+            rows = load()
             snapshot = self.clock(), rows
             with self.lock:
                 self.retry.discard(path)
                 self.cache[path] = snapshot
                 self.cache.move_to_end(path)
-                while len(self.cache) > 100 or sum(len(value[1]) for value in self.cache.values()) > 24000:
+                while len(self.cache) > self.limit or sum(len(value[1]) for value in self.cache.values()) > 24000:
                     removed, _ = self.cache.popitem(last=False)
                     self.retry.discard(removed)
             future.set_result(snapshot)
@@ -231,6 +232,26 @@ class PublicOrderMarket:
             with self.lock:
                 del self.pending[path]
 
+    def get(self, path, load, *, force=False, allow_stale=False):
+        stale = False
+        try:
+            checked, rows = self._snapshot(path, load, force)
+        except (OSError, RuntimeError, ValueError):
+            with self.lock:
+                cached = self.cache.get(path)
+            if not allow_stale or cached is None:
+                raise
+            checked, rows = cached
+            stale = True
+        return checked, rows, stale
+
+
+class PublicOrderMarket:
+    def __init__(self, *, loader=request_json, clock=time.time, ttl=90):
+        self.loader = loader
+        self.ttl = ttl
+        self.snapshots = SnapshotCache(clock=clock, ttl=ttl)
+
     def fetch(self, *, item_id='', slug='', rank=None, charges=None, subtype=None, own_name='', force=False,
               amber_stars=None, cyan_stars=None, include_book=False, allow_stale=False):
         if item_id and _IDENTIFIER.fullmatch(item_id):
@@ -239,16 +260,8 @@ class PublicOrderMarket:
             path = '/orders/item/' + quote(slug, safe='')
         else:
             raise ValueError('Нет достоверного идентификатора предмета WFM')
-        stale = False
-        try:
-            checked, rows = self._snapshot(path, force)
-        except (OSError, RuntimeError, ValueError):
-            with self.lock:
-                cached = self.cache.get(path)
-            if not allow_stale or cached is None:
-                raise
-            checked, rows = cached
-            stale = True
+        checked, rows, stale = self.snapshots.get(
+            path, lambda: _listings(self.loader(BASE + path)), force=force, allow_stale=allow_stale)
         variant = {'rank': rank, 'charges': charges, 'subtype': subtype,
                    'amber_stars': amber_stars, 'cyan_stars': cyan_stars}
         result = _summarize(rows, variant=variant, own_name=own_name, max_list=12, include_book=include_book)
