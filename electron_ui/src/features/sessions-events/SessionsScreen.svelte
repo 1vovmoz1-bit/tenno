@@ -144,7 +144,7 @@
           <label for="session-loot">Оценка непроданной добычи</label>
           <div class="controls">
             <span class="input-wrap">
-              <input id="session-loot" type="text" inputmode="numeric" placeholder="Не указана"
+              <input id="session-loot" type="text" inputmode="numeric" placeholder={current?.loot_estimate == null ? 'Не указана' : format(current.loot_estimate)}
                 disabled={!current || saving} value={loot} aria-invalid={!valid} oninput={event => draft = event.currentTarget.value}/>
               <img src="./wukong/ui/platinum.png" alt="пл."/>
             </span>
@@ -159,7 +159,7 @@
           <small class:loss={!valid}>
             {#if !valid}Введи целое число от 0 до 999 999 999.
             {:else if changed}Перед завершением сессии сохрани оценку или отмени изменение.
-            {:else}Общая оценка за сессию. В прибыль и выручку в час не входит.{/if}
+            {:else}Ручная оценка заменяет сумму из журнала. В выручку не входит.{/if}
           </small>
         </form>
       </section>
@@ -222,7 +222,7 @@
                 <td>{duration(item.active_seconds)}</td><td>{format(item.trades)}</td><td>{format(item.revenue)}</td>
                 <td>{format(item.expenses)}</td>
                 <td class:gain={item.realized_profit > 0} class:loss={item.realized_profit < 0}>{format(item.realized_profit)}</td>
-                <td>{format(item.loot)}</td><td>{format(item.per_hour)}</td>
+                <td>{format(item.loot ?? item.loot_estimate)}</td><td>{format(item.per_hour)}</td>
               </tr>
             {/each}
           </tbody>

@@ -43,6 +43,7 @@ from trade_center import TradeJournal, compatible_order, name_with_rank, canonic
 from trade_desk import TradeDesk, check_request
 from activity import ChatLogTail, native_toast
 from features.sessions_events.book import SessionBook
+from features.sessions_events import loot_bridge
 from features.goal_engine.ledger import GoalLedger
 from world_events import fetch_worldstate
 from worldstate_diagnostics import log_world, log_world_start
@@ -98,10 +99,14 @@ def string(value, limit=160, label='Параметр'):
 
 class _RelicEvents:
     """Tag messages so stopped monitors cannot publish into a later session."""
-    def __init__(self, events):
+    def __init__(self, events, sessions):
         self.events = events
+        self.sessions = sessions
 
     def put(self, event):
+        # Pin before enqueueing. Even the start event can arrive after a session switch.
+        if event[0] == 'relic_auto_started' and self.sessions is not None:
+            event = (event[0], dict(event[1], _session_id=self.sessions.running_id()))
         self.events.put((self, *event))
 
 
@@ -562,6 +567,16 @@ class Engine:
                 apply_names(item, self.metadata.get(_normalized_ref(item.game_ref)))
 
     def sessions_events(self, args):
+        action = args.get('action')
+        if action == 'loot_search':
+            return loot_bridge.search(self, args)
+        if action == 'manual':
+            args = dict(args)
+            item = loot_bridge.manual(self, args.get('item'))
+            args['item'] = dict(item, rarity=args.pop('rarity', None))
+        if action == 'confirm':
+            return self.sessions.handle(args, getattr(self, '_farm_world', None),
+                                        enrich=lambda slot, grade: loot_bridge.enrich(self, slot, grade))
         result = self.sessions.handle(args, getattr(self, '_farm_world', None))
         if args.get('action') == 'settings':
             send({'event': 'calendar_settings', 'value': self.sessions.baro_enabled})
@@ -1306,7 +1321,7 @@ class Engine:
                 'state': self._relic_stage, 'error': self._relic_error}
 
     def _new_relic_monitor(self):
-        self._relic_source = _RelicEvents(self.relic_events)
+        self._relic_source = _RelicEvents(self.relic_events, getattr(self, 'sessions', None))
         return RelicAutoMonitor(self._relic_source, catalog_getter=lambda: self.catalog,
                                 roi_getter=lambda: self.relic_roi,
                                 screen_fallback_getter=lambda: True, structured_events=True)
@@ -1462,6 +1477,9 @@ class Engine:
                 return
             if not pending and self._relic_opening != opening:
                 return
+            if pending:
+                self._relic_session_id = data.get('_session_id')
+            session_id = self._relic_session_id
             matches = data.get('matches') or []
             rows = self._relic_match_rows(matches)
             self._relic_opening = opening
@@ -1471,6 +1489,15 @@ class Engine:
             send({'event':'relic', 'value':value})
             if self._relic_slugs:
                 self.relic_prices.schedule(sorted(self._relic_slugs), urgent=True)
+
+        # Release the overlay lock before any session I/O. A completed OCR
+        # frame is a proposal, never proof that any reward was collected.
+        if not pending and rows and session_id is not None:
+            try:
+                if loot_bridge.capture(self, opening, rows, session_id=session_id):
+                    send({'event': 'sessions_changed', 'value': 'loot_pending'})
+            except (OSError, ValueError):
+                send({'event': 'notice', 'value': 'Не удалось сохранить варианты награды в журнале добычи.'})
 
     def _watch_relic_events(self):
         while not self.stopping.is_set():

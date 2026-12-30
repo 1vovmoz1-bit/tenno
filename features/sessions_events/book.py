@@ -11,12 +11,14 @@ from uuid import uuid4
 
 from snapshot_cache import _atomic_json
 from trade_analytics import personal_report
+from . import loot
 from .calendar import CalendarWatcher, calendar_rows, current_settings, update_settings
 
 # Only financial fields are needed for FIFO. No player names, orders or chat.
 _FIELDS = ('event', 'when', 'event_id', 'trade_token', 'session_id', 'session_active',
            'direction', 'price', 'quantity', 'name', 'offered', 'received')
 _COMMANDS = {
+    **loot.COMMANDS,
     'snapshot': (), 'start': (), 'pause': ('id',), 'resume': ('id',),
     'finish': ('id',), 'loot': ('id', 'value'), 'settings': ('settings',),
 }
@@ -92,6 +94,7 @@ class SessionBook:
                         and row.get('event_id') and row['event_id'] not in seen):
                     data['ledger'].append(_financial(row))
                     seen.add(row['event_id'])
+        loot.restore(data, self.journal.entries)
         self.data = data
 
     @property
@@ -129,27 +132,51 @@ class SessionBook:
             if current:
                 details.update(session_id=current['id'], session_active=current['status'] == 'running')
             row = self.journal.add('game_trade', event_id=primary, **details)
-            if current:
+            data = dict(self.data, current=current)
+            allocated = not self.problem and loot.match_sale(data, row)
+            if current or allocated:
                 # The shared journal rotates after 500 entries, including whispers.
-                ledger = [*self.data['ledger'], _financial(row)]
-                data = dict(self.data, current=current, ledger=ledger)
+                if current:
+                    data['ledger'] = [*self.data['ledger'], _financial(row)]
                 try:
                     self._commit(data, clock)
                 except (ValueError, OSError):
-                    self.data = dict(self.data, ledger=ledger)
+                    self.data = dict(data, current=self.data['current'])
                     return False
             return True
 
-    def handle(self, args, world=None):
+    def running_id(self):
+        with self.lock:
+            current = self.data['current']
+            return current['id'] if not self.problem and current and current['status'] == 'running' else None
+
+    def capture(self, event_id, slots, *, session_id=...):
+        with self.lock:
+            if self.problem:
+                return False
+            clock = self.clock()
+            data = dict(self.data, current=self._current(clock))
+            if session_id is not ... and (session_id is None or session_id != self.running_id()):
+                return False
+            if not loot.capture(data, event_id, slots, self.wall(), self.journal.entries):
+                return False
+            self._commit(data, clock)
+            return True
+
+    def handle(self, args, world=None, *, enrich=None):
         with self.lock:
             action = args.get('action')
-            if not isinstance(action, str) or action not in _COMMANDS or set(args) != {'action', *_COMMANDS[action]}:
+            optional = loot.OPTIONAL if action == 'confirm' else loot.ATTRIBUTE_OPTIONAL if action == 'attribute' else set()
+            keys = set(args) - optional
+            if not isinstance(action, str) or action not in _COMMANDS or keys != {'action', *_COMMANDS[action]}:
                 raise ValueError('Некорректная команда сессии')
             if self.problem:
                 raise ValueError('Не удалось прочитать файл сессий. Исходные данные сохранены.')
             now, clock = self.wall(), self.clock()
             current = self._current(clock)
             data = dict(self.data, current=current)
+            if action == 'journal_page':
+                return loot.page(data, args)
             if action == 'start':
                 if current:
                     raise ValueError('Сначала заверши текущую сессию')
@@ -159,6 +186,9 @@ class SessionBook:
                                   if row.get('event') == 'game_trade']
             elif action == 'settings':
                 data['settings'] = update_settings(data['settings'], args['settings'], now=now)
+            elif action in loot.COMMANDS:
+                if action != 'journal':
+                    loot.change(data, args, now, enrich, self.journal.entries)
             elif action != 'snapshot':
                 if not current or args['id'] != current['id']:
                     raise ValueError('Сессия уже изменилась. Обнови экран.')
@@ -166,6 +196,8 @@ class SessionBook:
                     summary = _summary(dict(current, status='finished', ended_at=now),
                                        data['ledger'], self.costs.values, now)
                     data.update(history=[summary, *data['history'][:99]], current=None, ledger=[])
+                    if 'drops' in data:
+                        loot.prune(data)
                 elif action == 'loot':
                     value = args['value']
                     if value is not None and (type(value) is not int or not 0 <= value <= 999999999):
@@ -177,15 +209,16 @@ class SessionBook:
                     data['current'] = dict(current, status='running')
                 else:
                     raise ValueError('Состояние сессии уже изменилось')
-            if action != 'snapshot':
+            if action not in ('snapshot', 'journal'):
                 self._commit(data, clock)
                 if action == 'settings' and not _enabled(data['settings']):
                     self.watcher = CalendarWatcher()
             current = data['current']
             settings = current_settings(data['settings'], now=now)
-            return dict(now=now, current=_summary(current, data['ledger'], self.costs.values, now)
-                        if current else None, history=data['history'], settings=settings,
-                        calendar=calendar_rows(world, settings, now=now))
+            summary = _summary(current, data['ledger'], self.costs.values, now) if current else None
+            result = dict(now=now, current=summary, history=data['history'], settings=settings,
+                          calendar=calendar_rows(world, settings, now=now))
+            return loot.decorate(result, data, action in loot.COMMANDS)
 
     def tick(self, world):
         """Use the existing game loop. Write only a tiny time checkpoint between trades."""
