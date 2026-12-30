@@ -3,9 +3,11 @@
   import { call, preferences } from '../planning-bridge.mjs';
   import FarmRoutes from './FarmRoutes.svelte';
 
-  let { inventoryRevision, world } = $props();
+  import { addBuildGoals, indexIds, resolveId, resolveTargets } from '../build-completeness/model.mjs';
+  let { inventoryRevision, world, initialId = '' } = $props();
   let data = $state.raw(null), warning = $state(''), error = $state(''), busy = $state(false);
   let refresh = $state(0), serial = 0, pending = false, running = false, active = false;
+  const ids = $derived(indexIds(data?.items ?? []));
   let storage;
   try { storage = window.localStorage; } catch { /* read-only profile */ }
   const wishes = preferences(storage, 'tenno.farm.targets.v1',
@@ -30,7 +32,11 @@
             cursor = page.cursor;
           } while (cursor);
           if (active && id === serial) {
-            data = JSON.parse(chunks.join(''));
+            const routes = JSON.parse(chunks.join(''));
+            try { await addBuildGoals(routes, wishes.values); }
+            catch { routes.warnings.push('Не удалось загрузить данные о целях из билдов.'); }
+            if (!active || id !== serial) continue;
+            data = routes;
             error = '';
           }
         } catch (e) {
@@ -53,7 +59,7 @@
   {#if error}
     <p role="alert">{error} <button onclick={() => refresh++}>Повторить</button></p>
   {:else if data}
-    <FarmRoutes {data} initialTargets={wishes.values} ontargets={wishes.save}/>
+    <FarmRoutes {data} initialId={resolveId(initialId, ids)} initialTargets={resolveTargets(wishes.values, ids)} ontargets={wishes.save}/>
   {:else if busy}
     <p role="status">Собираю маршруты из локального кэша…</p>
   {/if}

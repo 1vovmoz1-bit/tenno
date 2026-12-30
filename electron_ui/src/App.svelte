@@ -29,7 +29,14 @@
   const archiveIcons={'Обзор':'home','Инвентарь':'inventory','База предметов':'catalog','Мои ордера':'orders','Аналитика':'analytics','Реликвии и события':'relics','Настройки':'settings'};
   let page=$state('Обзор');
   let planning=$state(false);
+  let buildFarmId=$state('');
+  function openBuildFarm(id) {
+    void choosePage('Реликвии и события');
+    switchPlanning('farm');
+    buildFarmId=id;
+  }
   function switchPlanning(value) {
+    buildFarmId='';
     planning=value;
     if(workspaceElement)workspaceElement.scrollTop=0;
   }
@@ -758,7 +765,7 @@
     }finally{worldRefreshing=false;}
   }
   async function copyReply(e){if(!e?.sender)return;try{await navigator.clipboard.writeText(`/w ${e.sender} Привет! Готов к обмену.`);notice('Ответ скопирован');}catch{notice('Не удалось скопировать',true);}}
-  async function choosePage(name){planning=false;if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';publishConfirmation=null;
+  async function choosePage(name){buildFarmId='';planning=false;if(name!=='Обзор')closeOverviewOrder();page=name;keyword='';confirmed='';publishConfirmation=null;
     // The workspace is reused across tabs; do not carry its previous scroll position into a new page.
     if(workspaceElement)workspaceElement.scrollTop=0;
     if((name==='Мои ордера'||name==='Обзор')&&state.connected)await fetchOrders();
@@ -1065,7 +1072,9 @@
           <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label={page}>
             <button class:active={!planning} aria-pressed={!planning} onclick={()=>switchPlanning(false)}>{database?'Каталог':'События и OCR'}</button>
             <button class:active={planning===true} aria-pressed={planning===true} onclick={()=>switchPlanning(true)}>{database?'Коллекция и крафт':'Планировщик реликвий'}</button>
-            {#if !database}
+            {#if database}
+              <button class:active={planning==='builds'} aria-pressed={planning==='builds'} onclick={()=>switchPlanning('builds')}>Мои билды</button>
+            {:else}
               <button class:active={planning==='farm'} aria-pressed={planning==='farm'} onclick={()=>switchPlanning('farm')}>Маршруты фарма</button>
               <button class:active={planning==='sessions'} aria-pressed={planning==='sessions'} onclick={()=>switchPlanning('sessions')}>Сессии и события</button>
             {/if}
@@ -1538,9 +1547,17 @@
       {#await import('./features/farm-routes/FarmScreen.svelte')}
         <p role="status">Загружаю маршруты…</p>
       {:then screen}
-        <screen.default {inventoryRevision} {world}/>
+        <screen.default {inventoryRevision} {world} initialId={buildFarmId}/>
       {:catch}
         <p role="alert">Не удалось открыть маршруты фарма. Перезапусти приложение.</p>
+      {/await}
+    {:else if planning==='builds' && page==='База предметов'}
+      {#await import('./features/build-completeness/BuildScreen.svelte')}
+        <p role="status">Загружаю билды…</p>
+      {:then screen}
+        <screen.default {inventoryRevision} onreserved={reservesChanged} onfarm={openBuildFarm}/>
+      {:catch}
+        <p role="alert">Не удалось открыть «Мои билды». Перезапусти приложение.</p>
       {/await}
     {:else if planning && (page==='База предметов'||page==='Реликвии и события')}
       {#key inventoryRevision}
