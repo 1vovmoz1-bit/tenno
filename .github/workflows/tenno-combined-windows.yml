@@ -1,29 +1,15 @@
 name: Tenno combined Windows integration
 on:
   pull_request:
-    paths:
-      - 'core.py'
-      - 'planner.py'
-      - 'wfm_trade.py'
-      - 'electron_bridge.py'
-      - 'relic_auto.py'
-      - 'relic_scanner.py'
-      - 'test_relic*.py'
-      - 'test_requiem*.py'
-      - 'requirements.txt'
-      - 'RUN_UI_DEV_WINDOWS.cmd'
-      - 'scripts/CHECK_WINDOWS.cmd'
-      - 'scripts/check_source.py'
-      - 'electron_ui/package*.json'
-      - 'electron_ui/scripts/*.cjs'
-      - 'electron_ui/native/source-launcher.test.cjs'
-      - 'electron_ui/src/*.css'
-      - 'electron_ui/native/main.cjs'
-      - 'electron_ui/native/relic-overlay*'
-      - 'electron_ui/src/App.svelte'
-      - 'electron_ui/src/inventory-publish-readiness*'
-      - '.github/workflows/tenno-combined-windows.yml'
+  merge_group:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tenno-windows-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   combined-regression:
@@ -31,37 +17,34 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The PR merge commit and its actual parents; no API pagination/path-filter limits.
+          fetch-depth: 2
+      - name: Choose docs-only or full regression
+        id: scope
+        env:
+          TENNO_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          TENNO_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/ci_scope.py
       - uses: actions/setup-python@v5
+        if: steps.scope.outputs.tier != 'docs'
         with:
           python-version: '3.12'
-      - name: Install locked-range Python dependencies
-        run: python -m pip install -r requirements.txt
-      - name: Compile modified Python modules
-        run: python -m py_compile core.py planner.py wfm_trade.py electron_bridge.py relic_auto.py relic_scanner.py
-      - name: Integrated relic and Requiem regression (required)
-        run: python -m unittest -v test_relic_requiem_integration test_requiem_charge_pipeline test_relic_slot_lifecycle test_relic_dynamic_ocr test_relic_preselection
-      - name: Full Python regression suite (required)
-        timeout-minutes: 7
-        run: python -m unittest discover -v -p 'test_*.py'
+          cache: pip
+          cache-dependency-path: requirements.txt
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.tier != 'docs'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: electron_ui/package-lock.json
-      - name: Install Electron dependencies
+      - name: Install Python requirements
+        if: steps.scope.outputs.tier != 'docs'
+        run: python -m pip install -r requirements.txt
+      - name: Install locked Electron dependencies
+        if: steps.scope.outputs.tier != 'docs'
         working-directory: electron_ui
         run: npm ci
-      - name: Combined renderer/IPC checks (required)
-        working-directory: electron_ui
-        run: node --test native/relic-overlay.test.cjs src/inventory-publish-readiness.test.mjs native/ux-three-pages.test.cjs native/trade-notification.test.cjs native/log-watcher.test.cjs
-      - name: Check full source checkout and production renderer (required)
+      - name: Windows source, renderer and application regression
+        if: steps.scope.outputs.tier != 'docs'
         run: cmd /c scripts\CHECK_WINDOWS.cmd --no-pause
-      - name: Verify bundled WAV and merged UI assets
-        shell: pwsh
-        run: |
-          if (-not (Test-Path electron_ui/dist/audio/trade_notification.wav)) {
-            throw "Bundled trade notification WAV missing"
-          }
-          if (-not (Test-Path electron_ui/native/relic-overlay.html)) {
-            throw "Relic overlay missing"
-          }

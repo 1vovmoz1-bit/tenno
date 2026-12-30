@@ -1,12 +1,5 @@
 name: Trade notification Windows regression
 on:
-  pull_request:
-    paths:
-      - 'electron_ui/native/trade-notification*'
-      - 'electron_ui/native/main.cjs'
-      - 'electron_ui/native/overlay.html'
-      - 'electron_ui/src/App.svelte'
-      - '.github/workflows/trade-alert-windows.yml'
   workflow_dispatch:
 
 jobs:

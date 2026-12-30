@@ -1,15 +1,5 @@
 name: Fissure priority and Steel Path Windows
 on:
-  pull_request:
-    paths:
-      - 'world_events.py'
-      - 'test_fissure_priority_modes.py'
-      - 'test_fissure_localization_116.py'
-      - 'electron_ui/src/App.svelte'
-      - 'electron_ui/src/worldstate-view.mjs'
-      - 'electron_ui/src/theme.css'
-      - 'electron_ui/native/worldstate-view.test.cjs'
-      - '.github/workflows/fissures-priority-windows.yml'
   workflow_dispatch:
 
 jobs:

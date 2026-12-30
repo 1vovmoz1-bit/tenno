@@ -8,6 +8,40 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 UI = ROOT / 'electron_ui'
+PY_SYNTAX = 'core.py planner.py wfm_trade.py electron_bridge.py relic_auto.py relic_scanner.py world_events.py'.split()
+JS_SYNTAX = 'main.cjs world-overlay-utils.cjs log-watcher.cjs game-info-payload.cjs trade-notification.cjs'.split()
+# Source resources checked by the old Windows patch ZIP jobs, plus built/overlay resources.
+UI_FILES = (
+    'dist/index.html', 'dist/game-guide.html', 'dist/trade-desk.html', 'dist/audio/trade_notification.wav',
+    'native/world-overlay.html', 'native/relic-overlay.html', 'native/game-info-overlay.html',
+    'native/overlay.html', 'native/overlay-preload.cjs', 'native/preload.cjs', 'src/App.svelte',
+    'src/ItemDatabase.svelte', 'src/theme.css', 'src/inventory-analytics.mjs', 'src/worldstate-view.mjs',
+)
+ELECTRON_SMOKES = ('scripts/check-repricing.cjs', 'scripts/check-farm-routes.cjs')
+
+
+def test_manifest(root):
+    """Single exact file list per runner; namespace subdirectories don't need __init__.py."""
+    py = sorted(p.relative_to(root) for p in [*root.glob('test_*.py'), *(root / 'tests').rglob('test_*.py')])
+    js = sorted(p.relative_to(root) for folder in ('electron_ui/native', 'electron_ui/src', 'tests')
+                for p in (root / folder).rglob('*.test.*') if p.suffix in {'.cjs', '.mjs', '.js'})
+    if not py or not js:
+        raise ValueError('Empty Python or Node test manifest; check the source checkout.')
+    return py, js
+
+
+def check_assets(ui):
+    for name in UI_FILES:
+        if not (ui / name).is_file():
+            raise ValueError('Missing source or production resource: ' + name)
+    for name in ('platinum.png', 'ducats.png'):
+        icon = ui / 'dist/wukong/ui' / name
+        if not icon.is_file() or icon.stat().st_size < 100:
+            raise ValueError('Missing or truncated currency icon: ' + name)
+    main = (ui / 'native/main.cjs').read_text(encoding='utf-8')
+    for handler in ('relic_closed', 'hideRelicOverlay'):
+        if handler not in main:
+            raise ValueError('Missing relic overlay lifecycle handler: ' + handler)
 
 
 def main():
@@ -29,23 +63,33 @@ def main():
 
             def run(args, cwd=ROOT):
                 subprocess.run(args, cwd=cwd, env=env, check=True)
-            print('Checking source; Python packages come from requirements.txt.', flush=True)
-            for where in ('.', 'tests'):
-                run([sys.executable, '-m', 'unittest', 'discover', '-s', where, '-v'])
-            # Explicit paths work on Windows too (cmd.exe does not expand Unix globs).
-            test_files = sorted(UI.glob('native/*.test.cjs')) + sorted(UI.glob('src/*.test.mjs'))
-            run([node, '--test', *(p.relative_to(UI) for p in test_files)], UI)
+
+            py_tests, js_tests = test_manifest(ROOT)
+            print(f'Checking {len(py_tests)} Python and {len(js_tests)} Node test files.', flush=True)
+            run([sys.executable, '-m', 'py_compile', *PY_SYNTAX])
+            for name in JS_SYNTAX:
+                run([node, '--check', 'native/' + name], UI)
+            # Passing module names avoids package-only discovery and cmd.exe glob expansion.
+            modules = ['.'.join(path.with_suffix('').parts) for path in py_tests]
+            run([sys.executable, '-m', 'unittest', '-v', *modules])
             run([node, 'node_modules/vite/bin/vite.js', 'build'], UI)
-            for page in ('index.html', 'game-guide.html', 'trade-desk.html'):
-                if not (UI / 'dist' / page).is_file():
-                    print('Missing renderer entrypoint: ' + page, file=sys.stderr)
-                    return 1
-            if os.name == 'nt' and os.environ.get('GITHUB_ACTIONS') == 'true':
-                run([node, 'node_modules/electron/cli.js', 'scripts/check-repricing.cjs'], UI)
-                env['TENNO_CHECK_PYTHON'] = sys.executable
-                run([node, 'node_modules/electron/cli.js', 'scripts/check-farm-routes.cjs'], UI)
+            check_assets(UI)
+            env['TENNO_TEST_DIST'] = str(UI / 'dist')  # Optional browser test reuses this exact build.
+            run([node, '--test', *(ROOT / path for path in js_tests)], UI)
+            if os.name == 'nt':
+                env['TENNO_AUDIO_PATH'] = str((UI / 'public/audio/trade_notification.wav').resolve(strict=True))
+                run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                     '$ErrorActionPreference="Stop"; $sound=New-Object System.Media.SoundPlayer($env:TENNO_AUDIO_PATH); '
+                     '$sound.Load(); if (-not $sound.IsLoadCompleted) {throw "WAV could not be loaded"}'])
+                if os.environ.get('GITHUB_ACTIONS') == 'true':
+                    env['TENNO_CHECK_PYTHON'] = sys.executable
+                    for smoke in ELECTRON_SMOKES:
+                        run([node, 'node_modules/electron/cli.js', smoke], UI)
     except subprocess.CalledProcessError as e:
         return e.returncode
+    except (OSError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return 1
     print('Checks passed. See test output for optional/skipped checks.')
     return 0
 

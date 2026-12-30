@@ -1,12 +1,5 @@
 name: Relic overlay typography and currency Windows
 on:
-  pull_request:
-    paths:
-      - 'electron_ui/native/relic-overlay.html'
-      - 'electron_ui/native/relic-overlay.test.cjs'
-      - 'electron_ui/native/relic-currency-assets.*'
-      - 'electron_ui/native/main.cjs'
-      - '.github/workflows/relic-overlay-ui-windows.yml'
   workflow_dispatch:
 
 jobs:

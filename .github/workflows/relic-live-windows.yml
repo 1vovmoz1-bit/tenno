@@ -1,15 +1,5 @@
 name: Live relic rewards Windows regression
 on:
-  pull_request:
-    paths:
-      - 'relic_auto.py'
-      - 'relic_scanner.py'
-      - 'electron_bridge.py'
-      - 'test_relic_live_layout.py'
-      - 'test_relic_slot_lifecycle.py'
-      - 'electron_ui/native/main.cjs'
-      - 'electron_ui/native/relic-overlay*'
-      - '.github/workflows/relic-live-windows.yml'
   workflow_dispatch:
 
 jobs:
