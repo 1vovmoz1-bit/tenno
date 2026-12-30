@@ -74,7 +74,7 @@ class RivenTests(unittest.TestCase):
         self.assertEqual(self.load([dict(mod('a'), ItemType='/Lotus/Mods/Normal')]).rivens, [])
 
     def test_import_response_is_separate_from_trade_page(self):
-        from test_inventory_paging import fixture
+        from tests.inventory.test_inventory_paging import fixture
         engine = fixture(0)
         snapshot = self.load([mod('private-id')])
         engine.metadata['/lotus/weapons/mock'] = {'name_ru': 'Макет'}

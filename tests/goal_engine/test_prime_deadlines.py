@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from features.goal_engine.sources import snapshot
 from market_stock import MAX_INVENTORY_AGE
-import test_sales_planner_bridge as fixtures
+from tests.trade import test_sales_planner_bridge as fixtures
 
 
 class PrimeAndDeadlines(unittest.TestCase):

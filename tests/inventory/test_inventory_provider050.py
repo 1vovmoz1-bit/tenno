@@ -133,7 +133,7 @@ class Provider050Tests(unittest.TestCase):
             self.assertFalse((Path(tmp)/'warframe-api-helper.exe').exists())
 
     def test_no_embedded_memory_scanner(self):
-        src=(Path(__file__).with_name('electron_bridge.py')).read_text(encoding='utf8')
+        src=(Path(__file__).resolve().parents[2] / 'electron_bridge.py').read_text(encoding='utf8')
         self.assertNotIn('scan_process_memory',src)
         self.assertNotIn('memory_inventory',src)
         self.assertNotIn('askyesno(\'Снимок памяти',src)

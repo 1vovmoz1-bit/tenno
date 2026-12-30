@@ -1,0 +1,1 @@
+"""Collection crafting regression tests."""

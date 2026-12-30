@@ -10,7 +10,7 @@ from PIL import Image
 
 from relic_auto import RelicAutoMonitor, capture_warframe_client
 from relic_scanner import DEFAULT_ROI, RewardMatch, reward_countdown_pixels, reward_divider_bounds
-from test_relic_opening import reward_frame
+from tests.relics.test_relic_opening import reward_frame
 
 SIZES = ((1920,1080), (2560,1440), (3840,2160))
 

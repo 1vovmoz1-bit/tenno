@@ -85,7 +85,7 @@ class AutoRelicTests(unittest.TestCase):
                 tesseract.stop()
 
     def test_log_readonly_static_scan(self):
-        source=Path(__file__).with_name('relic_auto.py').read_text(encoding='utf-8')
+        source=(Path(__file__).resolve().parents[2] / 'relic_auto.py').read_text(encoding='utf-8')
         for banned in ('WriteProcessMemory','ReadProcessMemory','SendInput','SetWindowsHookEx','win32gui.PostMessage'):
             self.assertNotIn(banned,source)
 

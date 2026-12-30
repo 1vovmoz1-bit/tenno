@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-sys.path.insert(0,str(Path(__file__).parent))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from relic_scanner import (normalize_name, validate_roi, crop_reward_slots,
                            best_catalog_match, recognize_rewards, DEFAULT_ROI)
 
@@ -46,7 +46,7 @@ class RelicTests(unittest.TestCase):
         self.assertEqual([r.slug for r in result],[x['slug'] for x in CATALOG])
     def test_only_readonly(self):
         # scanner is image-only, no filesystem/API/game-process interactions
-        text=Path(__file__).with_name('relic_scanner.py').read_text(encoding='utf-8')
+        text=(Path(__file__).resolve().parents[2] / 'relic_scanner.py').read_text(encoding='utf-8')
         for banned in ('WriteProcessMemory','pymem','ReadProcessMemory','EE.log','win32api.SendInput'):
             self.assertNotIn(banned,text)
 

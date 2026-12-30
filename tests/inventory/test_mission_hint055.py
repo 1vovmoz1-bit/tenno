@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 import inventory_provider as provider
 from snapshot_cache import load_last_snapshot, save_last_snapshot
-from test_inventory_provider050 import full_root
+from tests.inventory.test_inventory_provider050 import full_root
 
 
 class HelperFailureTests(unittest.TestCase):
@@ -61,7 +61,7 @@ class HelperFailureTests(unittest.TestCase):
         self.assertEqual(sn.items[0].quantity, 12)
 
     def test_failed_sync_keeps_restored_cache_and_does_not_notify(self):
-        from test_inventory_paging import fixture
+        from tests.inventory.test_inventory_paging import fixture
         engine = fixture(1)
         cache = self.exe.parent / 'last_inventory_snapshot.json'
         save_last_snapshot(self.invoke(0, json.dumps(full_root())), cache)

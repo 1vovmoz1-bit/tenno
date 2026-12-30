@@ -16,9 +16,9 @@ jobs:
       - name: Compile worldstate parser
         run: python -m py_compile world_events.py
       - name: Priority and difficulty coverage
-        run: python -m unittest -v test_fissure_priority_modes test_fissure_localization_116 test_world_events_073 test_worldstate_official_fallback_115 test_worldstate_fallback_107 test_worldstate_crosspanel_113
+        run: python -m unittest -v tests.worldstate.test_fissure_priority_modes tests.worldstate.test_fissure_localization_116 tests.worldstate.test_world_events_073 tests.worldstate.test_worldstate_official_fallback_115 tests.worldstate.test_worldstate_fallback_107 tests.worldstate.test_worldstate_crosspanel_113
       - name: Python regression suite
-        run: python -m unittest discover -p 'test_*.py' -q
+        run: python -m unittest discover -s tests -t . -p 'test_*.py' -q
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -38,8 +38,8 @@ jobs:
         run: |
           $paths = @(
             'world_events.py',
-            'test_fissure_priority_modes.py',
-            'test_fissure_localization_116.py',
+            'tests/worldstate/test_fissure_priority_modes.py',
+            'tests/worldstate/test_fissure_localization_116.py',
             'electron_ui/src/App.svelte',
             'electron_ui/src/worldstate-view.mjs',
             'electron_ui/src/theme.css',

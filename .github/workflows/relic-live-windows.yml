@@ -15,7 +15,7 @@ jobs:
       - name: Verify changed Python sources compile
         run: python -m py_compile relic_auto.py relic_scanner.py electron_bridge.py
       - name: Validate fast layout detection and overlay lifecycle
-        run: python -m unittest -v test_relic_live_layout test_relic_slot_lifecycle test_relic_dynamic_ocr test_relic_preselection test_relic034
+        run: python -m unittest -v tests.relics.test_relic_live_layout tests.relics.test_relic_slot_lifecycle tests.relics.test_relic_dynamic_ocr tests.relics.test_relic_preselection tests.relics.test_relic034
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

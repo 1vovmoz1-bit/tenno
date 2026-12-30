@@ -4,8 +4,8 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from activity import MarketWhisper
-import test_market_stock as stock
-import test_trade_desk as desk
+from tests.market import test_market_stock as stock
+from tests.trade import test_trade_desk as desk
 
 
 class DeskSelectionTests(TestCase):

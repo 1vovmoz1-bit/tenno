@@ -180,7 +180,7 @@ class OCRWorkerTests(unittest.TestCase):
         self.assertEqual(sorted(seen),[1,2,3])
 
     def test_real_bilingual_slots_are_identical_in_two_and_four_worker_modes(self):
-        from test_relic_opening import reward_frame
+        from tests.relics.test_relic_opening import reward_frame
         try:
             scanner.verify_ocr_runtime()
         except RuntimeError as exc:

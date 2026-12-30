@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_analytics_083 import trade
+from tests.trade.test_analytics_083 import trade
 from trade_analytics import CostBasis, cost_key, personal_report
 
 

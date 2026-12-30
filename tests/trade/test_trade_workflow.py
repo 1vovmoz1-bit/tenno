@@ -4,9 +4,9 @@ from dataclasses import replace
 from unittest import TestCase
 from unittest.mock import patch
 
-import test_market_orders as market
-import test_market_stock as stock
-import test_trade_desk as desk
+from tests.market import test_market_orders as market
+from tests.market import test_market_stock as stock
+from tests.trade import test_trade_desk as desk
 from trade_center import TradeExchange, TradeJournal, compatible_order
 from trade_analytics import personal_report
 from wfm_trade import WFMTradeClient

@@ -45,18 +45,19 @@ class Coverage(unittest.TestCase):
     def test_nested_suites_and_legacy_targeted_commands_have_one_owner(self):
         py, js = check_source.test_manifest(ROOT)
         self.assertEqual(len(py), len(set(py)))
+        self.assertTrue(all(path.parts[0] == 'tests' for path in py))
         self.assertEqual(len(js), len(set(js)))
         found = {p.as_posix() for p in py + js}
-        required = set(('test_relic_requiem_integration.py', 'tests/test_resource_guide.py',
+        required = set(('tests/relics/test_relic_requiem_integration.py', 'tests/test_resource_guide.py',
                         'tests/collection_crafting/test_adapter.py', 'tests/relic_planner_v2/test_snapshot.py',
                         'tests/collection_crafting/mastery.test.mjs', 'tests/collection_crafting/planner.test.mjs',
                         'tests/relic_planner_v2/planner.test.mjs', 'tests/farm_routes/planner.test.mjs',
                         'tests/farm_routes/test_routes.py', 'tests/farm_routes/test_relics.py',
-                        'tests/farm_routes/test_transport.py', 'test_repricing.py', 'test_trade_finance.py'))
+                        'tests/farm_routes/test_transport.py', 'tests/market/test_repricing.py', 'tests/trade/test_trade_finance.py'))
         for workflow in (ROOT / '.github/workflows').glob('*.yml'):
             text = workflow.read_text(encoding='utf-8')
-            for args in re.findall(r'run: python -m unittest -v (test_.*)', text):
-                required.update(module + '.py' for module in args.split())
+            for args in re.findall(r'run: python -m unittest -v ([^\r\n]+)', text):
+                required.update(module.replace('.', '/') + '.py' for module in args.split())
             for args in re.findall(r'run: node --test (.*)', text):
                 required.update('electron_ui/' + name for name in args.split())
         self.assertFalse(required - found, sorted(required - found))
@@ -73,6 +74,9 @@ class Coverage(unittest.TestCase):
                 path.touch()
             py, js = check_source.test_manifest(root)
             self.assertEqual((len(py), len(js)), (2, 3))
+            (root / 'test_accidental.py').touch()
+            with self.assertRaisesRegex(ValueError, 'under tests'):
+                check_source.test_manifest(root)
 
     def test_assets_reject_missing_pages_small_icons_and_missing_teardown(self):
         with tempfile.TemporaryDirectory() as tmp:

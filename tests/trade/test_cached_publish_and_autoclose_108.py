@@ -139,7 +139,7 @@ class AutoCloseTests(unittest.TestCase):
         send.assert_any_call({'event':'order_close_suggested',
                               'value':{'id':'my-order','quantity':1,'name':'Prime Part'}})
         # WFMTradeClient.close_order verifies that qty=1 creates a close transaction
-        # and leaves no active order (test_order_management_076.py).
+        # and leaves no active order (tests/market/test_order_management_076.py).
 
     def test_no_automatic_mutation_when_disabled(self):
         self.engine.auto=False

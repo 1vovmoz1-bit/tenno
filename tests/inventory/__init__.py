@@ -1,0 +1,1 @@
+"""Inventory regression tests."""

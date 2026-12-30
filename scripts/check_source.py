@@ -22,7 +22,9 @@ ELECTRON_SMOKES = ('scripts/check-repricing.cjs', 'scripts/check-farm-routes.cjs
 
 def test_manifest(root):
     """Single exact file list per runner; namespace subdirectories don't need __init__.py."""
-    py = sorted(p.relative_to(root) for p in [*root.glob('test_*.py'), *(root / 'tests').rglob('test_*.py')])
+    if any(root.glob('test_*.py')):
+        raise ValueError('Python tests belong under tests/, not the repository root.')
+    py = sorted(p.relative_to(root) for p in (root / 'tests').rglob('test_*.py'))
     js = sorted(p.relative_to(root) for folder in ('electron_ui/native', 'electron_ui/src', 'tests')
                 for p in (root / folder).rglob('*.test.*') if p.suffix in {'.cjs', '.mjs', '.js'})
     if not py or not js:
@@ -55,6 +57,7 @@ def main():
         # Keep test caches, diagnostics and the fake price record out of the user's profile.
         with tempfile.TemporaryDirectory(prefix='tenno-check-') as folder:
             env = dict(os.environ, LOCALAPPDATA=folder, PYTHONUTF8='1')
+            env['PYTHONPATH'] = os.pathsep.join(filter(None, (str(ROOT), env.get('PYTHONPATH'))))
             local = os.environ.get('LOCALAPPDATA')
             if os.name == 'nt' and local:
                 ocr = Path(local) / 'Programs/Tesseract-OCR/tesseract.exe'
