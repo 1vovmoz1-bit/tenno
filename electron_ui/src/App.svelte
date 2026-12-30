@@ -86,16 +86,16 @@
   let unsubs=[];
   let overviewOrdersLoaded=$state(false);
   let staleOrdersWarning=$state('');
-  let confirmedOrder=$state.raw(null), orderDialog=$state(null), showMarket=$state(false);
-  let showRivens=$state(false), importedRivens=$state.raw([]);
+  let confirmedOrder=$state.raw(null), orderDialog=$state(null);
+  const tradeTabs=[['orders','Мои ордера'],['market','Рынок WFM'],['history','История и наблюдение'],['rivens','Моды Разлома']];
+  let tradeMode=$state('orders'), importedRivens=$state.raw([]);
   const rivenSession=$state({manual:[],edits:{},offers:[],selected:''});
   let closeSuggestion=$state(null);
   const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
     o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
   const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
-  function showOrders(market,rivens=false){
-    showRivens=rivens;
-    showMarket=market;confirmed='';
+  function showOrders(mode){
+    tradeMode=mode;confirmed='';
     if(workspaceElement)workspaceElement.scrollTop=0;
   }
   function applyMarketResult(result){
@@ -669,7 +669,7 @@
     const match=closeSuggestion;
     if(!match||busy)return;
     closeSuggestion=null;
-    showOrders(false);
+    showOrders('orders');
     await choosePage('Мои ордера');
     const order=orders.find(o=>o.id===match.id);
     if(!order){notice('Ордер изменился. Проверь историю обменов на WFM.',true);return;}
@@ -1052,9 +1052,9 @@
         <div><h1>{page==='Мои ордера'?'Торговый терминал':page}</h1></div>
         {#if page==='Мои ордера'}
           <div class="ux-tabs tenno-analytics-switch order-tabs" role="group" aria-label="Режим торговли">
-            <button class:active={!showMarket&&!showRivens} aria-pressed={!showMarket&&!showRivens} onclick={()=>showOrders(false)}>Мои ордера</button>
-            <button class:active={showMarket} aria-pressed={showMarket} onclick={()=>showOrders(true)}>Рынок WFM</button>
-            <button class:active={showRivens} aria-pressed={showRivens} onclick={()=>showOrders(false,true)}>Моды Разлома</button>
+            {#each tradeTabs as [mode,label]}
+              <button class:active={tradeMode===mode} aria-pressed={tradeMode===mode} onclick={()=>showOrders(mode)}>{label}</button>
+            {/each}
           </div>
         {:else if page==='База предметов'||page==='Реликвии и события'}
           {@const database=page==='База предметов'}
@@ -1304,12 +1304,12 @@
       </div>
     {:else if page==='Мои ордера'}
       <div class="ux-page tt-orders" aria-label="Управление ордерами">
-        {#if showRivens}
+        {#if tradeMode==='rivens'}
           <Rivens session={rivenSession} imported={importedRivens} onImport={chooseInventoryFile} busy={!!busy||publishing}/>
-        {:else if showMarket}
-          <MarketTerminal {state} {busy} onresult={applyMarketResult}/>
+        {:else if tradeMode==='market'||tradeMode==='history'}
+          <MarketTerminal {state} {busy} historyMode={tradeMode==='history'} onresult={applyMarketResult}/>
         {:else}
-        <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders(true)}>+ Новый ордер</button></div>
+        <div class="ux-actionbar"><div class="ux-search"><span aria-hidden="true">⌕</span><input aria-label="Поиск ордеров" placeholder="Поиск по названию предмета…" bind:value={keyword}/></div><button class="ux-gold-button" onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить ордера</button><button onclick={()=>showOrders('market')}>+ Новый ордер</button></div>
         {#if staleOrdersWarning}<p class="ux-warning" role="status">{staleOrdersWarning} <a href="https://warframe.market/" target="_blank" rel="noreferrer">WFM ↗</a></p>{/if}
         <div class="ux-mini-stats ux-orders-stats"><div><span>ВСЕГО ОРДЕРОВ</span><strong>{orders.length}</strong></div><div><span>НА ПРОДАЖУ</span><strong>{totals.sell}</strong></div><div><span>НА ПОКУПКУ</span><strong>{totals.buy}</strong></div><div><span>СКРЫТЫЕ</span><strong>{totals.hidden}</strong></div></div>
         <div class="ux-dual-layout">
