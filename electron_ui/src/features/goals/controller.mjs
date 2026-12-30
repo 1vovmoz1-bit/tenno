@@ -43,13 +43,14 @@ export function controller(storage,request) {
       if (i>=0 && Math.abs(change.delta)===1 && prefs.order[j])
         [prefs.order[i],prefs.order[j]]=[prefs.order[j],prefs.order[i]];
     }
+    let moneyAction = change.startMoney === true ? 'start' : null;
     if (change.toggle) {
       const goal=last?.goals.find(g=>g.id===change.toggle);
       if (!goal) throw new Error('Обнови список целей.');
       const {id,done,total,unit}=goal;
       if (goal.paused) delete prefs.paused[id];
       else prefs.paused[id]={done,total,unit};
-      if (id==='money') args.moneyPaused=!goal.paused;
+      if (id==='money') moneyAction=goal.paused?'resume':'pause';
     }
     if ('budget' in change) {
       if (!validBudget(change.budget)) throw new Error('Укажи целый неотрицательный лимит.');
@@ -63,6 +64,7 @@ export function controller(storage,request) {
     const build=saved.find(r=>r.id===prefs.buildId)?.build;
     if (build) args.build=build;
     args.masteryId=prefs.masteryId;
+    if (moneyAction) await request('goal_money',{action:moneyAction});
     const data=await request('goal_snapshot',args);
     if (libraryIssue) data.warnings.push('Не удалось прочитать сохранённые билды.');
     else if (!build && prefs.buildId) data.warnings.push('Выбранный билд удалён. Выбери другой.');
@@ -81,7 +83,7 @@ export function controller(storage,request) {
     prefs.masteryId=result.masteryId;
     if (storage.getItem(key)!==raw) throw new Error('Цели изменились. Пересчитай план.');
     const next=JSON.stringify(prefs);
-    if (next!==raw) storage.setItem(key,next);
+    if (Object.keys(change).length && next!==raw) storage.setItem(key,next);
     last={...result,buildId:build?prefs.buildId:'',builds:saved.map(row=>({id:row.id,name:row.build.name}))};
     return last;
   };

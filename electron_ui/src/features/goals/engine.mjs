@@ -121,6 +121,11 @@ export function plan(data, prefs, build) {
       return root;
     }
     function money() {
+      if (finance.createdAt===null) {
+        Object.assign(g,{notStarted:true,done:0,total:500,unit:'пл.',summary:'Цель ещё не начата. Прошлые обмены в прогресс не войдут.'});
+        add('info','Начать цель','После старта учитываются только подтверждённые доходы и расходы.');
+        return;
+      }
       const net=finance.revenue-finance.expenses;
       Object.assign(g,{done:net,total:500,unit:'пл.',summary:'Получено '+finance.revenue+' пл. · Потрачено '+finance.expenses+' пл.'});
       if (net>=500) { add('info','Цель выполнена','Подтверждённый итог достиг 500 пл.'); return; }

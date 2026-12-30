@@ -190,11 +190,11 @@
               </div>
               <p>{active.summary}</p>
             </div>
-            <button class="pause" disabled={pending} onclick={() => update({toggle: active.id})}>
+            <button class="pause" disabled={pending} onclick={() => update(active.notStarted ? {startMoney:true} : {toggle: active.id})}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d={active.paused ? 'M6 4v16l13-8Z' : 'M7 5v14 M17 5v14'}/>
+                <path d={active.notStarted || active.paused ? 'M6 4v16l13-8Z' : 'M7 5v14 M17 5v14'}/>
               </svg>
-              {active.paused ? 'Возобновить' : 'На паузу'}
+              {active.notStarted ? 'Начать цель' : active.paused ? 'Возобновить' : 'На паузу'}
             </button>
             {#if active.id === 'build' && !active.paused && model.builds.length}
               <label class="picker">Сохранённый билд

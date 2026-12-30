@@ -25,10 +25,8 @@ def _targets(args):
             raise ValueError('Некорректный предмет цели.')
         return _normalized_ref(value)
 
-    if not isinstance(args, dict) or set(args) - {'masteryId', 'build', 'moneyPaused'}:
+    if not isinstance(args, dict) or set(args) - {'masteryId', 'build'}:
         raise ValueError('Проверь параметры целей.')
-    if args.get('moneyPaused') is not None and type(args['moneyPaused']) is not bool:
-        raise ValueError('Проверь состояние цели.')
     mastery = args.get('masteryId')
     target = '' if mastery in ('', None) else ref(mastery)
     build = args.get('build')
@@ -135,7 +133,7 @@ def _availability(rows, owned, kind, verified):
     listed = sum(row['listed'] for row in rows) if all(row['listed'] is not None for row in rows) else None
     if not verified or owned is None:
         free = None
-    elif owned == 0 or kind == 'equipment':
+    elif owned == 0 or (kind == 'equipment' and not rows):
         free = owned
     elif not rows or listed is None:
         free = None

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {controller} from '../../electron_ui/src/features/goals/controller.mjs';
 import {plan,ids} from '../../electron_ui/src/features/goals/engine.mjs';
+import {openLibrary} from '../../electron_ui/src/features/build-completeness/model.mjs';
 import api from '../../electron_ui/native/api-commands.cjs';
 
 const [first,second]=JSON.parse(readFileSync(0,'utf8'));
@@ -53,3 +54,40 @@ assert.equal(goal('build').done,1);
 model=plan(second,{...prefs,order:['build','money','mastery','wisp']},build);
 assert.equal(goal('build').done,2);
 assert.ok(conflict('money'));
+
+// A saved build is taken from the actual build library, including on an ordinary reload.
+storage.setItem('tenno.builds.v1',JSON.stringify([{id:'loadout',build}]));
+assert.deepEqual(openLibrary(storage).list()[0].build,build);
+storage.setItem('tenno.goals.v1',JSON.stringify({...prefs,paused:{},buildId:''}));
+const commands=[], beforePrefs=storage.getItem('tenno.goals.v1');
+const entry=controller(storage,async (cmd,args)=>{
+  commands.push(cmd);
+  assert.equal(cmd,'goal_snapshot');
+  assert.deepEqual(args.build,build);
+  return structuredClone(second);
+});
+model=await entry();
+assert.ok(model.buildId);
+assert.equal(goal('build').done,1);
+model=await entry();
+assert.equal(storage.getItem('tenno.goals.v1'),beforePrefs);
+assert.deepEqual(commands,['goal_snapshot','goal_snapshot']);
+const inactive=structuredClone(second);
+inactive.finance={revenue:0,expenses:0,unknown:0,paused:false,createdAt:null};
+const order=[];
+const explicit=controller(storage,async (cmd,args)=>{
+  order.push(cmd);
+  assert.ok(api.API.has(cmd));
+  if(cmd==='goal_money'){
+    assert.deepEqual(args,{action:'start'}); inactive.finance.createdAt=Date.now()/1000;
+    return inactive.finance;
+  }
+  assert.equal(cmd,'goal_snapshot'); return structuredClone(inactive);
+});
+model=await explicit();
+assert.ok(goal('money').notStarted);
+assert.ok(!goal('money').actions.some(a=>a.kind==='sell'));
+model=await explicit({startMoney:true});
+assert.ok(!goal('money').notStarted);
+await explicit();
+assert.deepEqual(order,['goal_snapshot','goal_money','goal_snapshot','goal_snapshot']);

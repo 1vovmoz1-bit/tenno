@@ -16,7 +16,7 @@ from electron_bridge import Engine
 from features.goal_engine.ledger import GoalLedger
 from features.sessions_events.book import SessionBook
 from inventory_prices import InventoryPriceCache, PRICE_TTL
-from sales_planner import ReserveBook, SaleStock
+from sales_planner import DEFAULT_RULE, ReserveBook, SaleStock
 from trade_analytics import CostBasis
 from trade_center import TradeJournal
 
@@ -61,6 +61,15 @@ class Goals(unittest.TestCase):
 
             restart()
             journal = engine.journal
+            # A real preexisting cash flow must not become progress on a NEW goal.
+            journal.add('game_trade', event_id='old', direction='sell', price=777)
+            money = lambda action: engine.dispatch('goal_money', {'action': action})
+            self.assertIsNone(engine.goal_ledger.capture(engine.sessions, 'snapshot')['createdAt'])
+            self.assertFalse((root/'goals.json').exists())
+            started = money('start')
+            self.assertGreater(started['createdAt'], 0)
+            self.assertEqual(started['revenue'], 0)
+            self.assertEqual(money('start'), started)
             journal.add('inquiry', event_id='whisper', direction='sell', price=100)
             journal.add('wfm_changed', event_id='listing', direction='sell', price=900)
             journal.add('game_trade', status='pending', event_id='draft', direction='sell', price=500)
@@ -71,7 +80,14 @@ class Goals(unittest.TestCase):
                 def refresh(**kwargs):
                     return engine.dispatch('goal_snapshot', dict(masteryId='/Lotus/Volt', **kwargs))
 
-                first = refresh()
+                # Snapshot is not a disguised write, even if a trade callback was interrupted.
+                with patch('features.goal_engine.ledger._atomic_json', side_effect=AssertionError('read wrote goal')):
+                    first = refresh()
+                self.assertEqual((first['finance']['revenue'], first['finance']['expenses']), (100, 20))
+                self.assertEqual(first['finance']['createdAt'], started['createdAt'])
+                engine.goal_ledger.capture(engine.sessions)  # real post-trade event hook
+                with self.assertRaises(ValueError):
+                    refresh(moneyPaused=True)
                 shared = next(i for i in first['items'] if i['id'] == ref)
                 self.assertEqual((shared['listed'], shared['free'], shared['stale']), (1, 1, True))
                 self.assertEqual(first['buyCommitment'], 10)
@@ -79,10 +95,20 @@ class Goals(unittest.TestCase):
                 engine.journal.add('game_trade', event_id='one', direction='sell', price=100)
                 second = refresh()
                 self.assertEqual(first['finance'], second['finance'])
-                refresh(moneyPaused=True)
+                money('pause')
                 engine.journal.add('game_trade', event_id='paused', direction='sell', price=5)
                 restart()
-                self.assertEqual(refresh(moneyPaused=False)['finance'], first['finance'])
+                self.assertEqual(money('resume'), first['finance'])
+                # Protect the final free copy. Even changing the top goal may not release it.
+                book.items[part.key] = {**DEFAULT_RULE, 'keep_last': True}
+                held = next(i for i in refresh()['items'] if i['id'] == ref)
+                self.assertEqual((held['listed'], held['reserved'], held['free']), (1, 1, 0))
+                del book.items[part.key]
+                engine.snapshot.verified_for_trading = False
+                partial = refresh()
+                self.assertFalse(partial['verified'] or partial['sales'])
+                self.assertIsNone(next(i for i in partial['items'] if i['id'] == ref)['free'])
+                engine.snapshot.verified_for_trading = True
                 engine._goal_orders = (engine.orders, 1, time.time()-301)
                 expired = refresh()
                 self.assertIsNone(next(i for i in expired['items'] if i['id'] == ref)['free'])

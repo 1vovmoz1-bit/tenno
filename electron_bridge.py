@@ -123,7 +123,7 @@ class Engine:
         self.trade = WFMTradeClient()
         self.journal = TradeJournal()
         self.costs = CostBasis()
-        self.goal_ledger = GoalLedger(CACHE_DIR / 'goal_cash_v1.json')
+        self.goal_ledger = GoalLedger(CACHE_DIR / 'goal_cash_v2.json')
         self.sessions = SessionBook(CACHE_DIR / 'sessions_v1.json', self.journal, self.costs)
         self.catalog = []
         self.market_by_id = {}
@@ -574,14 +574,19 @@ class Engine:
     def goal_snapshot(self, args):
         from features.goal_engine.sources import snapshot
         result = snapshot(self, args)
-        result['finance'] = self.goal_ledger.capture(
-            self.sessions, open_goal=True, paused=args.get('moneyPaused'))
+        result['finance'] = self.goal_ledger.capture(self.sessions, 'snapshot')
         try:
             session = self.sessions.handle({'action': 'snapshot'}, None)['current']
             result['hourly'] = session and session['per_hour']
         except ValueError:
             result['warnings'].append('Нет данных текущей сессии.')
         return result
+
+    def goal_money(self, args):
+        if (not isinstance(args, dict) or set(args) != {'action'}
+                or args['action'] not in ('start', 'pause', 'resume')):
+            raise ValueError('Проверь действие денежной цели.')
+        return self.goal_ledger.capture(self.sessions, args['action'])
 
     def build_snapshot(self, args):
         from features.build_completeness import read_page
@@ -1511,7 +1516,7 @@ class Engine:
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
                'sessions_events':self.sessions_events,
                'collection_snapshot':self.collection_snapshot,'relic_snapshot':self.relic_snapshot,'farm_snapshot':self.farm_snapshot,
-               'build_snapshot':self.build_snapshot, 'goal_snapshot':self.goal_snapshot,
+               'build_snapshot':self.build_snapshot, 'goal_snapshot':self.goal_snapshot, 'goal_money':self.goal_money,
                'craft_reserve_preview':self.craft_reserve_preview,'craft_reserve_confirm':self.craft_reserve_confirm,
                'import_inventory':self.import_inventory,'sync_helper':self.sync_helper,
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,

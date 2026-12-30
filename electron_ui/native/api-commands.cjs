@@ -7,7 +7,7 @@ const API=new Set([
   'price','price_urgent','prices','prices_start','detail','inventory_market','order_market',
   'sessions_events','farm_snapshot','collection_snapshot','relic_snapshot','craft_reserve_preview','craft_reserve_confirm',
   'relic_contents','item_database','mod_localization_start','mod_localization_item','mod_localization_log',
-  'build_snapshot','goal_snapshot',
+  'build_snapshot','goal_snapshot','goal_money',
   'orders','market_search','market_history','market_book','market_preview','market_confirm',
   'plan','publish_prepared','stats','cost_set','market_week','world',
   'auto','wfm_status','relic_scan','relic_roi','relic_auto'
