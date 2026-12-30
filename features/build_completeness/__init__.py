@@ -6,6 +6,7 @@ import re
 import secrets
 import time
 from collections import defaultdict, deque
+from itertools import zip_longest
 from threading import Timer
 
 from .rules import PRODUCTS, equipment_rules, mod_rules, validate
@@ -98,6 +99,41 @@ def _local_rows():
                     yield row
 
 
+def _rank_lines(levels, count):
+    """WFCD uses {stats: [...]} per rank, compact caches use the list directly."""
+    result = []
+    if isinstance(levels, list):
+        for level in levels[:count]:
+            lines = level.get('stats') if isinstance(level, dict) else level
+            result.append([line.strip() for line in lines if isinstance(line, str) and line.strip()]
+                          if isinstance(lines, list) else [])
+    return result
+
+
+def _mod_details(row, translation, limit):
+    """Preserve gaps and send English only for fields unavailable in Russian."""
+    translation = translation if isinstance(translation, dict) else {}
+    details = {}
+    for language, text in (('ru', translation.get('description_ru')),
+                           ('ru', row.get('description_ru')), ('en', row.get('description'))):
+        if isinstance(text, str) and text.strip():
+            details['description_' + language] = text.strip()
+            break
+    count = 16 if limit is None else limit + 1
+    localized = _rank_lines(translation.get('stats_ru'), count)
+    cached = _rank_lines(row.get('stats_ru'), count)
+    ru = [a or b for a, b in zip_longest(localized, cached, fillvalue=[])]
+    en = _rank_lines(row.get('levelStats'), count)
+    for rank in range(min(len(ru), len(en))):
+        if ru[rank]:
+            en[rank] = []
+    if any(ru):
+        details['stats_ru'] = ru
+    if any(en):
+        details['stats_en'] = en
+    return details
+
+
 def _prices(cache, market, ref, is_mod, limit, now):
     if (cache is None or not market.get('id') or not market.get('slug')
             or market.get('tradable') is False or market.get('setRoot')
@@ -129,7 +165,7 @@ def build_snapshot(engine, *, selected=None, farm=False):
     rows, refs, markets = {}, {}, {}
     copies = defaultdict(list)
 
-    def include(ref, row):
+    def include(ref, row, *, fallback=False):
         if not isinstance(ref, str) or not ref.startswith('/Lotus/'):
             return
         key = _normalized_ref(ref)
@@ -138,7 +174,9 @@ def build_snapshot(engine, *, selected=None, farm=False):
         wrapper = '/Lotus/StoreItems/'
         asset = '/Lotus/' + ref[len(wrapper):] if ref[:len(wrapper)].lower() == wrapper.lower() else ref
         refs.setdefault(key, asset)
-        rows.setdefault(key, {}).update({k: v for k, v in row.items() if v is not None})
+        current = rows.setdefault(key, {})
+        current.update({k: v for k, v in row.items() if v is not None
+                        and (not fallback or current.get(k) in (None, '', []))})
 
     for row in _local_rows():
         include(row.get('ref') or row.get('uniqueName'), row)
@@ -158,7 +196,8 @@ def build_snapshot(engine, *, selected=None, farm=False):
         category = row.get('category')
         if category == 'Mods' or category in _EQUIPMENT:
             ref = row.get('uniqueName') or ('/Lotus/' + key[7:] if key.startswith('/lotus/') else key)
-            include(ref, row)
+            # prepare_catalog may have upgraded Mods.json since the last inventory sync.
+            include(ref, row, fallback=category == 'Mods')
 
     art = build_parent_art_index(rows)
     if wanted is not None:
@@ -199,6 +238,8 @@ def build_snapshot(engine, *, selected=None, farm=False):
         row['uniqueName'] = ref
         entry.update(mod_rules(row) if mod else equipment_rules(row))
         if mod:
+            if not farm:
+                entry.update(_mod_details(row, translations.get(key), limit))
             for copy in copies[key]:
                 if copy.equipped_quantity and copy.rank is not None:
                     ranks = equipped.setdefault(ref, {})
@@ -239,14 +280,16 @@ def prepare_catalog(engine, args):
     with engine._metadata_refresh_lock:
         for category in ('Mods', *PRODUCTS):
             try:
-                rows = _read_data(category, directory=DATA_DIR, refresh=False, build_rules=True)
-                refs.extend(r['uniqueName'] for r in rows if isinstance(r,dict) and r.get('uniqueName'))
-                if not any(('compatName' if category == 'Mods' else 'productCategory') in r for r in rows):
+                rows = _read_data(category, directory=DATA_DIR, refresh=False, build_rules=True,
+                                  upgrade_missing_descriptions=category == 'Mods')
+                refs.extend(r['uniqueName'] for r in rows if isinstance(r, dict) and r.get('uniqueName'))
+                field = 'compatName' if category == 'Mods' else 'productCategory'
+                if not any(isinstance(r, dict) and field in r for r in rows):
                     missing.append(category)
             except (OSError, ValueError):
                 missing.append(category)
                 break  # Don't multiply network timeouts.
-        if refs and not missing and not load_mod_russian(refs):
+        if refs and not load_mod_russian(refs):
             missing.append('RU')
     return dict(missing=missing)
 
