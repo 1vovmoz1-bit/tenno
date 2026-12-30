@@ -42,3 +42,57 @@
   #guide .desk dl div+div{padding-left:6px}
   #guide .desk .actions button{font-size:12px}
 }
+#guide main.desk{--column:25%;--gap:9px}
+#guide .desk .columns{grid-template-columns:var(--column) minmax(0,1fr) 26%;margin-top:8px}
+#guide .desk .sheet{padding:9px 11px;gap:5px;font-size:12px}
+#guide .desk .matches{min-height:0;min-width:0}
+#guide .desk .sheet h2{font-size:19px}
+#guide .desk .line,.desk .tools{display:flex;align-items:center;justify-content:space-between;gap:7px}
+#guide .desk .buyer strong{overflow:hidden;text-overflow:ellipsis}
+#guide .desk .buyer button,.desk .tools button:first-child,#guide .desk .switch{color:var(--gold);flex:none;border:1px solid #98815688;padding:3px 7px;border-radius:3px}
+#guide .desk .all{font-size:12px;color:var(--gold);margin-top:auto;border-top:1px solid var(--line);min-height:32px}
+#guide .desk .all:hover,#guide .desk .tools button:hover,#guide .desk .buyer button:hover{background:#56483666}
+#guide .desk dl{grid-template-columns:repeat(3,1fr);padding-block:3px}
+#guide .desk dd{font-size:14px}
+#guide .desk dt,.desk .whisper,.desk small{font-size:11px;color:var(--faint)}
+#guide .desk .meta{color:var(--gold)}
+#guide .desk .actions button{min-height:25px;padding:2px 5px;font-size:12px}
+#guide .desk .actions h3 button{min-height:20px;font-size:11px;color:var(--jade)}
+#guide .desk .replies{margin-bottom:6px;gap:4px}
+#guide .desk .replies button{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#guide .desk .deal{margin:0;gap:8px;background:var(--grain-tile),linear-gradient(145deg,#38352e,#16252b 55%,#0f1f26);border:1px solid #8a7958}
+#guide .desk .deal h2{color:#f3d9a8}
+#guide .desk .deal h3{margin:4px 0 0}
+#guide .desk .deal label{display:grid;gap:3px;color:#ded6bd}
+#guide .desk input,#guide .desk select{border:1px solid #52646a;background:#08171d88;padding:4px 7px;border-radius:3px;min-height:26px;width:100%;accent-color:var(--gold)}
+#guide .desk .deal input{font-size:15px;color:var(--cream)}
+#guide .desk .balance{color:var(--jade)}
+#guide .desk .balance strong{font-size:16px}
+#guide .desk .actions .primary{background:linear-gradient(#72552c,#48341d);border-color:#c49b58;color:#ffe8b5;font-weight:bold;min-height:31px}
+#guide .desk .actions .primary:hover{background:#806335}
+#guide .desk .actions .remove{color:#edb9a2}
+#guide .desk button:disabled{opacity:.55;cursor:default}
+#guide .desk .summary{white-space:pre-line;line-height:1.55;flex:1}
+#guide .desk .options{overflow:auto;min-height:66px;scrollbar-width:thin}
+#guide .desk .options button{width:100%;text-align:left;padding:4px 6px;border-bottom:1px solid var(--line)}
+#guide .desk .options button:hover{background:#584a3366}
+#guide .desk .options small{float:right}
+#guide .desk .options.variants{min-height:87px}
+#guide .desk .deal{gap:6px}
+#guide .desk .preferences{display:grid;grid-template-columns:40% minmax(0,1fr);gap:10px;margin:9px var(--frame-inset) 0;min-height:0}
+#guide .desk .preferences .sheet{padding:14px;gap:8px}
+#guide .desk .preferences button{min-height:28px;padding-inline:12px}
+#guide .desk .preferences label{margin-block:10px}
+#guide .desk footer [role=status]{white-space:normal;line-height:1.15;overflow:auto;max-height:32px;max-width:81%;overflow-wrap:anywhere}
+#guide .desk .inbox small.waiting{color:var(--gold)}
+#guide .desk .inbox small.done{color:var(--jade)}
+@container archive (width < 660px){
+  #guide main.desk{--column:23%;--gap:5px}
+  #guide .desk .sheet{padding:6px}
+  #guide .desk .inbox button{padding:7px 4px}
+  #guide .desk .actions button{font-size:11px}
+}
+#guide .desk .sheet:has(.variants){gap:3px;padding-block:6px}
+#guide .desk .sheet:has(.variants) .result{font-size:12px}
+#guide .desk .sheet:has(.variants) .replies{gap:3px;margin-bottom:3px}
+#guide .desk .sheet:has(.variants) h3{margin-bottom:3px}

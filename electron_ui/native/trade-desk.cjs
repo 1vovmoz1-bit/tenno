@@ -38,7 +38,13 @@ function registerDesk(ipc,desk,engine,clipboard){
     if(!desk.owns(event.sender))throw new Error('Нет доступа');
     return action(...args);
   });
-  handle('view',id=>engine.request('desk_view',{id}));
+  handle('view',(id,order_id,manual)=>engine.request('desk_view',{id,order_id,manual}));
+  handle('refresh',async()=>{await engine.request('orders');return true;});
+  handle('preview',args=>engine.request('desk_preview',args));
+  handle('confirm',async ticket=>{
+    const {message,mutation_confirmed,uncertain}=await engine.request('market_confirm',{ticket,confirmed:true});
+    return {message,mutation_confirmed,uncertain};
+  });
   handle('status',(id,status)=>engine.request('desk_status',{id,status}));
   handle('copy',text=>{
     if(typeof text!=='string'||!text.trim()||text.length>180||/[\r\n]/.test(text))

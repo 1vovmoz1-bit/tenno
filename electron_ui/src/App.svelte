@@ -99,7 +99,7 @@
   const tradeTabs=[['orders','Мои ордера'],['market','Рынок WFM'],['history','История и наблюдение'],['rivens','Моды Разлома']];
   let tradeMode=$state('orders'), importedRivens=$state.raw([]);
   const rivenSession=$state({manual:[],edits:{},offers:[],selected:''});
-  let closeSuggestion=$state(null);
+  let closeSuggestion=$state(null),lastExchange=null;
   const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
     o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
   const lotLabel=o=>o?.perTrade>1?'Цена за '+o.perTrade+' шт., пл.':'Цена за шт., пл.';
@@ -651,12 +651,14 @@
       notice(staleOrdersWarning,true);
     }finally{publishing=false;}
   }
-  async function orderAction(action){
+  async function orderAction(action,exchange=null){
     if(!selectedOrder || busy)return;
     if(staleOrdersWarning){notice(staleOrdersWarning,true);return;}
     if(action==='update' && !overviewOrderSaveReady){notice('Укажи корректные новые цену или количество',true);return;}
     const id=selectedOrder.id;
     const args={id,action};
+    if(!exchange && action==='close' && confirmedOrder?.evidence)exchange=confirmedOrder.evidence;
+    if(exchange)Object.assign(args,{exchange:exchange.exchange,actual_total:exchange.price});
     if(action==='update')args.platinum=Number(platinum);
     if(action==='update'||action==='close')args.quantity=Number(quantity);
     if(action==='visibility')args.visible=selectedOrder.visible===false;
@@ -668,7 +670,7 @@
       if((!review?.ticket && action!=='reprice') || selectedOrder?.id!==id ||
          (action==='update' && args.platinum!==Number(platinum)) ||
          (args.quantity!=null && args.quantity!==Number(quantity)))return;
-      confirmedOrder={...review,signature,url:wfmItemUrl(selectedOrder)};
+      confirmedOrder={...review,signature,evidence:exchange,url:wfmItemUrl(selectedOrder)};
       confirmed=action;
       await tick();
       if(confirmed===action && !orderDialog.open)orderDialog.showModal();
@@ -694,7 +696,7 @@
     if(!order){notice('Ордер изменился. Проверь историю обменов на WFM.',true);return;}
     pickOrder(order);
     quantity=match.quantity;
-    await orderAction('close');
+    await orderAction('close',match.evidence);
   }
   async function autoSwitch(){const x=await request('auto',{enabled:!state.auto},'Настраиваю автоучёт');if(x){state={...state,...x};notice(`Автоучёт: ${state.auto?'включён':'выключен'}`);}}
   async function fetchStats(){const x=await request('stats',{period},'Считаю историю обменов');if(x){report=x.personal;history=(x.history||[]).filter(e=>e?.event==='game_trade');}}
@@ -830,7 +832,7 @@
     unsubs.push(window.tenno.onHealth(x=>health={...health,...x}));
     unsubs.push(window.tenno.onTrade(x=>{
       if(!x.test)inquiries=[x,...inquiries].slice(0,80);
-      notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
+      if(x.banner!==false)notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
     unsubs.push(window.tenno.onBackend(x=>{
       if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache'].includes(x.event))
@@ -846,6 +848,7 @@
           ?'После обмена синхронизируй инвентарь заново':'Ордера изменились. Пересчитай план'};
       }
       if(x.event==='orders_changed' && x.value){
+        closeSuggestion=null;
         if(Array.isArray(x.value.orders)){
           orders=x.value.orders;state={...state,...x.value.state};overviewOrdersLoaded=true;
           selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
@@ -906,8 +909,9 @@
         const status={ingame:'В игре',online:'Онлайн',invisible:'Невидимый',unknown:'Неизвестен'};
         notice('Статус WFM · '+(Object.hasOwn(status,x.value.detail)?status[x.value.detail]:x.value.detail));
       }
-      if(x.event==='order_close_suggested')closeSuggestion=x.value;
-      if(x.event==='game_trade'){notice('Подтверждён игровой обмен: '+x.value.name);if(page==='Аналитика')fetchStats();}
+      if(x.event==='order_close_suggested' && lastExchange?.order_id===x.value.id)
+        closeSuggestion={...x.value,evidence:lastExchange};
+      if(x.event==='game_trade'){lastExchange=x.value;notice('Подтверждён игровой обмен: '+x.value.name);if(page==='Аналитика')fetchStats();}
       if(x.event==='calendar_alert')notice(x.value);
       if(x.event==='calendar_settings')state={...state,baro_reminders:x.value};
       if(x.event==='notice')notice(x.value,true);

@@ -9,7 +9,7 @@ import os
 import re
 import sys
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -79,6 +79,7 @@ class MarketWhisper:
     rank: int | None = None
     charges: int | None = None
     subtype: str | None = None
+    event_id: str = field(default="", compare=False)
 
 
 # The exact signature also used by FrameForge. A recipient alone cannot be
@@ -267,7 +268,9 @@ class ChatLogTail:
                 continue
             self.last_alert[key] = current
             self.notifications_seen += 1
-            alerts.append(whisper)
+            # The same log offset is a replay, a later identical purchase is not.
+            event_id = sha256(f'{identity}:{offset}:'.encode() + row).hexdigest()
+            alerts.append(replace(whisper, event_id=event_id))
         if len(self.last_alert) > 600:
             self.last_alert = {key: stamp for key, stamp in self.last_alert.items()
                                if current - stamp <= self.ALERT_COOLDOWN_SECONDS}

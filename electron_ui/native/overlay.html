@@ -20,28 +20,41 @@ body{padding:5px;color:#e9e6dd;font:13px/1.3 'Segoe UI Variable','Segoe UI',sans
 .sender{font:600 19px/1.2 'Noto Serif Display',Georgia,serif;color:#ffe4b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .price{display:flex;align-items:center;gap:5px;flex:0 0 auto;color:#97e6cf;font-weight:700;font-size:21px;font-variant-numeric:tabular-nums}
 .price img{width:23px;height:23px;object-fit:contain}
-.item{margin:0;font-size:13px;color:#d5e5e3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.panel:has(.variant:not([hidden])){gap:4px}
+.product{margin:0;display:flex;align-items:baseline;gap:8px;color:#d5e5e3}
+.item,.variant{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quantity{flex:none;color:#ffe4b2}
+.variant{font-size:12px;color:#bbcec9}
+.unit{font-size:12px;font-weight:400}
 .footer{color:#9fc6be;font-size:10px;letter-spacing:.04em}
 @media(max-width:405px){.header{background-size:0,100% 1px}}
 [hidden]{display:none!important}
 </style></head>
 <body><div class="panel">
 <div class="header"><span class="brand">✧ TENNO TRADE</span><span class="source">WARFRAME MARKET</span></div>
-<div class="mid"><strong class="sender" id="sender">Торговое обращение</strong><span class="price" id="price" hidden><img id="platinum" alt=""><span id="amount"></span></span></div>
-<p class="item" id="item">Новое сообщение</p><small class="footer" id="status">Новое торговое обращение</small>
+<div class="mid"><strong class="sender" id="sender">Торговое обращение</strong><span class="price" id="price" hidden><img id="platinum" alt=""><span id="amount"></span><span class="unit" id="unit" hidden>за шт.</span></span></div>
+<p class="product"><span class="item" id="item">Новое сообщение</span><span class="quantity" id="quantity" hidden></span></p>
+<div class="variant" id="variant" hidden></div>
+<small class="footer" id="status">Новое торговое обращение</small>
 </div><script>
 window.tradeOverlay.onTrade(data=>{
   const sender=String(data?.sender||'Торговое обращение').slice(0,70);
   const item=String(data?.item||'Новое сообщение WFM').slice(0,150);
   document.getElementById('sender').textContent=sender;
-  const details=[item,data?.rank!=null?'ранг '+data.rank:'',data?.quantity?data.quantity+' шт.':''];
-  document.getElementById('item').textContent=data?.test?'Проверка звукового уведомления':details.filter(Boolean).join(' · ');
+  document.getElementById('item').textContent=data?.test?'Проверка звукового уведомления':item;
+  const quantity=document.getElementById('quantity');
+  quantity.hidden=!!data?.test||!Number.isInteger(data?.quantity)||data.quantity<1;
+  quantity.textContent=quantity.hidden?'':data.quantity+' шт.';
+  const variant=document.getElementById('variant');
+  variant.textContent=[data?.rank!=null?'Ранг '+data.rank:'',data?.charges!=null?'Заряды '+data.charges:'',
+    data?.subtype].filter(Boolean).join(' · ');
+  variant.hidden=!!data?.test||!variant.textContent;
   document.getElementById('status').textContent=data?.test?'ТЕСТ · без отправки ордера':
     data?.deskKey?'ТОРГОВЫЙ СТОЛ · '+data.deskKey:'ВХОДЯЩИЙ ЗАПРОС · проверь WFM';
-  const price=Number(data?.price);
-  const valid=!data?.test && data?.price!==null && data?.price!==undefined &&
-    Number.isFinite(price)&&price>=0;
+  const price=data?.price;
+  const valid=!data?.test&&Number.isInteger(price)&&price>0;
   document.getElementById('price').hidden=!valid;
+  document.getElementById('unit').hidden=!valid||quantity.hidden||data.quantity===1;
   if(valid)document.getElementById('amount').textContent=String(price);
   const url=data?.currencyIcons?.platinum;
   if(typeof url==='string' && /^file:\/\//.test(url) &&

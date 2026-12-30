@@ -89,6 +89,9 @@ class Change:
     fingerprint: str = ''
     catalog_item: dict | None = field(default=None, compare=False)
     advice: dict | None = None
+    inquiry: str = ''
+    exchange: str = ''
+    actual_total: int | None = None
 
     @property
     def order(self):
@@ -113,6 +116,7 @@ class Change:
         elif self.action == 'close':
             qty = self.body['quantity']
             amount = qty // (row.get('perTrade') or 1) * row['platinum']
+            amount = self.actual_total or amount
             lines.append(f"Обмен {qty} шт. на {amount} пл. · останется {row['quantity'] - qty} шт.")
         if self.available is not None:
             lines.append(f'Лимит SELL для этого ордера — {self.available} шт.')
@@ -271,7 +275,60 @@ class MarketOrders:
         row = change.order
         if row['type'] == 'sell' and (change.action in ('create', 'update') or change.body.get('visible') is True):
             self._check_stock(change, args, orders)
+        if args.get('desk') or args.get('exchange'):
+            self._review_exchange(change, args, orders)
         return change
+
+    def _review_exchange(self, change, args, orders):
+        """Recheck the displayed order and local evidence on BOTH ticket passes."""
+        engine, row = self.engine, change.before
+        if not row or change.action not in ('close', 'update', 'delete'):
+            raise ValueError('Недоступная операция стола.')
+        if args.get('desk'):
+            expected = args.get('expected')
+            if not isinstance(expected, dict) or any(expected.get(k) != row[k] for k in ORDER_FIELDS):
+                raise ValueError('Ордер изменился. Обнови список WFM.')
+        if change.action != 'close':
+            return
+        qty = change.body['quantity']
+        change.actual_total = _integer(args.get('actual_total'), 900000 * qty, 'Сумма обмена')
+        change.inquiry = args.get('inquiry') or ''
+        change.exchange = args.get('exchange') or ''
+        if change.inquiry:
+            with engine.lock:
+                request = next((r for r in engine.desk.rows if r['id'] == change.inquiry), None)
+                if not request or request.get('closed') or request.get('uncertain'):
+                    raise ValueError('Обращение уже обработано. Проверь историю WFM.')
+                if request.get('exchange', '') != change.exchange:
+                    raise ValueError('Данные обмена изменились. Открой обращение заново.')
+                if not engine.desk.matches(request, row['id']):
+                    raise ValueError('Вариант ордера не соответствует обращению.')
+        if change.exchange:
+            with engine.lock:
+                handled = any(r.get('exchange') == change.exchange and (r.get('closed') or r.get('uncertain'))
+                              for r in engine.desk.rows)
+            if handled:
+                raise ValueError('Этот обмен уже обработан. Проверь историю WFM.')
+            # EE.log has already invalidated stock. Closing the listing must
+            # neither require a second copy nor book a second financial event.
+            entry = next((e for e in reversed(engine.journal.entries)
+                          if e.get('event') == 'game_trade' and e.get('event_id') == change.exchange), None)
+            if (not entry or entry.get('quantity') != qty or entry.get('direction') != row['type']
+                    or entry.get('price') != change.actual_total
+                    or (entry.get('order_id') or row['id']) != row['id']
+                    or (not entry.get('order_id') and not change.inquiry)
+                    or any(e.get('event') == 'wfm_changed' and e.get('event_id') == change.exchange
+                           for e in engine.journal.entries)):
+                raise ValueError('Обмен уже обработан или не соответствует ордеру.')
+        elif row['type'] == 'sell':
+            with engine.lock:
+                require_snapshot(engine)
+                limit, reason = sell_capacity(engine, row['itemId'], _variant(row),
+                                              distinct_orders(orders), exclude_id=row['id'])
+                if limit < qty:
+                    raise ValueError(reason or 'Недостаточно свободного остатка.')
+                change.available = limit
+                change.fingerprint = engine.snapshot.fingerprint
 
     def _manual_change(self, args, action):
         client = self.engine.trade
@@ -335,6 +392,8 @@ class MarketOrders:
                 raise ValueError('Рынок или себестоимость изменились. Рассчитай цену заново.')
             if change != shown or time.monotonic() >= expires:
                 raise ValueError('Ордер или остаток изменился. Проверь параметры заново.')
+            if change.action == 'close':
+                return self.engine.close_order(change.body, reviewed=change)
             return self._submit(change)
 
     def _submit(self, change):
@@ -359,7 +418,7 @@ class MarketOrders:
         row = change.order
         with engine.lock:
             engine._clear_plan()
-            if change.action == 'close' and row['type'] == 'sell':
+            if change.action == 'close' and row['type'] == 'sell' and not change.exchange:
                 engine._invalidate_sales()
         try:
             orders = client.my_orders()
@@ -380,7 +439,9 @@ class MarketOrders:
             if change.action in ('close', 'delete'):
                 try:
                     engine.journal.add('wfm_changed', order_id=oid, operation=change.action,
-                                       before=row, quantity=change.body.get('quantity'), status='confirmed')
+                                       before=row, quantity=change.body.get('quantity'), status='confirmed',
+                                       **({'price': change.actual_total} if change.actual_total else {}),
+                                       **({'event_id': change.exchange} if change.exchange else {}))
                 except OSError:
                     message += ' Не удалось записать локальный журнал.'
         else:
