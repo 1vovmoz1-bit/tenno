@@ -24,9 +24,9 @@
   const nav=[
     {name:'Обзор',label:'Главная',icon:'◈'}, {name:'Инвентарь',icon:'▦'}, {name:'База предметов',icon:'◇'},
     {name:'Мои ордера',icon:'⇄'},
-    {name:'Аналитика',icon:'▥'}, {name:'Реликвии и события',icon:'◇'}, {name:'Настройки',icon:'⚙'}
+    {name:'Аналитика',icon:'▥'}, {name:'Реликвии и события',icon:'◇'}, {name:'Цели',icon:'◎'}, {name:'Настройки',icon:'⚙'}
   ];
-  const archiveIcons={'Обзор':'home','Инвентарь':'inventory','База предметов':'catalog','Мои ордера':'orders','Аналитика':'analytics','Реликвии и события':'relics','Настройки':'settings'};
+  const archiveIcons={'Обзор':'home','Инвентарь':'inventory','База предметов':'catalog','Мои ордера':'orders','Аналитика':'analytics','Реликвии и события':'relics','Цели':'goals','Настройки':'settings'};
   let page=$state('Обзор');
   let planning=$state(false);
   let buildFarmId=$state('');
@@ -832,6 +832,8 @@
       notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
     unsubs.push(window.tenno.onBackend(x=>{
+      if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache'].includes(x.event))
+        window.dispatchEvent(new Event('goals-refresh'));
       if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
       if((x.event==='orders_changed'||x.event==='game_trade') && prepared.length){
         preparedId='';confirmed='';
@@ -1202,6 +1204,14 @@
           {/if}
         </div>
       </div>
+    {:else if page==='Цели'}
+      {#await import('./features/goals/Goals.svelte')}
+        <p>Открываю цели…</p>
+      {:then screen}
+        <screen.default/>
+      {:catch}
+        <p role="alert">Не удалось открыть цели. Перезапусти приложение.</p>
+      {/await}
     {:else if page==='Инвентарь'}
       <div class="ux-page tt-inventory" aria-label="Мой инвентарь">
         <div class="ux-actionbar">

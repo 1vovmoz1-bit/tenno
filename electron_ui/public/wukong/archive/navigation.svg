@@ -6,4 +6,5 @@
   <symbol id="tt-analytics" viewBox="0 0 24 24"><path d="M3 19V12h3v7zm7 0V9h3v10zm7 0V5h3v14zM2 22h20M2 8l7-4 3 1 4-3" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="tt-relics" viewBox="0 0 24 24"><path d="M12 2C7 3 4 8 4 13c0 5 3 9 8 9s8-4 8-9c0-5-3-10-8-11zM12 2l-4 9 4 11 4-11z M4 10l4 1m8 0 4-1M6 18l4-2m4 0 4 2" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="tt-settings" viewBox="0 0 24 24"><path d="M9.8 2h4.4l.7 2.8 2 .8 2.4-1.3 2.4 3-1.5 2.1.5 2 2.1 1.3-.9 3.8-2.9.2-1.3 1.5.2 2.6-3.6 1.5-1.6-2.1h-2l-2 2.1-3.4-1.7.4-2.7-1.3-1.5-2.6-.4-.8-3.8 2.3-1.3.5-2-1.4-2.2 2.6-2.8L7.3 5.5l1.9-.7z M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="tt-goals" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6M12 9l3 3-3 3-3-3z"/></symbol>
 </svg>
