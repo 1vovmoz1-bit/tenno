@@ -1,5 +1,6 @@
 <script>
-  import { grades, matchesRelic, planRelics, relicName } from './planner.mjs';
+  import {relicArt, runeArt} from '../../relic-art.mjs';
+  import { gradeLabel, grades, legacyRequiem, matchesRelic, planRelics, relicName } from './planner.mjs';
 
   let { snapshot, initialSquad = [], onwanted, controls } = $props();
   const metrics = [
@@ -149,7 +150,9 @@
           </div>
         </div>
         {#if size === 1}
-          <p>Одна реликвия за открытие. Сравните улучшения с учётом запаса отголосков.</p>
+          <p>Одна реликвия за открытие. {selected?.state === 'Unrefinable'
+            ? 'У всех восьми модов Реквием одинаковый шанс выпадения.'
+            : 'Сравните улучшения с учётом запаса отголосков.'}</p>
         {:else}
           {#each squad as ally, i (i)}
             <label class="ally">
@@ -210,12 +213,12 @@
               {#each matches.slice(0, limit) as row (row.key)}
                 {@const ranked = positions.has(row.key)}
                 <button class="line result" type="button" class:outside={!ranked} aria-pressed={selected?.key === row.key}
-                  title={[`В наличии — ${grades[row.from]} ×${row.quantity}.`, ...row.issues].join(' ')} onclick={() => { chosen = row.key; inspecting = 0; }}>
+                  title={[`В наличии — ${row.table.name} ×${row.quantity} · ${gradeLabel(row.from)}.`, ...row.issues].join(' ')} onclick={() => { chosen = row.key; inspecting = 0; }}>
                   <span class="rank">{ranked ? positions.get(row.key) : '—'}</span>
                   <span class="relic" data-grade={row.state}>
-                    {@render gradeMark(row.state)}
+                    {#if relicArt(row.table)}<img class="orb" width="32" height="32" src={relicArt(row.table)} alt=""/>{/if}
                     <span><b>{row.table.name}</b> <small>×{row.quantity}</small>
-                      <span class="subtitle">{grades[row.state]}{row.vaulted ? ' · Вне ротации' : ''}</span>
+                      <span class="subtitle">{#if row.state !== 'Unrefinable'}{@render gradeMark(row.state)}{/if}{gradeLabel(row.state)}{row.vaulted ? ' · Вне ротации' : ''}</span>
                     </span>
                   </span>
                   <span class:danger={!row.affordable}>{row.cost === 0 ? 'Без затрат' : row.cost}</span>
@@ -249,12 +252,12 @@
             <section class="detail panel" aria-label="Выбранное открытие">
               <div class="hero">
                 <div class="seal" data-grade={selected.state} aria-hidden="true">
-                  <img src="./wukong/navigation/relics.png" alt=""/>
+                  <img src={relicArt(selected.table) || './wukong/navigation/relics.png'} alt=""/>
                 </div>
                 <div class="summary">
                   <span class="eyebrow">{positions.has(selected.key) ? 'Ваша реликвия' : 'Вне рейтинга'}</span>
                   <h2>{selected.table.name}</h2>
-                  <p>{grades[selected.state]} · {vaultLabel(selected.vaulted)}</p>
+                  <p>{gradeLabel(selected.state)} · {legacyRequiem(selected.id) ? 'У Палладино' : vaultLabel(selected.vaulted)}</p>
                 </div>
                 <div class="payout" aria-live="polite">
                   <strong>{@render currency(goal)} {goal === 'wanted' ? percent(selected.wanted) : number(selected[goal])}</strong>
@@ -262,14 +265,27 @@
                 </div>
               </div>
               <div class="cost">
-                <span>{grades[selected.from]}{selected.cost ? ' → ' + grades[selected.state] : ' · Без улучшения'}</span>
-                <b class:danger={!selected.affordable}>
-                  {selected.cost ? '−' + selected.cost : '0'} отг.{selected.affordable && plan.traces !== null ? ' · Остаток ' + (plan.traces - selected.cost) : ''}
-                </b>
+                {#if selected.state === 'Unrefinable'}
+                  <span>Открывается без отголосков Бездны</span>
+                {:else}
+                  <span>{grades[selected.from]}{selected.cost ? ' → ' + grades[selected.state] : ' · Без улучшения'}</span>
+                  <b class:danger={!selected.affordable}>
+                    {selected.cost ? '−' + selected.cost : '0'} отг.{selected.affordable && plan.traces !== null ? ' · Остаток ' + (plan.traces - selected.cost) : ''}
+                  </b>
+                {/if}
               </div>
               {#if messages.length}
                 <div class="warnings" role="status">
-                  {#each messages as message (message)}<p>{message}</p>{/each}
+                  {#if messages.length > 2 && selected.table.id.startsWith('Requiem ')}
+                    {#key selected.key}
+                      <details>
+                        <summary>Ограничения расчёта · {messages.length}</summary>
+                        {#each messages as message (message)}<p>{message}</p>{/each}
+                      </details>
+                    {/key}
+                  {:else}
+                    {#each messages as message (message)}<p>{message}</p>{/each}
+                  {/if}
                 </div>
               {/if}
               <div class="drops">
@@ -294,6 +310,7 @@
                           title={reward.unmapped ? 'Неизвестный предмет' : reward.wanted ? 'Убрать из желанных' : 'Добавить в желанные'}
                           aria-pressed={reward.wanted} disabled={reward.unmapped && !reward.wanted}
                           onclick={() => toggleReward(reward.id)}>{@render star(reward.wanted)}</button>
+                        {#if runeArt(reward)}<img src={runeArt(reward)} width="24" height="24" alt=""/>{/if}
                         <span>{reward.name}</span>
                       </div>
                       <span>{number(reward.chance)} %</span>
@@ -439,7 +456,8 @@
   .result .price-note { display: block; color: #ffb18c; font-size: 11px; font-weight: 400; line-height: 1.15; overflow-wrap: anywhere }
   .relic small { margin-left: 4px }
   .subtitle { display: block; margin-top: 1px }
-  .grade { flex: none; width: 32px; color: #c79974 }
+  .orb { flex:none }
+  .grade { vertical-align: middle; margin-right: 3px; width: 14px; color: #c79974 }
   [data-grade=Exceptional] .grade { color: #a1c9da }
   [data-grade=Flawless] .grade { color: var(--jade) }
   [data-grade=Radiant] .grade { color: var(--gold) }
@@ -456,7 +474,7 @@
     border: 1px solid #94845f88; border-radius: 4px 4px 0 0;
   }
   .seal { display: grid; place-items: center; aspect-ratio: 1.86; background: url('/wukong/archive/aureole.svg') center/contain no-repeat }
-  .seal img { width: 29%; margin-top: 3%; filter: drop-shadow(0 0 10px #f4c77866) }
+  .seal img { width: min(76%,80px); margin-top: 3%; filter: drop-shadow(0 0 10px #f4c77866) }
   .eyebrow { font-size: 10.5px; text-transform: uppercase; color: var(--jade); letter-spacing: .12em }
   .summary h2 { font-size: clamp(26px, 2.2cqw, 34px); margin-block: 3px; overflow-wrap: anywhere }
   .summary p, .payout span { color: #bfced1; font-size: 12px }
@@ -498,7 +516,7 @@
     .ally { flex-direction: column; align-items: stretch; gap: 6px }
     .hero { grid-template-columns: 21% minmax(0, 1fr) 31%; padding-right: 12px; gap: 6px }
     .line { grid-template-columns: 5% minmax(0, 1fr) 14% 13% 12% 14%; font-size: 13px }
-    .grade { width: 26px }
+    .orb { width: 28px; height: 28px }
     .relic { gap: 5px }
     .result .active { font-size: 14px }
     .layout { grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr) }

@@ -1,15 +1,21 @@
 // Only snapshot data enters this module. Chance is a percentage on input and
 // "wanted" is a probability on output. An option spends one of the owner's relics.
+import { relicQuoteTtl } from '../../relic-card-quote.mjs';
 export const grades = Object.freeze({
   Intact: 'Нетронутая', Exceptional: 'Исключительная',
   Flawless: 'Безупречная', Radiant: 'Сияющая',
 });
 const tracesAt = { Intact: 0, Exceptional: 25, Flawless: 50, Radiant: 100 };
 const states = Object.keys(grades);
+const eterna = 'Requiem Eterna';
+const fixedState = ['Unrefinable'];
+const statesFor = id => id === eterna ? fixedState : states;
+export const legacyRequiem = id => /^Requiem (I{1,3}|IV)$/.test(id);
+export const gradeLabel = state => state === 'Unrefinable' ? 'Не улучшается' : grades[state];
 const list = value => Array.isArray(value) ? value : [];
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const count = value => Number.isSafeInteger(value) && value >= 0;
-const valid = row => text(row?.id) && states.includes(row.state);
+const valid = row => text(row?.id) && statesFor(row.id).includes(row.state);
 const key = (id, state) => JSON.stringify([id, state]);
 const tiers = { lith: 'Лит', meso: 'Мезо', neo: 'Нео', axi: 'Акси', requiem: 'Реквием' };
 const codeLetters = { а:'a', в:'b', е:'e', к:'k', м:'m', н:'h', о:'o', р:'p', с:'c', т:'t', у:'y', х:'x' };
@@ -19,7 +25,7 @@ const readable = value => text(value) && !/[_/\\]|^(?:drop|slot):|^[0-9a-f]{24,6
 const aliasList = row => [row?.aliases, row?.search_aliases, row?.search_alias].flat().filter(text);
 
 function names(row) {
-  const title = value => readable(value) && (value !== row.id || states.includes(row.state));
+  const title = value => readable(value) && (value !== row.id || valid(row));
   const legacy = title(row?.name) ? row.name : '';
   const russian = /[а-яё]/i.test(legacy);
   const name_ru = title(row?.name_ru) ? row.name_ru : (russian ? legacy : '');
@@ -29,6 +35,8 @@ function names(row) {
 
 export function relicName(row) {
   if (readable(row?.name_ru) && fold(row.name_ru) !== 'реликвия') return row.name_ru;
+  if (row?.id === eterna) return 'Реквием Этерна';
+  if (legacyRequiem(row?.id)) return row.id.replace('Requiem', 'Реквием');
   const match = /^(Lith|Meso|Neo|Axi|Requiem) ([A-Z]\d{1,4})$/i.exec(row?.id);
   if (match) return `${tiers[match[1].toLowerCase()]} ${match[2].toUpperCase()}`;
   return readable(row?.name_en) ? row.name_en : 'Неизвестная реликвия';
@@ -40,7 +48,7 @@ export function matchesRelic(table, query) {
 }
 
 // Older snapshots predate price_ttl. Match relic_prices.PRICE_TTL for those.
-const defaultPriceTtl = 20 * 60;
+const defaultPriceTtl = relicQuoteTtl;
 
 function priceOf(prices, id, now, ttl) {
   const p = prices && Object.hasOwn(prices, id) ? prices[id] : null;
@@ -59,7 +67,7 @@ function prepareTable(row, quoteFor, wanted, inventoryNames = [], stack) {
   localized.name_ru ||= stack?.name_ru || '';
   localized.name_en ||= stack?.name_en || '';
   const name = relicName({id, ...localized});
-  const label = `${name} · ${grades[state]}`;
+  const label = `${name} · ${gradeLabel(state)}`;
   const rows = list(row.rewards);
   const fields = [id, state, name, label, localized.name_en, ...localized.aliases, ...inventoryNames];
   for (const reward of rows) {
@@ -209,7 +217,7 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
     const known = catalog.get(key(id, state));
     if (known) return known;
     const table = prepareTable({id, state}, quoteFor, wanted, inventoryNames.get(id), stock.get(key(id, state)));
-    table.issues = [`${table.label} — нет таблицы наград для этого улучшения.`];
+    table.issues = [`${table.label} — нет таблицы наград для этой реликвии.`];
     return table;
   }
 
@@ -220,15 +228,31 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000) {
     issues.add('Выберите реликвию и улучшение для каждого союзника. В отряде до четырёх игроков вместе с вами.');
     return { ...result, issues: [...issues] };
   }
+  // Omnia accepts Lith/Meso/Neo/Axi, but no fissure accepts one of those
+  // together with Requiem (including Eterna).
+  const isRequiem = id => id === eterna || legacyRequiem(id);
+  const families = new Set(squad.map(ally => isRequiem(ally.id)));
+  const incompatible = 'Реликвии Реквием и обычные реликвии нельзя открыть в одном разрыве.';
+  if (families.size > 1) {
+    issues.add(incompatible);
+    return { ...result, issues: [...issues] };
+  }
   const allies = squad.map(lookup);
   if (!wanted.size) issues.add('Чтобы рассчитать шанс, отметьте хотя бы одну желанную награду.');
-  if (traces === null) issues.add('Запас отголосков неизвестен. В рейтинге только варианты без затрат.');
+  if (traces === null && [...stock.values()].some(row => row.id !== eterna)) {
+    issues.add('Запас отголосков неизвестен. В рейтинге только варианты без затрат.');
+  }
   if (!catalog.size) issues.add('Нет таблиц выпадения. Для расчёта нужны награды и шансы каждого улучшения.');
   for (const ally of allies) for (const issue of ally.issues) issues.add(issue);
 
   for (const { id, state: from, quantity } of stock.values()) {
-    for (const state of states.slice(states.indexOf(from))) {
-      const cost = tracesAt[state] - tracesAt[from];
+    if (families.size && !families.has(isRequiem(id))) {
+      issues.add(incompatible);
+      continue;
+    }
+    const available = statesFor(id);
+    for (const state of available.slice(available.indexOf(from))) {
+      const cost = state === from ? 0 : tracesAt[state] - tracesAt[from];
       const affordable = cost === 0 || (traces !== null && cost <= traces);
       const table = lookup({ id, state });
       const tables = [table, ...allies];

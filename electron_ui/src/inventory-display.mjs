@@ -1,3 +1,6 @@
+import {relicArt, runeArt} from './relic-art.mjs';
+import {isRequiemFrame} from './mod-card-theme.mjs';
+
 /**
  * Display-only item identity and image fallback for inventory cards.
  * The backend category "prime" is the "Blueprints/parts" inventory tab,
@@ -30,6 +33,14 @@ export function inventoryTypeLabel(item) {
 }
 
 export function inventoryImageSources(item, resolveImage) {
+  if (item?.category === 'relics') {
+    const art = relicArt(item);
+    if (art) return [art];
+  }
+  if (isRequiemFrame(item)) {
+    const rune = runeArt(item);
+    if (rune) return [rune];
+  }
   const keys = Array.isArray(item?.images) && item.images.length ? item.images : [item?.image];
   // Older inventory rows may still include a complete WFM card as a fallback.
   const mod = item?.category === 'mods' || item?.category === 'requiem';

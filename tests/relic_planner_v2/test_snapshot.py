@@ -1,10 +1,13 @@
 import copy
 import json
 import unittest
-from unittest.mock import patch
+from contextlib import nullcontext
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from core import Item
 from relic_planner_v2 import build_snapshot
+from relic_planner_v2.bridge import relic_snapshot
 
 
 def relic_table(state, rewards):
@@ -13,6 +16,48 @@ def relic_table(state, rewards):
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_requiem_inventory_supplies_legacy_grades_and_one_eterna_table_offline(self):
+        prefix = "/Lotus/Types/Game/Projections/T5VoidProjectionImmortal"
+        items = [Item(key, "MiscItems", prefix + key, 2)
+                 for key in ("ABronze", "BSilver", "CGold", "DPlatinum", "OmniA")]
+        catalog = [{"slug": "lohk", "gameRef": "/Lotus/Upgrades/Mods/Immortal/ImmortalOneMod"},
+                   {"slug": "xata", "gameRef": "/Lotus/OtherMod"}]
+        prices = Mock(ttl=1200)
+        prices.snapshot.return_value = {"sell": 4, "checked": 1000}
+        engine = SimpleNamespace(items=items, lock=nullcontext(), snapshot=None, catalog=catalog, relic_prices=prices)
+        with patch("relic_contents.get_relic_contents", side_effect=AssertionError("unexpected lookup")):
+            result = relic_snapshot(engine)
+        self.assertEqual([(row["id"], row["state"]) for row in result["inventory"]], [
+            ("Requiem I", "Intact"), ("Requiem II", "Exceptional"), ("Requiem III", "Flawless"),
+            ("Requiem IV", "Radiant"), ("Requiem Eterna", "Unrefinable")])
+        self.assertEqual(result["missing"], {})
+        self.assertEqual(len(result["tables"]), 4 * 4 + 1)
+        eterna, = [row for row in result["tables"] if row["id"] == "Requiem Eterna"]
+        self.assertEqual(eterna["name_ru"], "Реквием Этерна")
+        self.assertEqual(eterna["state"], "Unrefinable")
+        self.assertFalse(eterna["vaulted"])
+        self.assertTrue(all(t["vaulted"] for t in result["tables"] if t != eterna))
+        self.assertEqual([r["chance"] for r in eterna["rewards"]], [12.5] * 8)
+        self.assertEqual({r["id"] for r in eterna["rewards"]},
+                         {"lohk", "xata", "jahu", "vome", "ris", "fass", "netra", "khra"})
+        prices.snapshot.assert_called_once_with("lohk")
+        self.assertEqual(set(result["prices"]), {"lohk"})
+
+    def test_exact_untraded_requiem_rewards_can_be_wished_for_without_prices(self):
+        from relic_contents import requiem_contents
+        kuva = "/Lotus/Types/Items/MiscItems/Kuva"
+        result = build_snapshot(contents=[requiem_contents("I", "Intact")],
+                                wanted=[kuva, "/Lotus/Unknown", "lohk"])
+        self.assertEqual(result["wanted"], [kuva, "lohk"])
+        self.assertFalse(result["prices"])
+        self.assertIn(kuva, {r["id"] for r in result["tables"][0]["rewards"]})
+
+    def test_requiem_table_state_and_code_cannot_be_used_for_other_relics(self):
+        payload = dict(relic_table("Unrefinable", [{"chance": 100}]), tier="Requiem", code="Eterna")
+        for invalid in [dict(payload, tier="Lith"), dict(payload, code="IV"), dict(payload, code="V"),
+                        dict(payload, state="Radiant"), dict(payload, tier="Lith", code="A1")]:
+            self.assertEqual(build_snapshot(contents=[invalid])["tables"], [])
+
     def test_names_and_aliases_survive_snapshot_in_both_languages(self):
         item = {"category": "relics", "quantity": 2, "name_ru": "Реликвия Лит C3",
                 "name_en": "Lith C3 Relic (Intact)", "search_alias": "Моя реликвия"}

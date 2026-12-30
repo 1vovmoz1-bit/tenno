@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<defs>
+<linearGradient id="m" x2=".68" y2="1"><stop offset="0%" stop-color="#634a34"/><stop offset="13%" stop-color="#fbe3ad"/><stop offset="25%" stop-color="#af875a"/><stop offset="38%" stop-color="#513e33"/><stop offset="50%" stop-color="#d8ad73"/><stop offset="63%" stop-color="#fce4ac"/><stop offset="75%" stop-color="#805739"/><stop offset="88%" stop-color="#332b2b"/><stop offset="100%" stop-color="#c19c70"/></linearGradient>
+<linearGradient id="i" x1=".2" x2=".45" y2="1"><stop offset="0%" stop-color="#f9dfae"/><stop offset="20%" stop-color="#c87560"/><stop offset="40%" stop-color="#ffd7a6"/><stop offset="60%" stop-color="#df8266"/><stop offset="80%" stop-color="#ad4445"/><stop offset="100%" stop-color="#f1b980"/></linearGradient>
+<linearGradient id="r" x2="0" y2="1"><stop offset="0%" stop-color="#e48963"/><stop offset="33%" stop-color="#9d2637"/><stop offset="67%" stop-color="#500e22"/><stop offset="100%" stop-color="#b53743"/></linearGradient>
+<radialGradient id="p" cx=".35" cy=".27" r=".75"><stop stop-color="#634244"/><stop offset=".44" stop-color="#37212a"/><stop offset=".85" stop-color="#1b121b"/><stop offset="1" stop-color="#0d0b12"/></radialGradient>
+<pattern id="b" width="3" height="2.7" patternUnits="userSpaceOnUse" patternTransform="rotate(-32)"><path stroke="#f4d0a6" stroke-opacity=".09" stroke-width=".34" d="M0 1h3M0 2h2"/></pattern>
+<path id="g" d="M14 12L33 17Q16 22 16 36M25 10L23 17M13 22Q29 19 32 36"/>
+<g id="c"><path d="M11 7Q18 3 21 3L24 0 27 3Q30 3 37 7L27 5 24 8 21 5Z" fill="url(#m)" stroke="#21191a" stroke-width=".5"/><path d="M21.8 4 24 1.4 26.2 4 24 6.8Z" fill="url(#r)"/></g>
+</defs>
+<circle cx="24" cy="24" r="22.2" fill="url(#m)" stroke="#181419" stroke-width=".8"/>
+<circle cx="24" cy="24" r="20.2" fill="url(#p)" stroke="#301f22" stroke-width="1.2"/>
+<circle cx="24" cy="24" r="19.6" fill="url(#b)" stroke="url(#m)" stroke-width=".55"/>
+<path d="M7 16Q3 24 7 32M41 16Q45 24 41 32" stroke="url(#r)" stroke-width="1.5" fill="none"/>
+<use href="#c"/><use href="#c" transform="rotate(180 24 24)"/>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+<use href="#g" y=".65" stroke="#ad735a" stroke-width="5.6" opacity=".58"/>
+<use href="#g" stroke="#130b12" stroke-width="5.5"/>
+<use href="#g" y=".45" stroke="url(#r)" stroke-width="3.9"/>
+<use href="#g" stroke="url(#i)" stroke-width="3"/>
+<use href="#g" y="-.75" stroke="#ffdeb4" stroke-width=".55" opacity=".68"/>
+</g></svg>

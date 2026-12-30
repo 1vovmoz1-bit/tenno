@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="iron" x2=".95" y2=".32">
+      <stop stop-color="#181a20"/><stop offset=".18" stop-color="#948181"/><stop offset=".27" stop-color="#5a535a"/><stop offset=".46" stop-color="#302a34"/><stop offset=".62" stop-color="#121419"/><stop offset=".86" stop-color="#594047"/><stop offset="1" stop-color="#c99474"/>
+    </linearGradient>
+    <linearGradient id="gilt" x2=".16" y2="1">
+      <stop stop-color="#c68765"/><stop offset=".23" stop-color="#ffdfaa"/><stop offset=".42" stop-color="#925135"/><stop offset=".66" stop-color="#4f2c26"/><stop offset=".83" stop-color="#eaa87f"/><stop offset="1" stop-color="#74312c"/>
+    </linearGradient>
+    <radialGradient id="blood" cx=".49" cy=".52" r=".55">
+      <stop stop-color="#190b10"/><stop offset=".48" stop-color="#660d16"/><stop offset=".67" stop-color="#ef1925"/><stop offset=".84" stop-color="#9d131e"/><stop offset="1" stop-color="#240c16"/>
+    </radialGradient>
+    <radialGradient id="fire" cy=".4" r=".59">
+      <stop stop-color="#fff3ba"/><stop offset=".22" stop-color="#ffb584"/><stop offset=".47" stop-color="#ff4e3e"/><stop offset=".74" stop-color="#dd001e"/><stop offset="1" stop-color="#500010"/>
+    </radialGradient>
+    <g id="fang">
+      <path d="M56 59Q22 45 21 9Q10 19 14 46L7 43L9 63L4 73L23 92Q31 107 50 108L42 92L51 75Z" fill="url(#iron)" stroke="url(#gilt)" stroke-width="2"/>
+      <path d="M19 15Q19 37 38 51L33 58Q16 46 19 15M9 49Q17 64 30 65L31 72L13 63ZM9 72L24 79L40 100L23 87Z" fill="url(#gilt)"/>
+      <path d="M15 35L22 51L39 66L22 58ZM12 67Q28 76 41 74L32 83L26 76L17 74Z" fill="#fc2935"/>
+      <path d="M27 27L27 12L37 24Q42 2 60 8L61 42L47 50L37 45Z" fill="url(#iron)" stroke="#180f15" stroke-width="2"/>
+      <path d="M32 23L45 37L43 22L51 15L48 39L51 44L41 40Z" fill="url(#gilt)"/>
+      <path d="M23 95Q37 103 41 87L29 78Q48 81 60 64L61 115Q38 112 23 95" fill="url(#iron)" stroke="#211922" stroke-width="2"/>
+      <path d="M46 88Q46 106 31 98Q43 107 51 109L54 81Z" fill="url(#gilt)"/>
+      <path d="M40 104Q52 106 56 92L53 110Z" fill="#ed202b"/>
+    </g>
+  </defs>
+  <circle cx="60" cy="61" r="48" fill="url(#blood)" stroke="#b04039" stroke-width="2"/>
+  <use href="#fang"/><use href="#fang" transform="translate(120) scale(-1 1)"/>
+  <path d="M60 4L69 16L60 44L51 16ZM60 118L54 110L60 83L66 110Z" fill="url(#gilt)"/>
+  <path d="M60 8L64 17L60 31L56 17Z" fill="url(#fire)"/>
+  <path d="M28 52Q34 32 60 32Q86 32 92 52C91 71 76 89 60 94C44 89 29 71 28 52Z" fill="#25151d" stroke="url(#gilt)" stroke-width="3"/>
+  <path d="M31 53Q38 36 60 36Q82 36 89 53C88 67 74 85 60 89C46 85 32 67 31 53Z" fill="url(#fire)"/>
+  <path d="M60 38Q46 61 60 83Q74 61 60 38" fill="#200312" stroke="#ffb396" stroke-width="2"/>
+  <path d="M37 54Q46 38 56 42Q46 46 37 54" fill="#ffe3c3"/>
+</svg>

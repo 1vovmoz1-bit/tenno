@@ -16,6 +16,7 @@ from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
 from media_keys import validated_name
 from resource_guide import FISH, MINERALS, guide_for
 from catalog_sources_ru import PARTS, source_ru
+from relic_contents import relic_name_ru
 
 CATEGORIES = ('Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
               'Arch-Melee', 'Archwing', 'SentinelWeapons', 'Fish', 'Resources')
@@ -47,8 +48,7 @@ def _locations(drops):
         # One relic can have four refinement rows for the same reward.
         match = re.fullmatch(r'(Lith|Meso|Neo|Axi|Requiem) (\w+) Relic(?: \(\w+\))?', location)
         if match:
-            era = {'Lith':'Лит', 'Meso':'Мезо', 'Neo':'Нео', 'Axi':'Акси', 'Requiem':'Реквием'}
-            location = 'Реликвия ' + era[match[1]] + ' ' + match[2]
+            location = 'Реликвия ' + relic_name_ru(match[1], match[2])
         location = location.replace(', Rotation ', ', ротация ')
         if location and location not in result:
             result.append(location)

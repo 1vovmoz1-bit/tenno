@@ -5,15 +5,13 @@ import re
 import time
 from collections.abc import Mapping
 
-from relic_contents import STATES, STATE_RU, TIERS, identity
+from relic_contents import STATE_RU, TIERS, available_states, identity, relic_name_ru, valid_code
 from relic_prices import PRICE_TTL
 
 
 _SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,125}")
-_CODE = re.compile(r"[A-Z][0-9]{1,4}")
-_TIER_EN = {"лит": "Lith", "мезо": "Meso", "нео": "Neo", "акси": "Axi", "реквием": "Requiem"}
-_TIER_RU = {en: ru.capitalize() for ru, en in _TIER_EN.items()}
-_LOCAL_RELIC = re.compile(r"\b(лит|мезо|нео|акси|реквием)\s+([A-ZАВЕКМНОРСТУХ])(\d{1,4})\b", re.I)
+_TIER_EN = {"лит": "Lith", "мезо": "Meso", "нео": "Neo", "акси": "Axi"}
+_LOCAL_RELIC = re.compile(r"\b(лит|мезо|нео|акси)\s+([A-ZАВЕКМНОРСТУХ])(\d{1,4})\b", re.I)
 _CODE_LATIN = str.maketrans("АВЕКМНОРСТУХ", "ABEKMHOPCTYX")
 
 
@@ -89,7 +87,8 @@ def _inventory(items, issues, *, keys=None):
         key = (f"{relic['tier']} {relic['code']}", relic["state"])
         quantity = _count(_field(item, "quantity"))
         if quantity is None:
-            issues.append(f"{_TIER_RU[relic['tier']]} {relic['code']} — в инвентаре не указано корректное количество.")
+            label = relic_name_ru(relic["tier"], relic["code"])
+            issues.append(f"{label} — в инвентаре не указано корректное количество.")
         elif quantity:
             if keys is not None and _text(_field(item, "key")):
                 if key[0] not in keys or key[1]:
@@ -133,6 +132,10 @@ def _rewards(rows, relic_id, state, prices, now, ttl):
         names = _names(row)
         original = names["name_en"] or names["name_ru"]
         fallback = f"drop:{original.casefold()}" if original else f"slot:{relic_id}:{state}:{slot}"
+        if relic_id.startswith("Requiem "):
+            # An exact WFCD item can be wished for offline even when it has no market.
+            ref = _text(row.get("game_ref"))
+            fallback = _slug(row.get("market_slug")) or (ref if ref.startswith("/Lotus/") else fallback)
         chance = _number(row.get("chance"))
         rewards.append({
             "id": slug or fallback,
@@ -151,7 +154,7 @@ def build_snapshot(items=(), contents=(), *, market=None, wanted=(), traces=None
     market maps confirmed WFM slugs to RelicPriceCache.snapshot results. Newer
     valid checked quotes win, with explicit market entries preferred on a tie.
     now and checked are Unix seconds. Pass the cache's price_ttl in seconds if overridden.
-    wanted contains WFM slugs, traces is an explicit balance, and vaulted maps
+    wanted contains WFM slugs or exact local reward IDs, traces is an explicit balance, and vaulted maps
     canonical relic names (e.g. "Lith A1") to booleans. Missing inputs stay unknown.
     """
     now = time.time() if now is None else now
@@ -165,14 +168,15 @@ def build_snapshot(items=(), contents=(), *, market=None, wanted=(), traces=None
             issues.append("Получена таблица наград без серии и кода реликвии.")
             continue
         tier = TIERS.get(_text(payload.get("tier")).casefold())
-        code = _text(payload.get("code")).upper()
-        if not tier or not _CODE.fullmatch(code):
+        raw_code = _text(payload.get("code"))
+        code = "Eterna" if raw_code.casefold() == "eterna" else raw_code.upper()
+        if not tier or not valid_code(tier, code):
             issues.append("Не удалось определить серию и код реликвии в таблице наград.")
             continue
         relic_id = f"{tier} {code}"
-        local_id = f"{_TIER_RU[tier]} {code}"
+        local_id = relic_name_ru(tier, code)
         state = payload.get("state")
-        if state not in STATES:
+        if state not in available_states(tier, code):
             issues.append(f"{local_id} — не определена степень улучшения для таблицы наград.")
             continue
         rows = payload.get("rewards")
@@ -180,6 +184,8 @@ def build_snapshot(items=(), contents=(), *, market=None, wanted=(), traces=None
             issues.append(f"{local_id} ({STATE_RU[state]}) — таблица наград недоступна.")
             continue
         status = (vaulted or {}).get(relic_id)
+        if tier == "Requiem" and status is None:
+            status = code != "Eterna"
         tables.append({
             "id": relic_id, "state": state, **_names(payload),
             "vaulted": status if isinstance(status, bool) else None,
@@ -188,9 +194,12 @@ def build_snapshot(items=(), contents=(), *, market=None, wanted=(), traces=None
 
     for slug, quote in (market or {}).items():
         _add_price(prices, _slug(slug), quote, now, ttl)
+    local_ids = {row["id"] for table in tables if table["id"].startswith("Requiem ")
+                 for row in table["rewards"] if row["id"].startswith("/Lotus/")}
+    wishes = dict.fromkeys(value for value in wanted if isinstance(value, str) and (_slug(value) or value in local_ids))
     snapshot = {
         "inventory": inventory, "traces": _count(traces), "tables": tables,
-        "prices": prices, "wanted": list(dict.fromkeys(value for value in wanted if _slug(value))),
+        "prices": prices, "wanted": list(wishes),
     }
     if prices:
         snapshot["price_ttl"] = ttl

@@ -53,7 +53,7 @@ from relic_auto import RelicAutoMonitor, is_warframe_foreground, warframe_client
 from diagnostics import log_folder, log_event
 from relic_prices import RelicPriceCache
 from inventory_prices import InventoryPriceCache
-from relic_contents import get_relic_contents
+from relic_contents import get_relic_contents, requiem_market_entry
 from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
 from order_market import PublicOrderMarket, price_guidance
 from market_catalog import MarketCatalog, subtype_label
@@ -418,18 +418,28 @@ class Engine:
             if not isinstance(row, dict):
                 continue
             label = row.get('name')
-            if catalog and isinstance(label, str) and label.strip():
+            slug = None
+            if payload.get('tier') == 'Requiem':
+                entry = requiem_market_entry(row, by_slug)
+                row.update(localized_names(row, entry))
+                if entry:
+                    slug = entry['slug']
+                    ducats = entry.get('ducats')
+                    row['ducats'] = ducats if type(ducats) is int and ducats >= 0 else None
+            elif catalog and isinstance(label, str) and label.strip():
                 match = best_catalog_match([label], catalog)
                 if match.slug:
                     row.update(localized_names(row, by_slug.get(match.slug), {'name': match.name}))
-                    row['slug'] = match.slug
+                    slug = match.slug
                     row['ducats'] = match.ducats
-                    if prices is not None:
-                        try:
-                            row['market'] = prices.snapshot(match.slug)
-                        except Exception:
-                            row['market'] = {'sell': None, 'buy': None, 'checked': None, 'status': 'unavailable'}
-                    slugs.append(match.slug)
+            if slug:
+                row['slug'] = slug
+                if prices is not None:
+                    try:
+                        row['market'] = prices.snapshot(slug)
+                    except Exception:
+                        row['market'] = {'sell': None, 'buy': None, 'checked': None, 'status': 'unavailable'}
+                slugs.append(slug)
             enriched.append(row)
         if slugs and prices is not None:
             try:

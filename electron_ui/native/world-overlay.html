@@ -54,7 +54,7 @@ section{display:grid;grid-template-rows:auto minmax(0,1fr)}
 }
 .fissure.omnia{--accent:#89f4e3;--tint:#123735;--flare:#1fe2c733}
 .fissure b{display:flex;align-items:center;gap:7px;color:var(--accent);font-weight:600}
-.fissure svg{flex:none;width:22px;filter:drop-shadow(0 0 3px var(--accent))}
+.fissure img{flex:none;width:22px;filter:drop-shadow(0 1px 1px #050a0c99)}
 .place{min-width:0}
 .place strong,.fissure time{font-weight:600}
 .place span,.fissure small{color:#b9cdd2;font-size:12px}
@@ -71,7 +71,7 @@ footer span{color:#dbc9a6}
   .columns,.fissure{grid-template-columns:68px minmax(0,1fr) 55px 85px;column-gap:4px;padding-inline:6px}
   .cycle strong,.cycle time,.fissure{font-size:12px}
   .fissure b{gap:4px}
-  .fissure svg{width:14px}
+  .fissure img{width:14px}
   .columns{font-size:10px}
   footer{background:none}
 }
@@ -84,7 +84,7 @@ footer span{color:#dbc9a6}
   footer{padding-top:2px}
 }
 @media(max-height:365px){
-  .fissure svg{width:13px}
+  .fissure img{width:13px}
   .place{display:flex;gap:5px}
   .place strong{flex-shrink:0;max-width:60%}
   .fissure{padding-block:4px}
@@ -117,21 +117,6 @@ footer span{color:#dbc9a6}
   </section>
   <footer>Мировое состояние<span>Автозакрытие через 5 с</span></footer>
 </main>
-<!-- Match the tier symbols on the Relics and Events page. -->
-<template id="omnia">
-  <svg aria-hidden="true" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="2">
-    <circle cx="20" cy="22" r="15" opacity=".55"/>
-    <path d="M20 2Q21 20 38 22Q21 24 20 42Q19 24 2 22Q19 20 20 2Z"/>
-    <path d="M20 15L25 22L20 29L15 22Z" fill="currentColor"/>
-  </svg>
-</template>
-<template id="requiem">
-  <svg aria-hidden="true" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="2">
-    <path d="M20 2L36 18L20 42L4 18Z" opacity=".6"/>
-    <path d="M4 10L20 26L36 10M10 19L20 35L30 19M20 12V3"/>
-    <path d="M20 10L24 16L20 20L16 16Z" fill="currentColor"/>
-  </svg>
-</template>
 <script>
 const time=(expiry,now)=>{
   if(!expiry||expiry<=now)return '—';
@@ -167,7 +152,11 @@ window.tradeOverlay.onGameInfo(data=>{
     const accent=f.tier==='Омния'?'omnia':'requiem';
     row.classList.add(accent);
     const tier=element('b',f.tier);
-    tier.prepend(document.getElementById(accent).content.cloneNode(true));
+    const icon=element('img',null);
+    icon.alt='';
+    icon.onerror=()=>{icon.onerror=null;icon.src='../public/relic-art/fissure-'+accent+'.svg';};
+    icon.src='../dist/relic-art/fissure-'+accent+'.svg';
+    tier.prepend(icon);
     const place=element('div',null,'place');
     place.append(element('strong',f.mission),element('span',f.node));
     row.append(tier,place,element('small',f.mode),element('time',time(f.expiry,now)));

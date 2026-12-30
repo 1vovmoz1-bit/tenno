@@ -324,3 +324,15 @@ test('pending, first useful paint, one click-through window and late OCR after c
   assert.equal(windows.length,1);
   assert.deepEqual(errors,[]);
 });
+
+test('recognized Requiem slugs use local runes and clear between openings',()=>{
+  const {cards,receive}=createHarness();
+  const img=cards[0].querySelector('.art-img');
+  receive({matches:[{slug:'lohk',name:'Лок'}]});
+  assert.equal(img.src,'../dist/relic-art/rune-lohk.svg');
+  img.onload();
+  assert.equal(img.hidden,false);
+  receive({matches:[{slug:'../lohk'}]});
+  assert.equal(img.src,'');
+  assert.equal(img.hidden,true);
+});

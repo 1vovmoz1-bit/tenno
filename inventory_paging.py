@@ -4,6 +4,7 @@ from math import floor, isfinite
 from inventory_collation import name_key
 from item_metadata import _normalized_ref
 from item_names import localized_names, public_title
+from relic_contents import requiem_inventory_names
 from categories import CATEGORY_NAMES, item_category
 
 MAX_PAGE = 100
@@ -12,6 +13,8 @@ _CATEGORIES = frozenset(key for key, _ in CATEGORY_NAMES)
 
 def inventory_names(item, metadata, market=None):
     meta = metadata.get(_normalized_ref(item.game_ref)) if metadata else None
+    if names := requiem_inventory_names(item.game_ref):
+        return localized_names(names, market, item, meta)
     # A late WFCD translation remains searchable without replacing a bound WFM title.
     return localized_names(market, item, meta) if item.market_id else localized_names(meta, item)
 
@@ -20,6 +23,8 @@ def item_name(item, metadata=None):
     # Sorting/valuation visit every stack. Project the complete label/alias
     # record only for search hits, legacy items and the eight valuation winners.
     identities = (item.key, item.market_id, item.slug, item.game_ref)
+    if names := requiem_inventory_names(item.game_ref):
+        return names['name_ru']
     if item.market_id:
         russian = public_title(item.name_ru, identities)
         if russian:

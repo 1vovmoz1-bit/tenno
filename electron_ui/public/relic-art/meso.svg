@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="silver" x2=".95" y2=".26">
+      <stop stop-color="#6f8591"/><stop offset=".16" stop-color="#fffdec"/><stop offset=".36" stop-color="#afbdc1"/><stop offset=".54" stop-color="#64798b"/><stop offset=".67" stop-color="#374958"/><stop offset=".92" stop-color="#bac2bc"/><stop offset="1" stop-color="#fffae3"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".25" y2="1">
+      <stop stop-color="#997347"/><stop offset=".16" stop-color="#fffacc"/><stop offset=".27" stop-color="#dfae6d"/><stop offset=".48" stop-color="#815833"/><stop offset=".79" stop-color="#e2bb7d"/><stop offset="1" stop-color="#7b5946"/>
+    </linearGradient>
+    <radialGradient id="glass" cx=".35" cy=".35" r=".72">
+      <stop stop-color="#cdfaff"/><stop offset=".2" stop-color="#538e9e"/><stop offset=".64" stop-color="#244255"/><stop offset=".87" stop-color="#0d1d2b"/><stop offset="1" stop-color="#628896"/>
+    </radialGradient>
+    <radialGradient id="light" cx=".44" cy=".4" r=".63">
+      <stop stop-color="#fff"/><stop offset=".28" stop-color="#bcffff"/><stop offset=".56" stop-color="#43d5f7"/><stop offset=".88" stop-color="#115880"/><stop offset="1" stop-color="#a8f9ff"/>
+    </radialGradient>
+    <g id="wing">
+      <path d="M56 96C39 88 16 63 21 41Q26 20 52 11L43 22Q18 49 56 96" fill="url(#gold)" stroke="#19262c" stroke-width="2"/>
+      <path d="M51 13Q23 33 32 64Q21 39 51 13M37 69Q18 35 58 16C44 30 39 42 37 69" fill="url(#silver)"/>
+      <path d="M35 92C14 84 8 62 12 38Q21 68 45 82L58 103L48 109Q40 108 35 92" fill="url(#silver)" stroke="#1c2a35" stroke-width="2"/>
+      <path d="M12 38C15 58 28 76 41 82L51 98Q28 78 22 68Z" fill="#ffffec"/>
+      <path d="M16 62Q20 78 35 87L45 102L38 89Q18 74 16 62" fill="#203847"/>
+      <path d="M8 55Q11 87 39 94L28 85Q16 77 8 55" fill="url(#gold)"/>
+      <path d="M30 54L39 66L41 76L34 68Z" fill="url(#light)"/>
+    </g>
+  </defs>
+  <path d="M60 7C28 19-4 74 43 103Q60 113 77 103C124 74 92 19 60 7Z" fill="url(#glass)" stroke="url(#silver)" stroke-width="3"/>
+  <use href="#wing"/><use href="#wing" transform="translate(120) scale(-1 1)"/>
+  <path d="M60 4L72 11L65 23L60 42L55 23L48 11Z" fill="url(#gold)" stroke="#273d46" stroke-width="2"/>
+  <path d="M60 5L59 29L53 11Z" fill="#fffada"/>
+  <path d="M60 99C31 66 40 48 60 25C80 48 89 66 60 99Z" fill="url(#silver)" stroke="#142231" stroke-width="2"/>
+  <path d="M60 89C43 71 42 53 60 34C78 53 77 71 60 89" fill="#102536"/>
+  <path d="M60 42C45 60 51 72 60 81C69 72 75 60 60 42" fill="url(#light)" stroke="#80d1e8" stroke-width="1.5"/>
+  <path d="M39 85Q60 110 81 85L69 108L60 117L51 108Z" fill="url(#gold)" stroke="#1b2b30" stroke-width="2"/>
+  <path d="M43 90L60 111L77 90Q60 106 43 90" fill="url(#silver)"/>
+</svg>

@@ -9,19 +9,25 @@ from item_names import localized_names
 from relic_prices import PRICE_TTL
 from relic_scanner import catalog_index, normalize_name
 
-from . import _CODE, _TIER_RU, _inventory, _slug, build_snapshot
+from . import _inventory, _slug, build_snapshot
 
 
 def _cached_tables(labels):
-    """Read each owned relic's public cache file once, including all its grades."""
-    try:
-        paths = {path.stem: path for path in relic_contents.CACHE_DIR.glob("*.json")}
-    except OSError:
-        return
+    """Use bundled Requiem tables and read each ordinary relic's cache file once."""
+    paths = None
     for name, titles in labels.items():
         tier, code = name.split()
+        if tier == "Requiem":
+            for state in relic_contents.available_states(tier, code):
+                yield relic_contents.requiem_contents(code, state)
+            continue
+        if paths is None:
+            try:
+                paths = {path.stem: path for path in relic_contents.CACHE_DIR.glob("*.json")}
+            except OSError:
+                paths = {}
         path = paths.get(f"{tier}_{code}")
-        if path is None or not _CODE.fullmatch(code):
+        if path is None or not relic_contents.valid_code(tier, code):
             continue
         try:
             with path.open("rb") as stream:
@@ -77,36 +83,44 @@ def relic_snapshot(engine):
         inventory = _inventory(engine.items, issues, keys=keys)
         traces = getattr(engine.snapshot, "void_traces", None)
         catalog = engine.catalog
+        by_slug = getattr(engine, "market_by_slug", None)
 
     labels = {}
     for stack in inventory:
         name = stack["id"]
         tier, code = name.split()
-        labels[name] = {"name_ru": f"{_TIER_RU[tier]} {code}", "name_en": name}
+        labels[name] = {"name_ru": relic_contents.relic_name_ru(tier, code), "name_en": name}
         stack.update(labels[name])
 
-    missing = {name: list(relic_contents.STATES) for name in labels}
+    missing = {name: list(relic_contents.available_states(*name.split())) for name in labels}
     tables = list(_cached_tables(labels)) if labels else []
     prices = getattr(engine, "relic_prices", None)
     price_cache = getattr(engine, "price_cache", None)
     market, rewards = {}, {}
-    index = catalog_index(catalog) if tables and catalog else None
+    index = None
     for table in tables:
         missing[table["name_en"]].remove(table["state"])
-        if not index:
+        if not catalog:
             continue
+        requiem = table["tier"] == "Requiem"
+        if requiem and by_slug is None:
+            by_slug = {e.get("slug"): e for e in catalog if isinstance(e, dict)}
+        if not requiem and index is None:
+            index = catalog_index(catalog)
         for row in table["rewards"]:
             label = row["name"]
-            if label not in rewards:
-                entry = _exact_reward(index, label)
-                rewards[label] = {}
+            key = (requiem, label)
+            if key not in rewards:
+                entry = (relic_contents.requiem_market_entry(row, by_slug) if requiem
+                         else _exact_reward(index, label))
+                rewards[key] = {}
                 if entry:
                     slug = entry["slug"]
-                    rewards[label] = {**localized_names(row, entry), "slug": slug, "ducats": entry.get("ducats")}
+                    rewards[key] = {**localized_names(row, entry), "slug": slug, "ducats": entry.get("ducats")}
                     if slug not in market:
                         market[slug] = prices.snapshot(slug) if prices is not None else {}
                         row["market"] = _inventory_quote(price_cache, entry)
-            row.update(rewards[label])
+            row.update(rewards[key])
 
     result = build_snapshot(contents=tables, traces=traces, market=market,
                             price_ttl=getattr(prices, "ttl", PRICE_TTL))

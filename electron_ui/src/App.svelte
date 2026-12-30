@@ -1,4 +1,6 @@
 <script>
+  import {fissureArt, runeArt} from './relic-art.mjs';
+  import {relicCardQuote} from './relic-card-quote.mjs';
   import {onMount,tick} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
   import {publishBlockReason,publicationPayload,samePublication} from './inventory-publish-readiness.mjs';
@@ -148,7 +150,6 @@
   const money=v=>v===null||v===undefined?'—':`${v} пл.`;
   const platinumIcon='./wukong/ui/platinum.png';
   const ducatIcon='./wukong/ui/ducats.png';
-  const rewardPlat=reward=>reward?.market?.sell!=null?reward.market.sell:null;
   // Mirror the overlay's unique highest sell price, using fresh OCR quotes only.
   const bestReward=$derived.by(()=>{
     const prices=relicMatches.map(row=>{
@@ -937,24 +938,27 @@
       {#if selected.category==='relics'}
         <div class="tenno-relic-dialog-body">
           <div class="tenno-relic-dialog-top">
-            <span class="tenno-relic-dialog-art">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt=""/>{/if}</span>
+            <span class="tenno-relic-dialog-art">{#if inventoryImageSource(selected,inventoryPicture)}<img src={inventoryImageSource(selected,inventoryPicture)} alt=""/>{/if}</span>
             <div><span class="tenno-relic-kicker">СОДЕРЖИМОЕ РЕЛИКВИИ</span><h2>{readable(selected)}</h2>
-              <p>{relicContents?.state_ru||'Награды зависят от степени улучшения'}</p></div>
+              <p>{relicContents?.state_ru||'Сведения об улучшении пока недоступны'}</p>
+              {#if relicContents?.tier==='Requiem'}<p>{relicContents.source}</p>{/if}</div>
           </div>
           {#if relicContentsLoading}<div class="tenno-relic-feedback">Загружаю подтверждённую таблицу наград…</div>
           {:else if relicContentsError}<div class="tenno-relic-feedback">{relicContentsError}</div>
           {:else if relicContents?.rewards?.length}
             <div class="tenno-relic-rewards">
               {#each relicContents.rewards as reward,i}
+                {@const quote = relicCardQuote(reward.market, Math.max(clockNow, Date.now()/1000))}
                 <div class="tenno-relic-reward" class:tenno-relic-rare={reward.rarity==='Редкая'}>
-                  <span class="tenno-relic-number">{i+1}</span>
+                  {#if runeArt(reward)}<img width="30" height="30" src={runeArt(reward)} alt=""/>
+                  {:else}<span class="tenno-relic-number">{i+1}</span>{/if}
                   <div>
-                    <strong title={reward.name_en&&reward.name_en!==reward.name?reward.name_en:''}>{reward.name}</strong>
+                    <strong title={reward.name_en&&reward.name_en!==reward.name?reward.name_en:''}>{reward.name_ru||reward.name}</strong>
                     <small>{reward.rarity}</small>
                     <div class="tenno-relic-values">
-                      <span class="tenno-relic-value" title="Минимальная цена продажи на WFM">
+                      <span class="tenno-relic-value" title={quote.value !== null ? 'Минимальная цена продажи на WFM' : 'Нет подтверждённой свежей цены WFM'}>
                         <img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="Платина"/>
-                        <b>{rewardPlat(reward)??'—'}</b>
+                        <b>{quote.value??'—'}</b>{#if quote.label}<small>{quote.label}</small>{/if}
                       </span>
                       <span class="tenno-relic-value" title="Стоимость обмена на дукаты">
                         <img class="tenno-currency-icon tenno-currency-icon-ducat" src={ducatIcon} alt="Дукаты"/>
@@ -962,12 +966,12 @@
                       </span>
                     </div>
                   </div>
-                  <span class="tenno-relic-chance">{reward.chance==null?'—':`${reward.chance}%`}</span>
+                  <span class="tenno-relic-chance">{reward.chance==null?'—':`${reward.chance.toLocaleString('ru-RU')}%`}</span>
                 </div>
               {/each}
             </div>
           {:else}<div class="tenno-relic-feedback">{relicContents?.state?`Для степени «${relicContents.state_ru}» таблица пока недоступна.`:'Не удалось точно определить улучшение реликвии. Не показываем шансы от другой степени.'}</div>{/if}
-          <div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>
+          {#if relicContents?.tier!=='Requiem'}<div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>{/if}
         </div>
       {:else if isMod(selected)}
         {#if modFrame.layout==='duo'}
@@ -1601,7 +1605,7 @@
         <div class="relic-grid" aria-live="polite">{#each relicMatches as reward,i}
           <div class="reward relic-price-card" class:best={i===bestReward}>
             <small>НАГРАДА {i+1}{#if i===bestReward}<em title="Наибольшая цена продажи среди свежих предложений WFM">Лучшая цена</em>{/if}</small>
-            <strong>{reward?.name||reward?.problem||'Не распознано'}</strong>
+            <strong>{#if runeArt(reward)}<img width="21" height="21" style="vertical-align:middle" src={runeArt(reward)} alt=""/> {/if}{reward?.name||reward?.problem||'Не распознано'}</strong>
             <div class="relic-price-main">
               <span>Продажа от</span>
               <b><span class="plat-inline">{#if platinumText(reward?.market?.sell)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(reward?.market?.sell)}</span>{:else}<span>—</span>{/if}</span></b>
@@ -1625,19 +1629,7 @@
           <tr data-tier={accent}>
             <td class="fissure-tier-cell">
               <div class="fissure-id">
-                {#if accent}
-                  <svg aria-hidden="true" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="1.5">
-                    {#if accent==='omnia'}
-                      <circle cx="20" cy="22" r="15" opacity=".55"/>
-                      <path d="M20 2Q21 20 38 22Q21 24 20 42Q19 24 2 22Q19 20 20 2Z"/>
-                      <path d="M20 15L25 22L20 29L15 22Z" fill="currentColor"/>
-                    {:else}
-                      <path d="M20 2L36 18L20 42L4 18Z" opacity=".6"/>
-                      <path d="M4 10L20 26L36 10M10 19L20 35L30 19M20 12V3"/>
-                      <path d="M20 10L24 16L20 20L16 16Z" fill="currentColor"/>
-                    {/if}
-                  </svg>
-                {/if}
+                {#if fissureArt(e)}<img src={fissureArt(e)} width="28" height="28" alt=""/>{/if}
                 <div><span class="fissure-tier">{accent==='omnia'?'Омния':accent==='requiem'?'Реквием':e.tier||e.name||'—'}</span><span class="fissure-mode" class:fissure-steel={e.is_hard===true} class:fissure-mode-unknown={e.is_hard==null} title={fissureMode(e.is_hard)}>{fissureMode(e.is_hard)}</span></div>
               </div>
             </td><td>{e.mission||e.state||'—'}</td><td>{e.node||'—'}</td><td>{cycleRemaining(e.expiry)}</td></tr>

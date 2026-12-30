@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="13" y1="3" x2="35" y2="45">
+      <stop stop-color="#dfc18d"/><stop offset=".3" stop-color="#805834"/>
+      <stop offset=".52" stop-color="#ebcd93"/><stop offset=".8" stop-color="#76502e"/>
+      <stop offset="1" stop-color="#c5a16b"/>
+    </linearGradient>
+    <linearGradient id="enamel" x2=".24" y2="1">
+      <stop stop-color="#1d565b"/><stop offset=".36" stop-color="#3eaa9f"/>
+      <stop offset=".47" stop-color="#93e4d7"/><stop offset=".68" stop-color="#3eaa9f"/><stop offset="1" stop-color="#1d565b"/>
+    </linearGradient>
+  </defs>
+  <path d="M6 17A20 20 0 0 0 17 42M42 31A20 20 0 0 0 31 6" fill="none" stroke="url(#gold)" stroke-width="1.25"/>
+  <path d="M20 14C0 -5 -5 25 19 34C0 20 9 6 20 18ZM28 34C48 53 53 23 29 14C48 28 39 42 28 30Z" fill="url(#enamel)" stroke="url(#gold)" stroke-width=".85" stroke-linejoin="round"/>
+  <path d="M18 17C-3 26 1 50 19 34C4 43 9 27 18 17ZM30 31C51 22 47 -2 29 14C44 5 39 21 30 31Z" fill="url(#gold)"/>
+  <path d="M28 2Q23 15 15 28L23 26 20 46Q25 33 33 20L25 22Z" fill="url(#enamel)" stroke="url(#gold)" stroke-width=".9" stroke-linejoin="round"/>
+  <path d="M28 2L22 24 16 27ZM20 46L26 24 32 21Z" fill="#3eaa9f"/>
+  <path d="M25 16L21 25 25 24 23 32 28 23 23 24Z" fill="#fff1d2"/>
+</svg>
