@@ -9,6 +9,7 @@ from market_catalog import subtype_label
 from market_stock import distinct_orders, require_snapshot, sell_capacity
 from repricing import recommend
 from trade_analytics import cost_key
+from trade_center import name_with_rank, trade_rank_matches
 from wfm_trade import MarketAPIError, MarketAuthError, MarketUncertainError
 
 # Frontend keys, wire names and catalogue capabilities are intentionally separate.
@@ -313,7 +314,12 @@ class MarketOrders:
             # neither require a second copy nor book a second financial event.
             entry = next((e for e in reversed(engine.journal.entries)
                           if e.get('event') == 'game_trade' and e.get('event_id') == change.exchange), None)
-            if (not entry or entry.get('quantity') != qty or entry.get('direction') != row['type']
+            # The original evidence is authoritative even after a manual choice
+            # from an incomplete whisper. New terms cannot erase an explicit rank.
+            _, rank = name_with_rank(entry.get('name') if entry else '')
+            if (not entry or entry.get('wfm_close_attempt')
+                    or (rank is not None and not trade_rank_matches(rank, row.get('rank')))
+                    or entry.get('quantity') != qty or entry.get('direction') != row['type']
                     or entry.get('price') != change.actual_total
                     or (entry.get('order_id') or row['id']) != row['id']
                     or (not entry.get('order_id') and not change.inquiry)
@@ -404,6 +410,8 @@ class MarketOrders:
             require_snapshot(engine)
             if engine.snapshot.fingerprint != change.fingerprint:
                 raise ValueError('Снимок изменился. Проверь параметры заново.')
+        if change.action == 'close' and change.exchange:
+            engine.journal.guard_game_close(change.exchange, oid)
         response = {}
         failure = ''
         try:

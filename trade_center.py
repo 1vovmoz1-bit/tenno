@@ -161,6 +161,14 @@ class TradeDetector:
         return found
 
 
+def trade_rank_matches(rank: int | None, listed_rank: int | None) -> bool:
+    # Private WFM orders may omit zero. Missing is never evidence for R1+;
+    # genuinely unranked items (no rank on either side) remain compatible.
+    if listed_rank is None:
+        return rank is None or rank == 0
+    return type(listed_rank) is int and rank == listed_rank
+
+
 def compatible_order(trade: TradeExchange, order: dict, item_names: list[str]) -> int | None:
     """Quantity only if exactly one type of item, matching variant and total plat.
 
@@ -175,11 +183,7 @@ def compatible_order(trade: TradeExchange, order: dict, item_names: list[str]) -
     norm, rank = name_with_rank(entry_name)
     if not norm or norm not in {canonical_item(v) for v in item_names if v}:
         return None
-    order_rank = order.get('rank')
-    if type(order_rank) is int and rank != order_rank:
-        return None
-    # Without an explicit rank in a ranked listing, game evidence is insufficient.
-    if type(order_rank) is int and rank is None:
+    if not trade_rank_matches(rank, order.get('rank')):
         return None
     if any(order.get(key) is not None for key in ('charges', 'subtype', 'amberStars', 'cyanStars')):
         return None
@@ -219,13 +223,35 @@ class TradeJournal:
         # new list only after the atomic write, so a failed write isn't
         # mistaken for an already recorded primary event on the next attempt.
         with self._write_lock:
-            entries = [*self.entries, entry][-500:]
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.path.with_suffix('.tmp')
-            try:
-                temp.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding='utf-8')
-                os.replace(temp, self.path)
-            finally:
-                temp.unlink(missing_ok=True)
-            self.entries = entries
+            self._save_locked([*self.entries, entry][-500:])
         return entry
+
+    def guard_game_close(self, event_id: str, order_id: str):
+        """Persist the attempt on its real game event before the single WFM POST.
+
+        The evidence and guard rotate out together. No fabricated trade or profit;
+        a crash, lost receipt or absent inquiry cannot make the game event reusable.
+        """
+        with self._write_lock:
+            entries = list(self.entries)
+            for i, row in enumerate(entries):
+                if row.get('event') == 'game_trade' and row.get('event_id') == event_id:
+                    if row.get('wfm_close_attempt'):
+                        break
+                    entries[i] = {**row, 'wfm_close_attempt': order_id}
+                    try:
+                        self._save_locked(entries)
+                    except OSError as exc:
+                        raise ValueError('Не удалось сохранить защиту от повтора. Запрос не отправлен.') from exc
+                    return
+            raise ValueError('Этот обмен уже обработан или недоступен. Проверь историю WFM.')
+
+    def _save_locked(self, entries):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix('.tmp')
+        try:
+            temp.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding='utf-8')
+            os.replace(temp, self.path)
+        finally:
+            temp.unlink(missing_ok=True)
+        self.entries = entries

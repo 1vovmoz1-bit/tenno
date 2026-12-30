@@ -7,7 +7,8 @@ from unittest.mock import patch
 import test_market_orders as market
 import test_market_stock as stock
 import test_trade_desk as desk
-from trade_center import TradeExchange, TradeJournal
+from trade_center import TradeExchange, TradeJournal, compatible_order
+from trade_analytics import personal_report
 from wfm_trade import WFMTradeClient
 
 
@@ -104,3 +105,91 @@ class WorkflowTests(TestCase):
         self.confirm(self.review(action='delete',expected=self.market.orders['mine'].copy()))
         self.assertEqual([x[0] for x in self.market.writes], ['PATCH','DELETE'])
         self.assertNotIn('game_trade', self.history())
+
+    def main_args(self, game):
+        """Actual main-window event pair -> orderAction('close', evidence) request."""
+        self.engine.auto = True
+        self.events.reset_mock()
+        self.engine._record_game(game)
+        events = [call.args[0] for call in self.events.call_args_list]
+        evidence, = [e['value'] for e in events if e['event'] == 'game_trade']
+        suggestion, = [e['value'] for e in events if e['event'] == 'order_close_suggested']
+        self.assertEqual(evidence['order_id'], suggestion['id'])
+        return dict(action='close', id=suggestion['id'], quantity=suggestion['quantity'],
+                    actual_total=evidence['price'], exchange=evidence['exchange'])
+
+    def test_main_uncertain_shared_inquiries_guard_event_across_restart(self):
+        # Two inquiries for the same item/player cannot identify an individual row.
+        self.engine._incoming(replace(self.whisper, event_id='other-inquiry'))
+        args = self.main_args(self.game)
+        self.assertFalse(any(row.get('exchange') for row in self.engine.desk.rows))
+        preview = self.engine.dispatch('market_preview', args)
+        self.market.fault = 'timeout after applying'
+        self.assertTrue(self.confirm(preview)['uncertain'])
+        self.assertEqual(self.market.orders['mine']['quantity'], 3)
+        self.assertEqual(len(self.market.writes), 1)
+        self.market.fault = None
+        self.engine.sessions.journal = self.engine.journal = TradeJournal(self.directory / 'history.json')
+        self.engine.desk.rows.clear()
+        with self.assertRaises(ValueError):
+            self.confirm(preview)
+        with self.assertRaises(ValueError):
+            self.engine.dispatch('market_preview', args)
+        self.engine._record_game(self.game)
+        self.assertEqual(len(self.market.writes), 1)
+        self.assertEqual(self.history().count('game_trade'), 1)
+        self.assertNotIn('wfm_changed', self.history())
+        self.assertEqual(personal_report(self.engine.journal.entries)['revenue'], 24)
+
+        new = self.main_args(replace(self.game, event_id='second-real-exchange'))
+        self.assertTrue(self.confirm(self.engine.dispatch('market_preview', new))['mutation_confirmed'])
+        self.assertEqual(self.market.orders['mine']['quantity'], 1)
+        self.assertEqual(self.market.writes, [('POST', '/order/mine/close', {'quantity': 2})] * 2)
+        self.assertEqual(personal_report(self.engine.journal.entries)['revenue'], 48)
+
+    def test_main_changed_quantity_or_failed_durable_guard_never_posts(self):
+        args = self.main_args(self.game)
+        preview = self.engine.dispatch('market_preview', args)
+        self.market.orders['mine']['quantity'] = 1
+        with self.assertRaises(ValueError):
+            self.confirm(preview)
+        self.assertFalse(self.market.writes)
+        self.market.orders['mine']['quantity'] = 5
+        preview = self.engine.dispatch('market_preview', args)
+        with patch.object(self.engine.journal, '_save_locked', side_effect=OSError('disk offline')):
+            with self.assertRaisesRegex(ValueError, 'Запрос не отправлен'):
+                self.confirm(preview)
+        self.assertFalse(self.market.writes)
+        self.assertNotIn('wfm_close_attempt', self.engine.journal.entries[-1])
+
+    def test_missing_listing_rank_never_accepts_positive_game_rank(self):
+        self.engine.auto = True
+        self.market.orders.pop('other')
+        order = self.market.orders['mine']
+        order.pop('rank')
+        self.engine.orders = self.engine.trade.my_orders()
+        self.engine._record_game(replace(self.game, offered=(('Intensify (R3)', 2),)))
+        self.assertFalse(any(c.args[0]['event'] == 'order_close_suggested'
+                             for c in self.events.call_args_list))
+        recorded = next(r for r in self.engine.journal.entries if r['event'] == 'game_trade')
+        self.assertFalse(recorded['order_id'])
+        with self.assertRaises(ValueError):
+            self.engine.dispatch('market_preview', dict(action='close', id='mine', quantity=2,
+                                 actual_total=24, exchange=recorded['event_id']))
+        self.assertFalse(self.market.writes)
+        self.assertEqual(compatible_order(self.game, order, ['Intensify']), 2)  # explicit R0
+        plain = replace(self.game, offered=(('Intensify', 2),))
+        self.assertEqual(compatible_order(plain, order, ['Intensify']), 2)  # genuinely unranked
+        self.assertIsNone(compatible_order(self.game, dict(order, charges=1), ['Intensify']))
+
+    def test_manual_choice_never_overrides_an_explicit_recorded_rank(self):
+        self.market.orders.pop('other')
+        self.engine.orders = self.engine.trade.my_orders()
+        # A player whose inquiry omitted the rank gets a manual choice. The
+        # actual item was R3: this cannot close the selected R0 listing.
+        self.engine.desk.rows[0]['rank'] = None
+        self.engine._record_game(replace(self.game, offered=(('Усиление (R3)', 2),)))
+        self.assertEqual(self.engine.desk.rows[0]['exchange'], self.game.event_id)
+        with self.assertRaises(ValueError):
+            self.review(exchange=self.game.event_id)
+        self.assertFalse(self.market.writes)
