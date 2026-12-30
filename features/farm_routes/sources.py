@@ -7,8 +7,8 @@ from dataclasses import asdict
 
 from catalog_sources_ru import source_ru
 from resource_guide import ZONES, guide_for
-from world_events import Event, MISSION_RU, TIER_RU
-from relic_contents import STATE_RU
+from world_events import Event, MISSION_RU
+from relic_contents import STATE_RU, relic_name_ru, requiem_contents
 
 # Names from WFCD i18n/ru. The guide stores English equipment identifiers.
 _TOOLS = {
@@ -127,16 +127,24 @@ def farm_sources(item, row, cycles):
             # A compact entry establishes only a lead, not stock, refinement,
             # or a live fissure. Never schedule an opening on that evidence.
             match = re.fullmatch(r'(Lith|Meso|Neo|Axi|Requiem) (\w+) Relic(?: \((\w+)\))?', location)
-            grade = None
-            if match:
-                location = f'Реликвия {TIER_RU[match[1].casefold()]} {match[2]}'
-                grade = STATE_RU.get(match[3])
+            grade, origin = None, 'WFCD · энциклопедия'
             chance = drop.get('chance')
+            if match:
+                location = 'Реликвия ' + relic_name_ru(match[1], match[2])
+                grade = STATE_RU.get(match[3])
+            if location in ('Реликвия Реквием Этерна', 'Реликвия Реквием Eterna'):
+                # WFCD reverse lookups may still list a bogus Intact row at 9.5%.
+                table = requiem_contents('Eterna', 'Unrefinable')
+                reward = next((r for r in table['rewards'] if r['name_en'] == item['name_en']), None)
+                if not reward:
+                    continue
+                location = 'Реликвия ' + table['name_ru']
+                grade, chance, origin = table['state_ru'], reward['chance'], table['source']
             if not grade or type(chance) not in (int, float) or not 0 <= chance <= 100:
                 chance = None
             source = dict(kind='relic', location=location, mode='Вскрытие реликвии', mission='',
                           conditions=[grade or 'Улучшение неизвестно', 'Запас и разрыв не подтверждены'],
-                          rotation='', chance=chance, detail='', source='WFCD · энциклопедия',
+                          rotation='', chance=chance, detail='', source=origin,
                           expires=None, available=None, hint=True)
         else:
             source = drop_source(drop)

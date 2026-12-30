@@ -1,5 +1,5 @@
 <script>
-  import { grades, matchesRelic, planRelics, relicName } from './planner.mjs';
+  import { gradeLabel, grades, legacyRequiem, matchesRelic, planRelics, relicName } from './planner.mjs';
 
   let { snapshot, initialSquad = [], onwanted, controls } = $props();
   const metrics = [
@@ -149,7 +149,9 @@
           </div>
         </div>
         {#if size === 1}
-          <p>Одна реликвия за открытие. Сравните улучшения с учётом запаса отголосков.</p>
+          <p>Одна реликвия за открытие. {selected?.state === 'Unrefinable'
+            ? 'У всех восьми модов Реквием одинаковый шанс выпадения.'
+            : 'Сравните улучшения с учётом запаса отголосков.'}</p>
         {:else}
           {#each squad as ally, i (i)}
             <label class="ally">
@@ -210,12 +212,12 @@
               {#each matches.slice(0, limit) as row (row.key)}
                 {@const ranked = positions.has(row.key)}
                 <button class="line result" type="button" class:outside={!ranked} aria-pressed={selected?.key === row.key}
-                  title={[`В наличии — ${grades[row.from]} ×${row.quantity}.`, ...row.issues].join(' ')} onclick={() => { chosen = row.key; inspecting = 0; }}>
+                  title={[`В наличии — ${row.table.name} ×${row.quantity} · ${gradeLabel(row.from)}.`, ...row.issues].join(' ')} onclick={() => { chosen = row.key; inspecting = 0; }}>
                   <span class="rank">{ranked ? positions.get(row.key) : '—'}</span>
                   <span class="relic" data-grade={row.state}>
-                    {@render gradeMark(row.state)}
+                    {#if row.state !== 'Unrefinable'}{@render gradeMark(row.state)}{/if}
                     <span><b>{row.table.name}</b> <small>×{row.quantity}</small>
-                      <span class="subtitle">{grades[row.state]}{row.vaulted ? ' · Вне ротации' : ''}</span>
+                      <span class="subtitle">{gradeLabel(row.state)}{row.vaulted ? ' · Вне ротации' : ''}</span>
                     </span>
                   </span>
                   <span class:danger={!row.affordable}>{row.cost === 0 ? 'Без затрат' : row.cost}</span>
@@ -254,7 +256,7 @@
                 <div class="summary">
                   <span class="eyebrow">{positions.has(selected.key) ? 'Ваша реликвия' : 'Вне рейтинга'}</span>
                   <h2>{selected.table.name}</h2>
-                  <p>{grades[selected.state]} · {vaultLabel(selected.vaulted)}</p>
+                  <p>{gradeLabel(selected.state)} · {legacyRequiem(selected.id) ? 'У Палладино' : vaultLabel(selected.vaulted)}</p>
                 </div>
                 <div class="payout" aria-live="polite">
                   <strong>{@render currency(goal)} {goal === 'wanted' ? percent(selected.wanted) : number(selected[goal])}</strong>
@@ -262,10 +264,14 @@
                 </div>
               </div>
               <div class="cost">
-                <span>{grades[selected.from]}{selected.cost ? ' → ' + grades[selected.state] : ' · Без улучшения'}</span>
-                <b class:danger={!selected.affordable}>
-                  {selected.cost ? '−' + selected.cost : '0'} отг.{selected.affordable && plan.traces !== null ? ' · Остаток ' + (plan.traces - selected.cost) : ''}
-                </b>
+                {#if selected.state === 'Unrefinable'}
+                  <span>Открывается без отголосков Бездны</span>
+                {:else}
+                  <span>{grades[selected.from]}{selected.cost ? ' → ' + grades[selected.state] : ' · Без улучшения'}</span>
+                  <b class:danger={!selected.affordable}>
+                    {selected.cost ? '−' + selected.cost : '0'} отг.{selected.affordable && plan.traces !== null ? ' · Остаток ' + (plan.traces - selected.cost) : ''}
+                  </b>
+                {/if}
               </div>
               {#if messages.length}
                 <div class="warnings" role="status">

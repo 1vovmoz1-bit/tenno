@@ -939,7 +939,8 @@
           <div class="tenno-relic-dialog-top">
             <span class="tenno-relic-dialog-art">{#if inventoryPicture(selected.image)}<img src={inventoryPicture(selected.image)} alt=""/>{/if}</span>
             <div><span class="tenno-relic-kicker">СОДЕРЖИМОЕ РЕЛИКВИИ</span><h2>{readable(selected)}</h2>
-              <p>{relicContents?.state_ru||'Награды зависят от степени улучшения'}</p></div>
+              <p>{relicContents?.state_ru||'Сведения об улучшении пока недоступны'}</p>
+              {#if relicContents?.tier==='Requiem'}<p>{relicContents.source}</p>{/if}</div>
           </div>
           {#if relicContentsLoading}<div class="tenno-relic-feedback">Загружаю подтверждённую таблицу наград…</div>
           {:else if relicContentsError}<div class="tenno-relic-feedback">{relicContentsError}</div>
@@ -949,7 +950,7 @@
                 <div class="tenno-relic-reward" class:tenno-relic-rare={reward.rarity==='Редкая'}>
                   <span class="tenno-relic-number">{i+1}</span>
                   <div>
-                    <strong title={reward.name_en&&reward.name_en!==reward.name?reward.name_en:''}>{reward.name}</strong>
+                    <strong title={reward.name_en&&reward.name_en!==reward.name?reward.name_en:''}>{reward.name_ru||reward.name}</strong>
                     <small>{reward.rarity}</small>
                     <div class="tenno-relic-values">
                       <span class="tenno-relic-value" title="Минимальная цена продажи на WFM">
@@ -962,12 +963,12 @@
                       </span>
                     </div>
                   </div>
-                  <span class="tenno-relic-chance">{reward.chance==null?'—':`${reward.chance}%`}</span>
+                  <span class="tenno-relic-chance">{reward.chance==null?'—':`${reward.chance.toLocaleString('ru-RU')}%`}</span>
                 </div>
               {/each}
             </div>
           {:else}<div class="tenno-relic-feedback">{relicContents?.state?`Для степени «${relicContents.state_ru}» таблица пока недоступна.`:'Не удалось точно определить улучшение реликвии. Не показываем шансы от другой степени.'}</div>{/if}
-          <div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>
+          {#if relicContents?.tier!=='Requiem'}<div class="tenno-relic-source">Источник: WFCD / официальные таблицы выпадения Warframe. Шансы относятся только к указанному улучшению.</div>{/if}
         </div>
       {:else if isMod(selected)}
         {#if modFrame.layout==='duo'}

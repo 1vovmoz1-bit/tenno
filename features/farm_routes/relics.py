@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 
-from relic_contents import STATE_RU, TIERS
+from relic_contents import STATE_RU, TIERS, available_states, relic_name_ru, requiem_source
 from relic_scanner import normalize_name
 from world_events import Event, MISSION_RU, TIER_RU
 
@@ -77,7 +77,8 @@ def relic_sources(items, relics, fissures, *, now=None):
         if not isinstance(name, str) or grade not in STATE_RU:
             continue
         era, _, code = name.partition(' ')
-        if era.casefold() not in TIERS or not code.strip():
+        era = TIERS.get(era.casefold())
+        if not era or grade not in available_states(era, code):
             continue
         tier = TIER_RU[era.casefold()]
         events = active[tier]
@@ -88,7 +89,9 @@ def relic_sources(items, relics, fissures, *, now=None):
                            conditions=['Нет данных об активном Разрыве'])]
         quantity = amounts.get((name, grade), None if inventory is None or name in uncertain else 0)
         stock = 'запас неизвестен' if quantity is None else f'в запасе {quantity}'
-        detail = f'{tier} {code} · {STATE_RU[grade]} · {stock}'
+        title = relic_name_ru(era, code)
+        detail = f'{title} · {STATE_RU[grade]} · {stock}'
+        source = requiem_source(code) if era == 'Requiem' else 'Награды реликвий · WFCD (кэш)'
         for reward in table.get('rewards') or ():
             if not isinstance(reward, dict):
                 continue
@@ -107,7 +110,7 @@ def relic_sources(items, relics, fissures, *, now=None):
                 available = (False if quantity == 0 or chance == 0 else
                              None if event['expires'] is None or quantity is None else True)
                 result[item_id].append({
-                    **event, 'kind': 'relic', 'relic': f'Реликвия {tier} {code}', 'mission': '', 'rotation': '', 'chance': chance,
-                    'available': available, 'source': 'Награды реликвий · WFCD (кэш)', 'detail': detail,
+                    **event, 'kind': 'relic', 'relic': f'Реликвия {title}', 'mission': '', 'rotation': '', 'chance': chance,
+                    'available': available, 'source': source, 'detail': detail,
                 })
     return dict(result)

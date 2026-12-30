@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchesRelic, planRelics as planAt} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
+import {matchesRelic, planRelics as planAt, relicName} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
 
 const now = 1_750_000_000;
 const planRelics = (data, squad) => planAt(data, squad, now);
@@ -276,6 +276,35 @@ test('unknown traces still allow opening a relic in its existing refinement', ()
   assert.equal(current(plan).affordable, true);
   for (const goal of objectives) {
     assert.deepEqual(plan.rankings[goal].map(o => o.state), ['Intact']);
+  }
+});
+
+test('Requiem Eterna has a single free option and independent squad rolls, with no upgrades', () => {
+  const relic = {id: 'Requiem Eterna', state: 'Unrefinable'};
+  const rewards = ['lohk', 'xata', 'jahu', 'vome', 'ris', 'fass', 'netra', 'khra']
+    .map(id => ({id, chance: 12.5}));
+  const data = {inventory: [{...relic, quantity: 3}], wanted: ['lohk'], tables: [{...relic, rewards}]};
+  for (const traces of [null, 1000]) {
+    const plan = planRelics({...data, traces}, [relic]);
+    assert.equal(plan.options.length, 1);
+    assert.equal(plan.options[0].cost, 0);
+    assert.equal(plan.rankings.wanted[0].wanted, 1 - (7 / 8) ** 2);
+    assert.ok(!plan.issues.some(note => note.includes('отголоск')));
+    assert.equal(plan.tables[0].name, 'Реквием Этерна');
+    assert.ok(matchesRelic(plan.tables[0], 'Этерна'));
+    assert.ok(matchesRelic(plan.tables[0], 'Eterna'));
+  }
+  assert.equal(planRelics(data, [{...relic, state: 'Intact'}]).options.length, 0);
+  assert.equal(planRelics(data, [{...relic, id: 'Lith A1'}]).options.length, 0);
+});
+
+test('legacy Requiem I–IV keep their own names and four refinements', () => {
+  for (const code of ['I', 'II', 'III', 'IV']) {
+    const id = 'Requiem ' + code;
+    assert.equal(relicName({id}), 'Реквием ' + code);
+    const plan = planRelics({inventory: [{id, state: 'Intact', quantity: 1}], traces: 100});
+    assert.deepEqual(plan.options.map(o => o.state), states);
+    assert.deepEqual(plan.options.map(o => o.cost), [0, 25, 50, 100]);
   }
 });
 
