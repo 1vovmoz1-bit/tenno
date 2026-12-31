@@ -471,8 +471,8 @@
     </section>
 
     <aside>
+      <BuildStatistics equipment={draft.equipment} {catalog} {group}/>
       <div class="summary">
-        <BuildStatistics equipment={draft.equipment} {catalog} {group}/>
         <div class="completion" title="Учитываются снаряжение в наличии и моды нужного ранга. Пустые слоты не входят в расчёт.">
           {#if loading || invalid}
             <h2>Комплектность <span role="status">{loading?'Проверка…':'Не проверен'}</span></h2>

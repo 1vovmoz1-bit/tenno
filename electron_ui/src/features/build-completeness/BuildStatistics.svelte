@@ -1,3 +1,9 @@
+<script module>
+  // This is a local Vite chunk, not another catalog IPC or remote request.
+  // Cache it only once the editor has a selected piece of equipment.
+  let factsPromise;
+  const readFacts=()=>factsPromise??=(import('./stat-catalog.json').then(m=>m.default).catch(e=>{factsPromise=null;throw e;}));
+</script>
 <script>
   import { tick } from 'svelte';
   import { compatible } from './model.mjs';
@@ -5,25 +11,102 @@
   import { collectionName } from '../collection-crafting/labels.mjs';
   let {equipment,catalog,group=0}=$props();
   let modal=$state(), open=$state(false), tab=$state(0), facts=$state.raw(null), loadError=$state(false);
-  let generation=0;
+  let generation=0,request;
   const slots=$derived(equipment.reduce((n,g)=>n+g.slots.filter(s=>s.id).length,0));
-  const result=$derived(open&&facts&&equipment[tab]?equipmentStats(equipment[tab],catalog,facts,compatible):null);
+  const selected=$derived(facts&&equipment[group]&&catalog.has(equipment[group].id)?equipmentStats(equipment[group],catalog,facts,compatible):null);
+  const result=$derived(open&&facts&&equipment[tab]?(tab===group&&selected?selected:equipmentStats(equipment[tab],catalog,facts,compatible)):null);
   const groups=$derived(result?[...new Set(result.rows.map(r=>r.group))]:[]);
-  async function show(){
+  const names={
+    health:'Здоровье',shields:'Щиты',armor:'Броня',energy:'Энергия',sprint:'Спринт',
+    strength:'Сила',duration:'Длительность',radius:'Зона',efficiency:'Эффективность',
+    dmg:'Урон атаки',crit:'Крит. шанс',critMult:'Крит. множ.',status:'Статус',multi:'Мультивыстрел',
+    speed:'Скорость',reload:'Перезарядка',reach:'Дальность',combo:'Комбо',mag:'Магазин'
+  };
+  const art={
+    health:'M12 2v20M2 12h20M12 5l7 7-7 7-7-7Z',shields:'M12 2 3 6v8q2 6 9 8 7-2 9-8V6Z M12 6v12',
+    armor:'M12 2 3 7l2 13h14l2-13Z M7 9h10M7 14h10',
+    strength:'M12 1 4 14h7l-1 9 10-14h-8Z',radius:'M12 3 21 12l-9 9-9-9Z M1 12h22M12 1v22',
+    efficiency:'M12 2q-7 8-7 13a7 7 0 0 0 14 0q0-5-7-13Z M9 15h6',
+    duration:'M6 2h12M6 22h12M7 3q0 5 5 9-5 4-5 9M17 3q0 5-5 9 5 4 5 9',
+    dmg:'M3 20 18 5m-6-2 9-1-1 9M2 13l9 9',
+    crit:'M12 2 15 9l7 3-7 3-3 7-3-7-7-3 7-3Z',status:'M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6 4 4M19 5l-4 4m-6 6-4 4',
+    multi:'M5 3 7 20M12 2v20M19 3l-2 17',speed:'M4 19 12 4l8 15M8 19l4-8 4 8',
+    reload:'M4 12a8 8 0 1 1 3 6m-3 3v-6h6'
+  };
+  const mood=r=>r.after==null||r.base==null?'unknown':Math.abs(r.base-r.after)>0.00001?'changed':'steady';
+  function highlights(report,compact){
+    if(!report)return [];
+    const pick=report.isBody?(compact?['health','strength','shields','armor','radius','efficiency','sprint']:
+      ['health','shields','armor','strength','radius','efficiency','duration','energy','sprint']):
+      (compact?['dmg','crit','status','multi','speed','reach','critMult']:
+      ['dmg','crit','status','multi','speed','reload','reach','critMult','combo']);
+    const rows=pick.map(k=>report.rows.find(r=>r.key===k)).filter(Boolean);
+    return rows.slice(0,compact?4:6);
+  }
+  function coverage(r){
+    const partial=r.mods.filter(m=>m.terms.length&&m.state!=='Учтено').length;
+    return 'Числовой вклад '+r.known+'/'+r.mods.length+(partial?' · '+partial+' частично':'');
+  }
+  async function ensureFacts(){
+    if(facts)return;
+    if(request)return request;
+    loadError=false;
+    request=readFacts().then(data=>{facts=data}).catch(()=>{loadError=true}).finally(()=>{request=null});
+    return request;
+  }
+  $effect(()=>{
+    if(equipment[group]&&catalog.has(equipment[group].id)&&!facts&&!loadError)void ensureFacts();
+  });
+  async function reveal(key){
+    await tick();
+    const row=modal?.querySelector('[data-stat="'+key+'"]');
+    if(!row)return;
+    const section=row.closest('.stat-group');
+    if(section)section.open=true;
+    row.open=true;
+    await tick();
+    row.querySelector('summary')?.focus({preventScroll:true});
+    row.scrollIntoView({block:'nearest'});
+  }
+  async function show(key){
     if(!equipment.length)return;
     const token=++generation;tab=Math.min(group,equipment.length-1);loadError=false;open=true;
     await tick();if(token!==generation||!modal)return;
     if(!modal.open)modal.showModal();
-    try {const data=(await import('./stat-catalog.json')).default;if(open&&token===generation)facts=data}
-    catch {if(open&&token===generation)loadError=true}
+    await ensureFacts();
+    if(open&&token===generation&&typeof key==='string')await reveal(key);
   }
-  function close(){generation++;open=false;facts=null}
+  function close(){generation++;open=false}
   const slotName=(idx,gear)=>idx<8?'Слот '+(idx+1):({normal:'Слот '+(idx+1),aura:'Аура',stance:'Стойка',exilus:'Эксилус'})[catalog.get(gear.id)?.sockets?.[idx-8]]||'Слот '+(idx+1);
 </script>
 
-<button class="launcher" onclick={show} disabled={!equipment.length} aria-haspopup="dialog">
-  <span aria-hidden="true" class="glyph">◇</span><span><b>Характеристики билда</b><small>Снаряжение: {equipment.length} · моды: {slots}</small></span><i aria-hidden="true">›</i>
-</button>
+{#snippet cards(rows,compact,choose)}
+  <div class="stat-cards" class:compact>
+    {#each rows as r (r.key)}
+      <button class="stat-card" data-tone={mood(r)} onclick={()=>choose(r.key)}
+          aria-label={r.label+' · база '+format(r.base,r.unit)+' · с модами '+format(r.after,r.unit)+' · показать вклад модов'}
+          title={r.label+' · база → с учтёнными модами'}>
+        <span class="card-name">
+          {#if !compact}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={art[r.key]||'M12 2 22 12 12 22 2 12Z M12 7l5 5-5 5-5-5Z'}/></svg>{/if}
+          <span>{compact?(names[r.key]||r.label):r.label}</span>
+        </span>
+        <span class="value"><span>{format(r.base,r.unit)}</span><i aria-hidden="true">→</i><b>{format(r.after,r.unit)}</b></span>
+      </button>
+    {/each}
+  </div>
+{/snippet}
+<section class="quick" aria-label="Характеристики выбранного предмета">
+  <button class="launcher" onclick={()=>show()} disabled={!equipment.length} aria-haspopup="dialog">
+    <span aria-hidden="true" class="glyph">◇</span><span><b>Характеристики билда</b><small>Снаряжение: {equipment.length} · моды: {slots}</small></span><i aria-hidden="true">›</i>
+  </button>
+  {#if selected}
+    <div class="quick-head"><span>{selected.label}</span><small>база → с модами</small></div>
+    {@render cards(highlights(selected,true),true,show)}
+    <small class="quick-note" title={selected.notes.join('\n')}>{coverage(selected)}{selected.missing?' · нет базы':''}{selected.isBody&&equipment[group]?.setup?.rank==null?' · ранг 30*':''}{!selected.isBody&&selected.rows.some(r=>r.key==='dmg')?' · без крита':''}</small>
+  {:else if equipment.length}
+    <small class="quick-note">{loadError?'Справочник недоступен. Открой обзор для повтора.':'Читаю характеристики…'}</small>
+  {/if}
+</section>
 <dialog bind:this={modal} onclose={close} aria-labelledby="build-stats-heading">
   {#if open}
     <div class="top">
@@ -36,21 +119,29 @@
           <button aria-pressed={i===tab} onclick={()=>tab=i}>{collectionName(catalog.get(g.id))}</button>
         {/each}
       </nav>
-      {#if loadError}<p role="status">Не удалось прочитать локальный справочник. <button onclick={show}>Повторить</button></p>
+      {#if loadError}<p role="status">Не удалось прочитать локальный справочник. <button onclick={ensureFacts}>Повторить</button></p>
       {:else if !result}<p role="status">Загрузка характеристик…</p>
       {:else}
-        <div class="title"><h3>{result.label}</h3><span>Числовой вклад: {result.known} из {result.mods.length} модов</span></div>
+        <div class="title"><h3>{result.label}</h3><span>{coverage(result)}</span></div>
         <p class="scope">База → с учтёнными модами. Выбери характеристику, чтобы увидеть, какой слот её меняет. Ауры других предметов, внешние усиления и эффекты по условию не прибавлены.</p>
         {#if result.missing}<p class="warn">Базовые характеристики этого точного варианта отсутствуют в справочнике. Эффекты модов доступны ниже.</p>{/if}
         {#if result.isBody && result.notes.length}<p class="rank">{result.notes.find(s=>s.startsWith('Ранг')||s.startsWith('База соответствует'))}</p>{/if}
+        {@render cards(highlights(result,false),false,reveal)}
+        {#if result.notes.some(s=>s.startsWith('Множители'))}
+          <p class="rank">Способности: вклад от нейтральных 100%, без пассивов и индивидуальных параметров умений.</p>
+        {/if}
+        {#if !result.isBody && result.rows.some(r=>r.key==='dmg')}
+          <p class="rank">Урон базовой атаки до критов и мультивыстрела. Для дробовика — одна дробина. Не DPS.</p>
+        {/if}
+        {#key result.id}
         <div class="panels">
           {#each groups as section}
-            <section><h4>{section}</h4>
-              <div class="colnames"><span>Параметр</span><span>База</span><span>С модами</span></div>
+            <details class="stat-group">
+              <summary class="group-head"><span class="group-symbol" aria-hidden="true">◇</span><span>{section}</span><small>{result.rows.filter(r=>r.group===section).length} хар.</small></summary>
               {#each result.rows.filter(r=>r.group===section) as r}
-                <details class:changed={r.after!=null&&r.base!=null&&Math.abs(r.base-r.after)>0.00001}>
+                <details class="stat-row" data-stat={r.key} data-tone={mood(r)}>
                   <summary aria-label={r.label+' · база '+format(r.base,r.unit)+' · с модами '+format(r.after,r.unit)}>
-                    <span>{r.label}</span><span>{format(r.base,r.unit)}</span><b>{format(r.after,r.unit)}</b>
+                    <span>{r.label}</span><span class="row-values"><small>{format(r.base,r.unit)}</small><i aria-hidden="true">→</i><b>{format(r.after,r.unit)}</b></span>
                   </summary>
                   <div class="terms">
                     {#if r.note}<small>{r.note}</small>{/if}
@@ -59,12 +150,9 @@
                   </div>
                 </details>
               {/each}
-            </section>
+            </details>
           {/each}
         </div>
-        {#if result.notes.length}
-          <ul class="notes">{#each result.notes.filter(s=>!s.startsWith('Ранг')&&!s.startsWith('База соответствует')) as n}<li>{n}</li>{/each}</ul>
-        {/if}
         <section class="ledger"><h4>Что даёт каждый слот</h4>
           {#if !result.mods.length}<p>Моды не установлены.</p>{/if}
           {#each result.mods as m}
@@ -78,20 +166,39 @@
             </details>
           {/each}
         </section>
+        {/key}
+        {#if result.notes.length}
+          <details class="model-limits"><summary>Условия и границы расчёта</summary>
+            <ul class="notes">{#each result.notes.filter(s=>!s.startsWith('Ранг')&&!s.startsWith('База соответствует')) as n}<li>{n}</li>{/each}</ul>
+          </details>
+        {/if}
         <footer>Локальный снимок WFCD {facts.revision.slice(0,7)} · значения ранга 30 из Арсенала Digital Extremes. Наличие модов и котировки WFM на характеристики не влияют.</footer>
       {/if}
     </div>
   {/if}
 </dialog>
 <style>
-  .launcher{display:flex;align-items:center;text-align:left;gap:8px;width:100%;padding:7px 9px;border:1px solid #ac92566b;border-radius:4px;background:linear-gradient(110deg,#223d3d,#122427);color:#e5cea0;cursor:pointer}
-  .launcher:disabled{opacity:.55;cursor:default}.launcher .glyph{color:#9ed3bd;font-size:23px}.launcher b,.launcher small{display:block}.launcher b{font:650 13px/1.3 "Segoe UI",sans-serif}.launcher small{color:#b4c8c0;font-size:10px}.launcher i{margin-left:auto;font:24px/1 serif}
+  .quick{flex:none;min-width:0;padding:5px;border:1px solid #ac92565e;border-radius:4px;background:linear-gradient(145deg,#172e30f5,#0b1c20d9)}
+  .launcher{display:flex;align-items:center;text-align:left;gap:6px;width:100%;padding:2px 3px 4px;border:0;background:transparent;color:#e5cea0;cursor:pointer}
+  .launcher:disabled{opacity:.55;cursor:default}.launcher .glyph{color:#9ed3bd;font-size:21px}.launcher b,.launcher small{display:block}.launcher b{font:650 13px/1.26 "Segoe UI",sans-serif}.launcher small{color:#b4c8c0;font-size:10px}.launcher i{margin-left:auto;font:23px/1 serif}
+  .quick-head{display:flex;gap:3px;align-items:baseline;justify-content:space-between;margin:3px 1px 5px;color:#d7e6db;line-height:1.2;font-size:10px}.quick-head>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.quick-head small{color:#9cb7ab;font-size:9px;white-space:nowrap}
+  .quick-note{display:block;margin:4px 1px 0;color:#a6c1b6;font-size:10px;line-height:1.2;overflow-wrap:anywhere}
+  .stat-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0 7px}.stat-cards.compact{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin:0}
+  .stat-card{position:relative;display:flex;flex-direction:column;justify-content:center;gap:7px;min-width:0;text-align:left;cursor:pointer;padding:9px 11px 8px;outline:none;border:1px solid #64887b75;border-radius:4px;background:linear-gradient(145deg,#233e3cce,#102123);color:#eceddf;box-shadow:inset 0 1px #89b3a31b}
+  .stat-card::after{content:'';position:absolute;top:3px;right:3px;width:8px;height:8px;border-top:1px solid #ad9867;border-right:1px solid #ad9867;pointer-events:none}
+  .stat-card:hover{border-color:#d3bb80;background:linear-gradient(135deg,#314a43,#162a2c)}
+  .card-name{display:flex;align-items:center;gap:6px;min-height:22px;font:600 12px/1.2 "Segoe UI",sans-serif;overflow-wrap:anywhere}.card-name svg{flex:none;width:20px;height:20px;fill:none;stroke:#9ed2b9;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+  .value{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap;font-variant-numeric:tabular-nums;font:500 15px/1.2 "Segoe UI",sans-serif}.value>span{color:#abbdb6}.value i,.row-values i{font-style:normal;color:#809b8e}.value b{font-size:20px;font-weight:650;color:#a9d8c0}
+  [data-tone=changed].stat-card{border-color:#ae905969;background:linear-gradient(145deg,#393d2cbd,#172b2c)}[data-tone=changed] .value b,[data-tone=changed] .row-values b{color:#f0c77f}[data-tone=unknown] .value b,[data-tone=unknown] .row-values b{color:#a7afad}
+  .compact .stat-card{gap:2px;padding:4px 5px;min-height:36px}.compact .card-name{min-height:0;font:500 9px/1.2 "Segoe UI",sans-serif;color:#c5d2c6}.compact .value{gap:3px;font:500 10px/1.15 "Segoe UI",sans-serif}.compact .value b{font-size:11px}.compact .stat-card::after{width:5px;height:5px}
   dialog{width:min(820px,93vw);max-width:95vw;max-height:min(83vh,820px);margin:auto;padding:0;overflow:auto;box-sizing:border-box;color:#ebeddf;background:linear-gradient(130deg,#142c2e,#101d24 58%,#152627);border:1px solid #a48a58;border-radius:6px;box-shadow:0 12px 64px #010909c9}
   dialog::backdrop{background:#030b0ed4}.top{position:sticky;z-index:2;top:0;background:#14282c;display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-bottom:1px solid #a78c5260;gap:12px}.top small{color:#a7caba;font-size:10px;letter-spacing:1.6px}.top h2{color:#f0d7a4;margin:2px 0;font:650 20px/1.2 "Segoe UI",sans-serif}
   button:focus-visible,summary:focus-visible{outline:2px solid #9de3c5;outline-offset:-2px}.top button,nav button,.inner p button{color:#e5d2af;background:#1a3033;border:1px solid #78694c;border-radius:4px;padding:5px 10px;cursor:pointer}
   .inner{padding:10px 18px 18px}nav{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 12px}nav button[aria-pressed=true]{color:#ccf0de;border-color:#94baa6;background:#264543}
   .title{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap}.title h3{margin:0;color:#e9d4a9;font-size:18px}.title span{font-size:12px;color:#b1d6c6}.scope,.rank,.warn,.notes,footer,.ledger p{font-size:12px;line-height:1.4;color:#b9c9c4}.scope,.rank{margin:6px 0}.warn{color:#e2c48a}
-  .panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));align-items:start;gap:9px;margin:10px 0}.panels section,.ledger{background:#0b1c21ae;border:1px solid #82724c68;border-radius:4px;overflow:hidden}
-  h4{margin:0;padding:7px 10px;color:#e6cc97;font:650 13px/1.2 "Segoe UI",sans-serif;border-bottom:1px solid #85734660}.colnames,.panels summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(46px,auto) minmax(60px,auto);align-items:center;gap:5px;padding:5px 9px}.colnames{font-size:10px;color:#9eb4ab}.panels summary{font-size:12px;cursor:pointer;list-style:none;border-top:1px solid #b2c2b511}.panels summary span:first-child::before{content:'› ';color:#9c906f}.panels details[open] summary span:first-child::before{content:'⌄ '}.panels summary>*:not(:first-child),.colnames>*:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.panels summary b{color:#adcec0}.panels .changed summary b{color:#f0c77f}.terms{background:#1b303272;color:#bcd3c9;padding:5px 12px;font-size:12px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-line}.terms small{display:block}
-  .notes{margin:8px 0 12px;padding-left:17px}.ledger summary{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid #87998522;cursor:pointer;font-size:13px}.ledger small{display:block;font-size:10px;color:#aab8ad}.ledger summary b{font-size:11px;color:#d4be91;text-align:right}.ledger summary b.counted{color:#a0d4b8}.ledger p{margin:4px 10px}.ledger .terms p{margin:3px 0}footer{margin-top:12px;font-size:10px}
+  .panels{display:flex;flex-direction:column;gap:5px;margin:12px 0}.stat-group,.ledger,.model-limits{background:#0b1c21ae;border:1px solid #82724c68;border-radius:4px;overflow:hidden}
+  h4{margin:0;padding:7px 10px;color:#e6cc97;font:650 13px/1.2 "Segoe UI",sans-serif;border-bottom:1px solid #85734660}.group-head{display:flex;align-items:center;gap:8px;padding:7px 10px;color:#e6cc97;font:600 13px/1.2 "Segoe UI",sans-serif;cursor:pointer;list-style:none;background:#21373476}.group-head small{margin-left:auto;color:#adc4b7;font-size:10px}.group-symbol{font-size:16px;color:#c1ae7b}.stat-group>summary::after{content:'›';font:22px/1 serif;color:#b8c7b5}.stat-group[open]>summary::after{content:'⌄'}
+  .stat-row{scroll-margin-top:85px}.stat-row summary{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;font-size:12px;cursor:pointer;list-style:none;border-top:1px solid #b2c2b511}.stat-row summary span:first-child::before{content:'› ';color:#9c906f}.stat-row[open] summary span:first-child::before{content:'⌄ '}.row-values{display:flex;flex:none;gap:6px;align-items:baseline;font-variant-numeric:tabular-nums}.row-values small{font-size:11px;color:#9eb4ab}.row-values b{color:#adcec0;font-size:13px}.terms{background:#1b303272;color:#bcd3c9;padding:5px 12px;font-size:12px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-line}.terms small{display:block}
+  .notes{margin:8px 0 12px;padding-left:28px}.ledger summary{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid #87998522;cursor:pointer;font-size:13px}.ledger small{display:block;font-size:10px;color:#aab8ad}.ledger summary b{font-size:11px;color:#d4be91;text-align:right}.ledger summary b.counted{color:#a0d4b8}.ledger p{margin:4px 10px}.ledger .terms p{margin:3px 0}.model-limits{margin-top:8px}.model-limits summary{cursor:pointer;padding:7px 10px;color:#d3c09c;font-size:12px}footer{margin-top:12px;font-size:10px}
+  @media(max-width:620px){.stat-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
