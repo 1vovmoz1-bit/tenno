@@ -10,6 +10,7 @@
   let missing=$state([]), revision='';
   let status=$state('Читаю локальный справочник…'), loading=$state(false), retry=$state(false);
   let expanded=$state(false), search, details, list, disposed=false;
+  let activeElement=$state();
   const labels=new Map(categories);
   let results=$derived(searchCatalog(items,query,category));
   // Keep the first render small. Search always runs against all rows.
@@ -115,6 +116,12 @@
     if(event.altKey || event.ctrlKey || event.metaKey)return;
     const target=event.target;
     if(target!==search && target!==details && !list?.contains(target))return;
+    // The open dossier is its own scroll area. Let Chromium handle arrows,
+    // Home/End, PageUp/PageDown and Space here rather than changing the item.
+    if(target===details){
+      if(event.key==='ArrowLeft'){event.preventDefault();search.focus();return;}
+      if(event.key===' ' || (event.key.length!==1 && event.key!=='Backspace'))return;
+    }
     if(target!==search && (event.key.length===1 || event.key==='Backspace')){
       search.focus();
       search.select();
@@ -130,6 +137,7 @@
 </script>
 
 <svelte:window onkeydown={keydown}/>
+<svelte:document bind:activeElement/>
 <div id="guide">
 <main>
  <header>
@@ -215,7 +223,7 @@
   </div>
  </div>
  <footer class:warn={retry}>
-  <span role="status">{#if status}<i class="lamp"></i>{status}{:else}<span class="keys"><kbd>↑</kbd><kbd>↓</kbd> Выбор</span><span class="keys"><kbd>Enter</kbd> Подробности</span>{/if}</span>
+  <span role="status">{#if status}<i class="lamp"></i>{status}{:else if activeElement===details && expanded}<span class="keys"><kbd>↑</kbd><kbd>↓</kbd> прокрутка</span><span class="keys"><kbd>←</kbd> к списку</span>{:else}<span class="keys"><kbd>↑</kbd><kbd>↓</kbd> Выбор</span><span class="keys"><kbd>Enter</kbd> Подробности</span>{/if}</span>
   {#if retry}<button onclick={load}>Повторить</button>{/if}
  </footer>
 </main>
