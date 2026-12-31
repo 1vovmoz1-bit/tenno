@@ -48,10 +48,11 @@ function registerDesk(ipc,desk,engine,clipboard){
   });
   handle('view',(id,order_id,manual)=>engine.request('desk_view',{id,order_id,manual}));
   handle('search',args=>{
-    const {query='',category='all',offset=0,limit=8}=object(args,['query','category','offset','limit']);
+    const {query='',category='all',offset=0,limit=8,force=false}=object(args,['query','category','offset','limit','force']);
+    if('force' in args&&typeof args.force!=='boolean')throw new Error('Некорректный режим обновления WFM.');
     if(category!=='all'||!Number.isInteger(limit)||limit<1||limit>12)
       throw new Error('Некорректная страница поиска торгового стола.');
-    return engine.request('market_search',{query,category,offset,limit});
+    return engine.request('market_search',{query,category,offset,limit,...(force?{force:true}:{})});
   });
   handle('book',args=>{
     const fields=['item_id','rank','charges','subtype','amber_stars','cyan_stars','force','include_stock'];

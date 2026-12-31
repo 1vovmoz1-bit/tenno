@@ -103,12 +103,16 @@ test('catalog reads are small and scoped, default book never requests private st
   const event={sender:desk.win.webContents};
   assert.throws(()=>handlers['desk-search'](event,{query:'a',limit:13}),/страница/);
   assert.throws(()=>handlers['desk-book'](event,{item_id:'a',command:'orders'}),/параметры/);
+  for(const force of ['true',1,null,undefined])
+    assert.throws(()=>handlers['desk-search'](event,{query:'a',force}),/режим обновления/);
   await handlers['desk-search'](event,{query:'зуб'});
+  await handlers['desk-search'](event,{query:'зуб',force:true});
   await handlers['desk-book'](event,{item_id:'a',rank:0});
   await handlers['desk-book'](event,{item_id:'a',charges:1,include_stock:true,force:true});
   await handlers['desk-refresh'](event);
   assert.deepEqual(calls.slice(2),[
     {command:'market_search',args:{query:'зуб',category:'all',offset:0,limit:8}},
+    {command:'market_search',args:{query:'зуб',category:'all',offset:0,limit:8,force:true}},
     {command:'market_book',args:{item_id:'a',rank:0,include_stock:false}},
     {command:'market_book',args:{item_id:'a',charges:1,include_stock:true,force:true}},
     {command:'orders',args:undefined}
