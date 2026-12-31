@@ -6,7 +6,7 @@
   import {warmPlanningCatalog} from '../planning-bridge.mjs';
   import {loadGoals} from './controller.mjs';
 
-  import {canOpen,nextStep} from './handoff.mjs';
+  import {buildLink,canOpen,nextStep} from './handoff.mjs';
   let {onopen}=$props();
   const evidence={
     money:'Подтверждённые обмены после старта. Объявление или шёпот не меняет счёт.',
@@ -236,12 +236,16 @@
               {active.notStarted ? 'Начать цель' : active.paused ? 'Возобновить' : 'На паузу'}
             </button>
             {#if active.id === 'build' && !active.paused && model.builds.length}
-              <label class="picker">Сохранённый билд
-                <select disabled={pending || active.paused} value={model.buildId || ''} onchange={event => chooseTarget(event.currentTarget, 'buildId')}>
+              <div class="picker">
+                <label for="goals-build-picker">Сохранённый билд</label>
+                <select id="goals-build-picker" disabled={pending || active.paused} value={model.buildId || ''} onchange={event => chooseTarget(event.currentTarget, 'buildId')}>
                   <option value="" disabled>Выбрать билд</option>
                   {#each model.builds as build (build.id)}<option value={build.id}>{build.name}</option>{/each}
                 </select>
-              </label>
+                {#if model.buildId && canOpen(buildLink(model.buildId))}
+                  <button disabled={pending || !onopen} onclick={()=>onopen(buildLink(model.buildId))}>Открыть этот билд →</button>
+                {/if}
+              </div>
             {:else if active.id === 'mastery' && !active.paused && model.masteries.length}
               <div class="picker">
                 <input type="search" aria-label="Поиск снаряжения" placeholder="Снаряжение · RU / EN"
