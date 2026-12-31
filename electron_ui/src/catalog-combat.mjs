@@ -45,4 +45,3 @@ export function legacyProfile(item) {
   const pct = n => typeof n==='number' && Number.isFinite(n) ? n*100 : undefined;
   return {kind:melee?'melee':'gun',modes:[{name:'Base Profile',crit_chance:pct(item.criticalChance),crit_mult:item.criticalMultiplier,status_chance:pct(item.statusChance)}]};
 }
-

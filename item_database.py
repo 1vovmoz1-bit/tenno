@@ -1,6 +1,8 @@
 """Read-only, public WFCD encyclopedia. Never submit an order from a database row."""
 from __future__ import annotations
 
+from collections import OrderedDict
+from threading import Lock
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import hashlib
@@ -25,6 +27,22 @@ CACHE_DIR = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' /
 TTL = 7 * 86400
 MAX_SOURCE = 18_000_000
 MAX_CACHE = 4_000_000
+# Multiple readers can open the same old cache while offline. Try its automatic
+# schema upgrade once per ten minutes; an explicit refresh always gets a chance.
+_UPGRADE_RETRY = OrderedDict()
+_UPGRADE_LOCK = Lock()
+
+
+def _try_upgrade(file):
+    now = time.monotonic()
+    with _UPGRADE_LOCK:
+        if now < _UPGRADE_RETRY.get(file, 0):
+            return False
+        _UPGRADE_RETRY[file] = now + 600
+        _UPGRADE_RETRY.move_to_end(file)
+        if len(_UPGRADE_RETRY) > 128:
+            _UPGRADE_RETRY.popitem(last=False)
+        return True
 
 
 def _str(value, size=180):
@@ -248,7 +266,7 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
                    category in (WEAPONS | FRAMES) and 'combat' not in previous[0]))
     if previous is not None and not legacy and not refresh and time.time() - file.stat().st_mtime < TTL:
         return previous
-    if local_only:
+    if local_only or (legacy and not refresh and not _try_upgrade(file)):
         if previous is None:
             raise FileNotFoundError(category)
         if stale is not None:

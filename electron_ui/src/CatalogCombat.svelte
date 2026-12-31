@@ -8,7 +8,7 @@
   let damage=$derived(Object.entries(mode?.damage || {}).sort((a,b)=>b[1]-a[1]));
   let frame=$derived(profile?.kind==='frame');
   let melee=$derived(profile?.kind==='melee');
-  let pellets=$derived(mode?.name==='Normal Attack' && profile?.multishot>1);
+  let pellets=$derived(mode?.name==='Single Pellet');
   let frameRows=$derived([['Здоровье',profile?.health,''],['Щиты',profile?.shield,''],['Броня',profile?.armor,''],['Энергия',profile?.power,''],['Скорость бега',profile?.sprintSpeed,'']]);
   let combatRows=$derived([['Шанс крита',mode?.crit_chance,'%'],['Крит. множитель',mode?.crit_mult,'×'],['Шанс статуса',mode?.status_chance,'%'],[melee?'Скорость атаки':'Темп огня',mode?.speed,melee?'':' /с']]);
   let baseRows=$derived(melee?[['Дальность',profile?.range,' м'],['Тяжёлый удар',profile?.heavyAttackDamage,''],['Подготовка удара',profile?.windUp,' с'],['Длительность комбо',profile?.comboDuration,' с']]:[['Магазин',profile?.magazineSize,''],['Перезарядка',profile?.reloadTime,' с'],['Мультивыстрел',profile?.multishot,'']]);
@@ -35,7 +35,7 @@
         </details>
       {:else if mode}<div class="single">{modeName(mode.name)}</div>{/if}
       <div class="damage">
-        <div class="damage-heading"><span>{pellets?'Урон одного снаряда':'Базовый урон атаки'}</span><b class:unknown={mode?.total==null}>{metric(mode?.total)}</b></div>
+        <div class="damage-heading"><span>{pellets?'Урон одной дробины':'Базовый урон атаки'}</span><b class:unknown={mode?.total==null}>{metric(mode?.total)}</b></div>
         {#if damage.length}
           <ul>{#each damage as [key,value]}
             <li><span>{damageName(key)}</span><b>{metric(value)}</b></li>
@@ -66,4 +66,3 @@
   .subhead{font-size:12px;margin:9px 0 -4px}.readouts dd.unknown,.damage-heading>b.unknown{font:normal 12px/1.5 var(--tt-ui,'Segoe UI',sans-serif);color:#bfcbc7}
   .combat footer,.damage small{position:static;display:block;margin:6px 0 0;padding:0;background:none;color:#b5c3be;font-size:11px;border:0}
 </style>
-

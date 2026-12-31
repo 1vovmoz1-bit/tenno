@@ -62,4 +62,3 @@ def combat_profile(category, item):
             modes.append({'name':'Base Profile', **base})
     profile['modes'] = modes
     return profile
-
