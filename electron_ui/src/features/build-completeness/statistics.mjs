@@ -7,6 +7,7 @@ export const labels={
   strength:['Сила способностей','%'],duration:['Длительность','%'],radius:['Зона поражения','%'],efficiency:['Энергоэффективность','%'],
   crit:['Шанс критического удара','%'],critMult:['Критический множитель','×'],status:['Шанс статуса','%'],
   speed:['Скорость атаки','/с'],multi:['Мультивыстрел','×'],mag:['Магазин',''],reload:['Перезарядка',' с'],
+  shot:['Выстрел без крита',''],meanShot:['Средний выстрел с критами',''],
   dmg:['Урон выбранной атаки',''],reach:['Дальность',' м'],combo:['Время комбо',' с'],
   impact:['Удар',''],puncture:['Пронзание',''],slash:['Разрез',''],heat:['Огонь',''],cold:['Холод',''],
   electricity:['Электричество',''],toxin:['Токсин',''],radiation:['Радиация',''],magnetic:['Магнит',''],
@@ -129,13 +130,51 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0){
       const terms=['dmg',...physical,...elemental].flatMap(k=>bonuses[k]||[]);
       row('dmg',base,total,terms,'Урон без крита');
       for(const [k,b,a,t] of split)row(k,b,a,t,'Вклад типов до сочетания стихий');
-      notes.push('Показан один тип попадания, без сложения основного и радиального урона. Без критов, мультивыстрела, статусов, брони цели и сочетания стихий. Это не DPS.');
+      notes.push('Строки урона попадания и его типов относятся к одному попаданию без крита и мультивыстрела. Основной и радиальный урон не складываются. Статусы, броня цели и сочетание стихий не моделируются.');
     }
     if(referenceOnly)notes.push('Только справочная база: применение модов к этому режиму не подтверждено.');
 
+  }
+  if(!referenceOnly && index===0 && attack?.discreteShot===true){
+    const find=k=>rows.find(r=>r.key===k), d=find('dmg'), n=find('multi'), c=find('crit'), m=find('critMult');
+    if(d&&n){
+      const parts=[...d.terms,...n.terms], product=(...args)=>args.every(Number.isFinite)?args.reduce((a,b)=>a*b,1):null;
+      const shot=k=>product(d[k],n[k]);
+      row('shot',shot('base'),shot('after'),parts,'Один выстрел',
+        'Урон одного снаряда × среднее число снарядов: '+format(d.after)+' × '+format(n.after)+'. Все снаряды попали в корпус на дистанции без падения урона.');
+      // Simple expectation only for ordinary yellow crits. If a documented
+      // rank changes this to >100%, leave the modded result unknown, not capped.
+      if(c&&m){
+        const expected=k=>Number.isFinite(c[k])&&c[k]>=0&&c[k]<=100&&Number.isFinite(m[k])&&m[k]>=1
+          ?product(shot(k),1+c[k]/100*(m[k]-1)):null;
+        row('meanShot',expected('base'),expected('after'),[...parts,...c.terms,...m.terms],'Один выстрел',
+          expected('after')===null?'Среднее не рассчитано: нет подтверждённых входных значений или шанс крита выше 100%.':
+          'Выстрел без крита × [1 + шанс крита × (крит. множитель − 1)]: '+format(shot('after'))+' × [1 + '+format(c.after)+'% × ('+format(m.after)+' − 1)].');
+      }
+      notes.push('Выстрел — среднее по многим выстрелам, не гарантированный результат. Без урона статусов, попаданий в уязвимые точки, брони, сопротивлений и падения урона на дистанции.');
+    }
+  }
+  // An admissible percent is not the same thing as a final calculated stat:
+  // a companion or intermediate rank can have a known term but no base.
+  for(const rec of mods){
+    if(rec.terms.length && rec.terms.some(t=>!rows.some(r=>r.key===t.key&&r.after!=null))){
+      rec.partial=true;rec.state='Частично · нет итогового значения';
+    }
   }
   if(mods.some(m=>m.state!=='Учтено'))notes.push('Числа включают только перечисленные вклады. Всё, что не вошло, раскрыто ниже по слотам.');
   return {id:gear.id,label:pretty(item),rows,mods,notes,isBody,referenceOnly,
     attacks:attacks.map((a,i)=>modeName(a.name,i)),attackIndex:index,
     missing:!Object.keys(data).length,known:mods.filter(m=>m.terms.length>0).length};
+}
+
+// Counts refer to installed slots in the selected mode of each piece.
+// Separate all three categories so partial slots are never counted twice.
+export function loadoutCoverage(reports){
+  let full=0,partial=0,unmodeled=0;
+  for(const r of reports)for(const m of r.mods){
+    if(!m.terms.length)unmodeled++;
+    else if(m.partial)partial++;
+    else full++;
+  }
+  return {full,partial,unmodeled,total:full+partial+unmodeled};
 }

@@ -112,16 +112,23 @@ class InventoryValuation:
             quotes = [cache.get_key(key) for key in keys]
         stamps = []
         prices = []
-        for quote in quotes:
+        reference_stamps = []
+        for key, quote in zip(keys, quotes):
             if quote and (quote.get('sell') or 0) > 0:
                 stamp = quote['timestamp']
+                # Exact-name candidates and fallback books (which may include offline
+                # listings) are for individual reference, not portfolio pricing.
+                if not key.startswith('verified:') or quote.get('scope') != 'online':
+                    reference_stamps.append(stamp)
+                    prices.append(None)
+                    continue
                 stamps.append(stamp)
                 prices.append((quote['sell'], quote.get('sell_per_trade', 1), stamp,
                                now - stamp <= PRICE_TTL))
             else:
                 prices.append(None)
 
-        signature = _digest([stock, keys, prices])
+        signature = _digest(["online-asks-v2", stock, keys, prices, reference_stamps])
         result = self.saved.get('result')
         labels = self._labels(items, metadata, prices)
         if (signature == self.saved.get('signature') and isinstance(result, dict)
@@ -141,12 +148,13 @@ class InventoryValuation:
 
         result = _valuation(projected(), metadata)
         fresh = sum(1 for price in prices if price and price[3])
-        result.update(freshItems=fresh, staleItems=len(stamps)-fresh,
+        result.update(freshItems=fresh, staleItems=len(stamps)-fresh, referenceItems=len(reference_stamps),
                       coverage=round(100*result['pricedItems']/result['totalItems'], 1) if result['totalItems'] else None,
                       oldestPrice=min(stamps, default=None), newestPrice=max(stamps, default=None),
                       freshMinutes=PRICE_TTL//60,
-                      nextChange=min((t + (PRICE_TTL if now-t <= PRICE_TTL else MAX_STALE_AGE)
-                                      for t in stamps), default=None))
+                      nextChange=min([t + (PRICE_TTL if now-t <= PRICE_TTL else MAX_STALE_AGE)
+                                      for t in stamps] + [t + MAX_STALE_AGE for t in reference_stamps],
+                                     default=None))
         self.saved = dict(schema=1, identities=identities, keys=keys, signature=signature,
                           checksum=_digest(result),
                           labels=labels, result=result)

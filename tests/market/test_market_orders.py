@@ -289,7 +289,9 @@ class MarketOrdersTests(unittest.TestCase):
                 self.assertFalse(result['stale'])
             book = self.engine.dispatch('market_book', {'item_id':'part'})
             self.assertEqual(book['sellers'][0]['unit_price'], 4)
-            self.assertEqual(book['available'], 0)
+            # No synchronized snapshot: absence of local items is not verified zero stock.
+            self.assertIsNone(book['available'])
+            self.assertIn('Синхронизируй инвентарь', book['stock_reason'])
             with self.assertRaisesRegex(ValueError, 'Лимит SELL'):
                 self.create('sell')
             self.assert_confirmed(self.confirm(self.create('buy')))
@@ -346,7 +348,13 @@ class MarketOrdersTests(unittest.TestCase):
         self.assertEqual(self.engine.items, [])
 
     def test_sell_limit_for_book_preview_and_confirm(self):
-        self.assertEqual(self.engine.dispatch('market_book', {'item_id': 'part'})['available'], 0)
+        unknown = self.engine.dispatch('market_book', {'item_id': 'part'})
+        self.assertIsNone(unknown['available'])
+        self.assertIn('Синхронизируй инвентарь', unknown['stock_reason'])
+        self.inventory(1)  # A synchronized copy protected by keep_last really is zero free stock.
+        confirmed = self.engine.dispatch('market_book', {'item_id': 'part'})
+        self.assertEqual(confirmed['available'], 0)
+        self.assertIn('Доступно для SELL: 0', confirmed['stock_reason'])
         item = self.inventory(5)
         self.assertEqual(self.engine.dispatch('market_book', {'item_id': 'part'})['available'], 4)
         with self.assertRaises(ValueError):

@@ -14,7 +14,7 @@
 <script>
   import {onMount, tick, untrack} from 'svelte';
   import MarketHistory from './MarketHistory.svelte';
-  import {orderIssue, quoteIsFresh, variantFields, variantText} from './market-terminal.mjs';
+  import {nextBuyer, orderIssue, quoteIsFresh, variantFields, variantText} from './market-terminal.mjs';
 
   let {state: session, busy = '', historyMode = false, initialTarget = null, onresult} = $props();
   const pageSize = 32;
@@ -27,6 +27,7 @@
   let searchError = $state(''), catalogStale = $state(false);
   let selected = $state(null), book = $state(null), loading = $state(false), bookError = $state('');
   let variant = $state({}), side = $state('buy'), price = $state(), quantity = $state(1), perTrade = $state(1);
+  let stockChanged = $state(false), stockEpoch = 0;
   let preview = $state(null), action = $state(''), feedback = $state(''), problem = $state(false);
   let now = $state(Date.now());
   let reviewPanel = $state(null), reviewButton = $state(null);
@@ -34,6 +35,8 @@
   let item = $derived(book?.item ?? selected);
   let fields = $derived(variantFields(item));
   let fresh = $derived(quoteIsFresh(book, now));
+  let buyer = $derived(side === 'sell' && book && !loading && !bookError && !stockChanged
+    ? nextBuyer(book, variant, now) : null);
   let locked = $derived(writing);
   let account = $derived(session?.connected ? String(session.username || '@') : '');
   let uncertain = $derived(unresolvedWrites.has(account));
@@ -45,6 +48,7 @@
     if (uncertain) return 'Сверь ордера на WFM и обнови предложения перед новой публикацией.';
     if (loading) return side === 'sell' ? 'Проверяем предложения и доступный остаток…' : 'Проверяем предложения…';
     if (!book || bookError) return 'Для проверки ордера обнови предложения.';
+    if (side === 'sell' && stockChanged) return 'Остаток мог измениться. Обнови предложения.';
     if (searching) return 'Обновляем каталог WFM…';
     if (catalogStale) return 'Обнови каталог WFM для публикации.';
     if (!fresh || item?.stale !== false) return 'Для публикации обнови данные предмета и предложения.';
@@ -134,14 +138,16 @@
     const generation = ++bookGeneration;
     // Explicit recovery after an uncertain write still needs a private order check.
     const includeStock = side === 'sell' || (explicit && uncertain);
+    const epoch = stockEpoch;
     const args = {item_id:selected.item_id, ...variant, force, include_stock:includeStock};
     loading = true; bookError = ''; preview = null; revision++;
     try {
       const data = await call('market_book', args);
       if (generation !== bookGeneration) return;
       book = data; selected = data.item; now = Date.now();
+      if (includeStock) stockChanged = epoch !== stockEpoch;
       if (!data.item.bulk) perTrade = 1;
-      if (explicit && quoteIsFresh(data) && !data.item.stale && Number.isSafeInteger(data.available)) {
+      if (explicit && !stockChanged && quoteIsFresh(data) && !data.item.stale && Number.isSafeInteger(data.available)) {
         unresolvedWrites.delete(account); feedback = ''; problem = false;
       }
     } catch (e) {
@@ -203,7 +209,12 @@
       query=initialTarget.name;
     }
     searchPage();
-    return () => { mounted = false; searchGeneration++; bookGeneration++; revision++; clearTimeout(debounce); };
+    const off = window.tenno?.onBackend?.(event => {
+      if (!['inventory_changed','orders_changed','game_trade','ready'].includes(event?.event)) return;
+      stockEpoch++;
+      if (side === 'sell') { stockChanged = true; edit(); }
+    });
+    return () => { off?.(); mounted = false; searchGeneration++; bookGeneration++; revision++; clearTimeout(debounce); };
   });
   $effect(() => {
     const history = historyMode;
@@ -359,8 +370,21 @@
             {#each [1,2,3,4,5,6] as n (n)}<option value={n}>{n}</option>{/each}</select></label>{/if}
           <div class="sum"><span>Итого</span><strong>{format(totalPrice)} <small>пл.</small></strong></div>
         </div>
-        {#if side === 'sell'}<p class="stock">Свободно с учётом резерва <b>{loading ? '…' : format(book?.available)} шт.</b></p>
-          {#if !loading && book?.stock_reason && book.available > 0}<p class="stock">{book.stock_reason}</p>{/if}
+        {#if side === 'sell'}
+          <div class="buyer-match" aria-label="Продажа по заявке покупателя">
+            <small>ПОКУПАТЕЛЬ ОНЛАЙН · ОДНА СДЕЛКА</small>
+            {#if loading}<p>Проверяем предложения и остаток…</p>
+            {:else if stockChanged}<p>Остаток мог измениться. Обнови предложения.</p>
+            {:else if uncertain}<p>Сначала сверь свои ордера на WFM: результат последнего изменения неизвестен.</p>
+            {:else if buyer?.name}
+              <p><b>{buyer.units} шт. за {format(buyer.platinum)} пл.</b> · {buyer.name}</p>
+              <span>Лучшая цена за штуку среди подходящих заявок. Свободно: {format(book.available)} шт.</span>
+            {:else}<p>{buyer?.note || 'Обнови предложения для сверки с остатком.'}</p>
+              {#if fresh && book?.item?.stale === false && Number.isSafeInteger(book.available) && book.available > 0}
+                <span>Свободно с учётом резервов: {format(book.available)} шт.</span>
+              {/if}
+            {/if}
+          </div>
         {:else}<p class="stock">Для ордера на покупку предмет в инвентаре не требуется.</p>{/if}
         {#if perTrade > 1 && unitPrice !== null}<p class="stock">Цена за единицу <b>{format(unitPrice)} пл.</b></p>{/if}
         {#if feedback || uncertain}<p class="feedback" class:warning={problem || uncertain} role="status">{unresolvedWrites.get(account) || feedback}
@@ -442,6 +466,9 @@
   .side-switch button {min-height:26px;margin:0;padding:3px 11px;color:var(--tt-muted);background:transparent;border:0;border-radius:0}.side-switch button[aria-pressed=true] {background:#32545a;color:#fff0c8;box-shadow:inset 0 -2px #d5b37a}
   .fields {display:flex;align-items:end;gap:10px;margin:8px 0 6px}.fields label,.sum {flex:1;min-width:0;color:var(--tt-muted);font:11px/1.3 var(--tt-ui)}.fields input,.fields select {display:block;margin-top:3px}.sum {flex:0 1 24%;text-align:right}
   .sum strong {display:block;min-height:32px;overflow-wrap:anywhere;color:var(--tt-gold);font:400 22px/1.4 var(--tt-serif)}.sum small {font:12px var(--tt-ui)}.stock b {color:var(--tt-paper)}
+  .buyer-match {margin:8px 0;padding:7px 10px;border-left:2px solid #729f8a;background:#13292b;color:var(--tt-paper);overflow-wrap:anywhere}
+  .buyer-match small {font:600 10px/1.3 var(--tt-ui);letter-spacing:.07em;color:var(--tt-jade)}
+  .buyer-match p {margin:2px 0;font:13px/1.4 var(--tt-ui)}.buyer-match b {color:var(--tt-gold)}.buyer-match span {font:11px/1.4 var(--tt-ui);color:var(--tt-muted)}
   .review-start,.review-actions {display:flex;align-items:center;gap:9px;margin-top:8px}.review-start>button,.review-actions>button {min-height:32px;flex:none}.review-start>small {line-height:1.4}
   .review {margin-top:9px;padding:10px 12px;border:1px solid #9a865e;border-left:3px solid var(--tt-bronze);background:#13262b}.review h4 {color:var(--tt-gold)}.review p {margin:5px 0;white-space:pre-line;overflow-wrap:anywhere;color:var(--tt-paper);font-size:13px}.review>small {color:var(--tt-muted)}
   .terminal .feedback {margin:7px 0;color:var(--tt-jade);overflow-wrap:anywhere}.terminal .warning {color:#f5c990}

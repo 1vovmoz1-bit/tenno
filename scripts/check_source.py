@@ -88,6 +88,7 @@ def main():
                     env['TENNO_CHECK_PYTHON'] = sys.executable
                     for smoke in ELECTRON_SMOKES:
                         run([node, 'node_modules/electron/cli.js', smoke], UI)
+                    run([node, str(ROOT / 'tests/overlay/guide-keyboard.cjs')], UI)
     except subprocess.CalledProcessError as e:
         return e.returncode
     except (OSError, ValueError) as e:

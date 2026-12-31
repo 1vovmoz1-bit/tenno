@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {orderIssue, quoteIsFresh, variantFields, variantText} from './market-terminal.mjs';
+import {nextBuyer, orderIssue, quoteIsFresh, variantFields, variantText} from './market-terminal.mjs';
 
 const item = {tradable:true, max_rank:2, max_charges:0, subtypes:['small', 'large']};
 const draft = {item, fields:variantFields(item), variant:{rank:0, charges:0, subtype:'large'},
@@ -32,4 +32,21 @@ test('quotes expire exactly at their server deadline and stale fallback quotes c
   assert.equal(quoteIsFresh({...book, stale:true}, 110000), false);
   assert.equal(quoteIsFresh({...book, checked:200}, 110000), false);
   assert.equal(quoteIsFresh({...book, checked:null}, 110000), false);
+});
+
+test('one online buyer, one whole affordable lot; no extrapolation, mixed variants or stale stock', () => {
+  const bid = {name:'А', status:'ingame', rank:0, per_trade:3, platinum:15, quantity:6};
+  const book = {item:{stale:false,tradable:true,max_rank:5}, checked:99,ttl:45,stale:false,available:4,
+    buyers:[{...bid,status:'offline',platinum:40},{...bid,rank:5,platinum:41},
+      {...bid,rank:null,platinum:42},{...bid,per_trade:6,platinum:99},
+      {...bid,quantity:1,platinum:98},{...bid,quantity:7,platinum:97},
+      {...bid,per_trade:1,platinum:4},bid]};
+  const match = changes => nextBuyer({...book,...changes}, {rank:0}, 100000);
+  assert.deepEqual(match({}),{name:'А',units:3,platinum:15});
+  assert.equal(match({available:1}).platinum,4);
+  for (const changes of [{available:0},{available:null},{stale:true},{item:{...book.item,stale:true}},
+    {checked:30},{buyers:[{...bid,status:'offline'}]},{buyers:[]},{buyers:null}])
+    assert.ok(match(changes).note);
+  assert.match(match({available:null,stock_reason:'Неполный снимок'}).note,/Неполный снимок/);
+  assert.match(nextBuyer(book,{},100000).note,/точный вариант/);
 });
