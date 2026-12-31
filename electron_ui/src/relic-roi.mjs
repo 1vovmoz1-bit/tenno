@@ -15,3 +15,10 @@ export function parsePercentFields(fields){
   if(r-l<.35||b-t<.035)return {error:'Для названий наград нужна полоса шириной хотя бы 35 % и высотой 3,5 % экрана.'};
   return {roi};
 }
+
+// The stored standard tuple is a sentinel for adaptive recognition, not a crop
+// guaranteed to be selected by the detector on a particular screen.
+export function roiMode(saved){
+  if(!Array.isArray(saved)||saved.length!==4||!saved.every(v=>Number.isFinite(v)))return 'unknown';
+  return sameRoi(saved,standardRoi)?'auto':'manual';
+}

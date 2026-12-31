@@ -1800,10 +1800,11 @@
           <section class="tt-reading-panel">
             <h2>Распознавание наград реликвий</h2>
             <div class="toolbar tt-scan-actions">
-              <button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button>
+              <button class="primary" onclick={toggleRelic} disabled={!!busy}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button>
+              <small class="muted" aria-live="polite">{relicAutoError || (savedRelicRoi===null?'Проверяем настройки…':relicAuto?'Автосканирование включено':'Автосканирование выключено')}</small>
             </div>
             {#await import('./RelicRoiSettings.svelte')}
-              <p role="status">Загружаю калибровку…</p>
+              <p role="status">Загружаю режим распознавания…</p>
             {:then screen}
               <screen.default saved={savedRelicRoi} onsave={saveRoi}/>
             {:catch}
