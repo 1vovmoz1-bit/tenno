@@ -1719,8 +1719,18 @@
         <p role="alert">Не удалось открыть раздел «Билды». Перезапусти приложение.</p>
       {/await}
     {:else if route==='collection'||route==='relics'}
+      {#key route + ':' + inventoryRevision}
+        {#await import('./features/PlanningScreen.svelte')}
+          <p role="status">Загружаю планировщик…</p>
+        {:then screen}
+          <screen.default collection={route==='collection'} initialTarget={goalLink?.route==='collection' ? goalLink : null} onreserved={reservesChanged}/>
+        {:catch}
+          <p role="alert">Не удалось открыть планировщик. Перезапусти приложение.</p>
+        {/await}
+      {/key}
       {#if route==='relics'}
-        <div class="tt-relic-page">
+        <details class="tt-relic-page relic-ocr-fold" open={relicMatches.length > 0 || relicPending || manualPending}>
+          <summary>Распознавание наград (OCR) <small>{relicPending?'Распознаю…':relicMatches.length?'Наград: '+relicMatches.length:'Сканирование · '+ocrKey}</small></summary>
           <section class="tt-scanner"><header class="tt-section-row"><div><h2>{@render engraving('M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6M1 12h22M8 9l4-4 4 4m0 6-4 4-4-4')}Распознавание наград реликвий</h2><small>Снимок активного окна Warframe · {ocrKey}</small></div><button class="tt-action-link" onclick={()=>{choosePage('items');category='relics';}}>Мои реликвии →</button></header>
             <div class="toolbar tt-scan-actions"><button class="primary" onclick={scanRelic} disabled={manualPending} title="В активном Warframe: {ocrKey}">{manualPending?'Переключись в Warframe…':'Сканировать экран'}</button><button onclick={()=>choosePage('ocr')}>Настройки OCR</button><small class="muted" aria-live="polite">{relicAutoError || (relicPending?'Распознаю награды…':relicAuto?({waiting_catalog:'Ожидание каталога WFM',starting:'Подключаюсь к Warframe…',waiting_game:'Ожидание активного окна Warframe',watching:'Слежение за наградами активно',log_signal:'Сигнал наград обнаружен · OCR'}[relicAutoStage]||'Авто OCR включён'):'Авто OCR выключен')}</small></div>
             <div class="relic-grid" aria-live="polite">{#each relicMatches as reward,i}
@@ -1736,17 +1746,8 @@
                 <p class="relic-price-status">{reward?.problem||(reward?.market?.status==='unavailable'?'Цена WFM недоступна':reward?.market?.status==='fresh'?(reward.market.sell==null?'Нет доступных продавцов':'Цена из кэша WFM · свежая'):reward?.market?.status==='stale'?'Сохранённая цена · обновляется':reward?.slug?'Цена загружается в фоне':'Ожидание OCR')}</p>
               </div>{:else}<p class="tt-ocr-empty">После сканирования здесь появятся награды и цены.</p>{/each}</div>
           </section>
-        </div>
+        </details>
       {/if}
-      {#key route + ':' + inventoryRevision}
-        {#await import('./features/PlanningScreen.svelte')}
-          <p role="status">Загружаю планировщик…</p>
-        {:then screen}
-          <screen.default collection={route==='collection'} initialTarget={goalLink?.route==='collection' ? goalLink : null} onreserved={reservesChanged}/>
-        {:catch}
-          <p role="alert">Не удалось открыть планировщик. Перезапусти приложение.</p>
-        {/await}
-      {/key}
     {:else if page==='База предметов'}
       {#await import('./ItemDatabase.svelte')}
         <p role="status">Загружаю…</p>
@@ -1877,6 +1878,10 @@
 {/if}
 
 <style>
+  .relic-ocr-fold{margin-top:var(--tt-y,12px);border:1px solid var(--tt-bronze);border-radius:4px;background:var(--tt-panel)}
+  .relic-ocr-fold>summary{padding:10px 12px;color:var(--tt-heading);font-weight:600;cursor:pointer}
+  .relic-ocr-fold>summary small{margin-left:8px;color:var(--tt-muted);font-weight:400}
+  .relic-ocr-fold>summary:focus-visible{outline:2px solid var(--tt-jade);outline-offset:-2px}
   .tt-journal-amount{display:inline-flex;font:inherit;color:inherit;letter-spacing:inherit;font-variant-numeric:tabular-nums}
   .tt-journal-table{min-width:0;font-variant-numeric:tabular-nums}
   .tt-journal-table :is(th,td):not(:first-child){width:1%;white-space:nowrap;text-align:right}
