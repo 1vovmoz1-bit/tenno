@@ -1,5 +1,5 @@
 """Read-only terminal integration with offline WFM fixtures."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 import threading
 import time
@@ -28,8 +28,14 @@ class MarketHistoryTests(unittest.TestCase):
         self.catalog.resolve = Mock(return_value=self.item)
         self.adapter = MarketHistory(self.catalog)
         self.args = {'item_id': 'part'}
-        row = dict(datetime=datetime.now(timezone.utc).isoformat(), median=16, volume=5)
-        self.payload = {'payload': {'statistics_closed': {'90days': [row]}}}
+        # WFM daily buckets are dates, not a just-sampled wall clock. On Windows
+        # datetime.now() can be ahead of time.time() at microsecond precision,
+        # causing the correct future-row guard to reject a same-instant fixture.
+        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        yesterday = today - timedelta(days=1)
+        row = dict(datetime=yesterday.isoformat(), median=16, volume=5)
+        future = dict(datetime=(today + timedelta(days=2)).isoformat(), median=99, volume=999)
+        self.payload = {'payload': {'statistics_closed': {'90days': [row, future]}}}
 
     @patch('market_analysis.request_json')
     def test_terminal_book_cache_shared_and_history_lazy(self, request):
@@ -40,6 +46,8 @@ class MarketHistoryTests(unittest.TestCase):
         self.assertEqual(result['live']['ask'], 7 / 3)
         self.assertIsNone(result['live']['bid'])
         self.assertEqual(result['history']['windows']['7d']['volume'], 5)
+        self.assertEqual(result['history']['windows']['90d']['volume'], 5)
+        self.assertEqual(result['history']['windows']['7d']['median'], 16)
         self.loader.assert_called_once_with(core.BASE + '/orders/itemId/part')
         self.adapter.read(dict(self.args, force=True))
         self.assertEqual(self.loader.call_count, 2)
