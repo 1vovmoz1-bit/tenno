@@ -30,6 +30,8 @@ test('real Fulmin semi fixture, opt-in Wisp rank-3 Reservoirs, per-Impact chance
   assert.equal(get(z,'speed').terms[0].gearId,w);assert.match(get(z,'speed').terms[0].sourceId,/reservoirability$/);
   assert.equal(z.mods[0].terms[0].sourceId,b);assert.equal(on.coverage.full,1);
   assert.deepEqual([get(z,'status').after,get(z,'statusMin').after,get(z,'statusNext').after],[22,0,22]);
+  assert.ok(!get(z,'mag'));assert.ok(!get(z,'reload'));
+  assert.deepEqual(['batteryCapacity','rechargeDelay','rechargeRate'].map(k=>get(z,k).after),[80,.7,40]);
   assert.ok(!z.rows.some(r=>/dps/i.test(r.key)));
   frame.slots.push({id:str,rank:5});
   near(get(calc({haste:true}).reports[0],'speed').after,2.17*1.39);

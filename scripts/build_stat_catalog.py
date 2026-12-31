@@ -148,6 +148,14 @@ def project_weapon(row):
         for k,dst in (("criticalChance","crit"),("criticalMultiplier","critMult"),("procChance","status"),("fireRate","speed")):
             if number(row.get(k)): mode[dst] = round(row[k]*(100 if dst in ("crit","status") else 1),5)
         if len(mode)>1: attacks.append(mode)
+    if row["uniqueName"].lower()==FULMIN_PRIME:
+        # WFCD root magazineSize is eight SEMI pulls, not eight battery units.
+        # Root reloadTime includes regeneration; never apply generic reload math.
+        stats.pop("mag",None)
+        stats.pop("reload",None)
+        if ({a.get("modeId") for a in attacks} == {"fulmin:semi","fulmin:auto"}
+                and row.get("magazineSize")==8 and row.get("reloadTime")==2.7):
+            stats["battery"]={"batteryCapacity":80,"rechargeDelay":0.7,"rechargeRate":40}
     if attacks: stats["attacks"] = attacks
     return stats
 

@@ -9,6 +9,7 @@ export const labels={
   crit:['Шанс критического удара','%'],critMult:['Критический множитель','×'],status:['Шанс статуса','%'],
   speed:['Скорость атаки','/с'],multi:['Мультивыстрел','×'],mag:['Магазин',''],reload:['Перезарядка',' с'],
   shot:['Выстрел без крита',''],meanShot:['Средний выстрел с критами',''],
+  batteryCapacity:['Запас аккумулятора',''],rechargeDelay:['Задержка до восстановления',' с'],rechargeRate:['Восстановление заряда','/с'],
   meanHit:['Средний урон одного попадания',''],
   critTier:['Гарантированная ступень крита',''],critNext:['Шанс следующей ступени крита','%'],
   statusMin:['Гарантированные обычные статусы',''],statusNext:['Шанс ещё одного статуса','%'],
@@ -139,6 +140,15 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
       const after=base==null?null:flat.has(key)?Math.max(0,base+sum(key)):
         key==='reload'?(factorValue>0?base/factorValue:null):key==='mag'?Math.max(1,Math.round(base*factorValue)):base*factorValue;
       row(key,base,after,undefined,['mag','reload','reach','combo','multi'].includes(key)?'Параметры оружия':'Параметры выбранной атаки');
+    }
+    if(normalized(gear.id)===fulmin){
+      const battery=raw.battery||{}, verified=mods.every(m=>!m.partial&&(m.terms.length||Number.isFinite(m.perImpact)));
+      for(const key of ['batteryCapacity','rechargeDelay','rechargeRate']){
+        const base=battery[key],final=verified&&Number.isFinite(base)?base:null;
+        row(key,base,final,[],'Аккумулятор Фульмин Прайм',
+          final==null?'Нет подтверждённого итога для этой сборки. Обычная формула перезарядки здесь не применяется.':
+          'Базовые параметры аккумулятора. Восстановление начинается после задержки; это не смена магазина.');
+      }
     }
     for(const key of ['projectileSpeed','chargeTime','fallStart','fallEnd','fallLoss','windup','blockAngle','followThrough','heavy']){
       if(!Number.isFinite(raw[key]))continue;
