@@ -309,9 +309,14 @@ async function installFixture(){
        !['×2,6','40%','12,5%'].every(t=>details().textContent.includes(t)) ||
        !details().textContent.includes('Ударный урон') || /DT_|Corvas Prime|English effect/.test(details().textContent))
       throw new Error('Bad catalog localization or progress badges');
-    const metrics=[...details().querySelectorAll('.db-weapon-stats>span')];
-    if(metrics.length!==3 || metrics.some(m=>m.offsetTop!==metrics[0].offsetTop))
-      throw new Error('Weapon stats split across lines');
+    // Legacy offline cache: preserve its three values, mark missing damage,
+    // don't promote old description above stats and don't overflow the pane.
+    const metrics=details().querySelector('.combat');
+    const collapsedCopy=details().querySelector('details.db-description');
+    if(!metrics || !collapsedCopy || collapsedCopy.open || !(metrics.compareDocumentPosition(collapsedCopy)&Node.DOCUMENT_POSITION_FOLLOWING) ||
+       metrics.querySelector('.damage-heading b')?.textContent!=='Нет данных' ||
+       metrics.scrollWidth>metrics.clientWidth+1)
+      throw new Error('Bad catalog stats hierarchy, offline fallback or responsive layout');
     if(workspace.scrollHeight>workspace.clientHeight+1 || grid.scrollWidth>grid.clientWidth+1 ||
        details().getBoundingClientRect().bottom>innerHeight || grid.scrollHeight<=grid.clientHeight)
       throw new Error('Catalog scroll regions exceed viewport');

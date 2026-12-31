@@ -15,6 +15,7 @@ from urllib.request import Request, urlopen
 from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
 from media_keys import validated_name
 from resource_guide import FISH, MINERALS, guide_for
+from catalog_combat import FRAMES, WEAPONS, combat_profile
 from catalog_sources_ru import PARTS, source_ru
 from relic_contents import relic_name_ru
 
@@ -194,6 +195,7 @@ def compact(category, items):
             'tradable': item.get('tradable') is True,
         }
         if not guide:
+            info['combat'] = combat_profile(category, item)
             info['recipe'] = _build_recipe(item)
             info['_component_refs'] = [_normalized_ref(v['uniqueName']) for v in _parts(item)
                                   if isinstance(v.get('uniqueName'), str) and v['uniqueName'].startswith('/Lotus/')]
@@ -242,7 +244,8 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
     previous = _cached_category(file)
     legacy = (previous and category not in ('Fish', 'Resources')
               and ('recipe' not in previous[0] or
-                   category != 'Components' and '_component_refs' not in previous[0]))
+                   category != 'Components' and '_component_refs' not in previous[0] or
+                   category in (WEAPONS | FRAMES) and 'combat' not in previous[0]))
     if previous is not None and not legacy and not refresh and time.time() - file.stat().st_mtime < TTL:
         return previous
     if local_only:
@@ -302,6 +305,8 @@ def load_database(directory=CACHE_DIR, refresh=False, *, local_only=False, stale
                 failed.append(jobs[job])
     _merge_sources(all_rows, components)
     if collection:
+        for row in all_rows:
+            row.pop('combat', None)  # Detail-only: never enlarge the collection payload.
         all_rows.extend(components)
     else:
         for row in all_rows:
