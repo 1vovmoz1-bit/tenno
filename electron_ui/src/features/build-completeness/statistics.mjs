@@ -1,12 +1,13 @@
 // Read-only projection. The caller supplies the existing slot validator and a
 // revision-pinned fact table. Quantities, ownership, prices and capacity are
 // deliberately not inputs to a theoretical loadout comparison.
+import {modeName} from '../../catalog-combat.mjs';
 export const labels={
   health:['Здоровье',''],shields:['Щиты',''],armor:['Броня',''],energy:['Энергия',''],sprint:['Спринт','×'],
   strength:['Сила способностей','%'],duration:['Длительность','%'],radius:['Зона поражения','%'],efficiency:['Энергоэффективность','%'],
   crit:['Шанс критического удара','%'],critMult:['Критический множитель','×'],status:['Шанс статуса','%'],
   speed:['Скорость атаки','/с'],multi:['Мультивыстрел','×'],mag:['Магазин',''],reload:['Перезарядка',' с'],
-  dmg:['Урон базовой атаки',''],reach:['Дальность',' м'],combo:['Время комбо',' с'],
+  dmg:['Урон выбранной атаки',''],reach:['Дальность',' м'],combo:['Время комбо',' с'],
   impact:['Удар',''],puncture:['Пронзание',''],slash:['Разрез',''],heat:['Огонь',''],cold:['Холод',''],
   electricity:['Электричество',''],toxin:['Токсин',''],radiation:['Радиация',''],magnetic:['Магнит',''],
   blast:['Взрыв',''],gas:['Газ',''],viral:['Вирус',''],corrosive:['Коррозия',''],void:['Бездна',''],tau:['Тау',''],true:['Истинный','']
@@ -21,10 +22,11 @@ export const delta=(key,value)=>(value>=0?'+':'')+format(value,flat.has(key)?lab
 const normalized=id=>typeof id==='string'?id.toLowerCase().replace(/^\/lotus\/storeitems\//,'/lotus/'):'';
 const pretty=item=>item?.name_ru||item?.name_en||item?.name||'Неизвестный предмет';
 const list=(v)=>Array.isArray(v)?v:[];
-export const modeName=x=>({'Normal Attack':'Обычная атака','Charge Attack':'Заряженная атака',
-  'Slam Attack':'Удар в прыжке','Heavy Slam Attack':'Тяжёлый удар в прыжке','Heavy Attack':'Тяжёлая атака',
-  'Incarnon Form':'Форма Инкарнона','Incarnon Form AoE':'Инкарнон: урон по области',
-  'Throw':'Бросок','Radial Attack':'Урон по области','Secondary Fire':'Альтернативный огонь'})[x]||x;
+// Only apply generic direct-hit mod arithmetic to explicitly identified ordinary attacks.
+// Explosions, clouds, Incarnon, combo/slam and unfamiliar labels stay reference-only.
+const direct=new Set(['Normal Attack','Single Pellet','Buckshot','Auto','Primary','Full Auto Mode',
+  'Semi-Auto','Semi-Auto Mode','Semi','Burst','Burst Shot','Beam','Quick Shot','Fully Spooled',
+  'Charged Shot','Uncharged Shot','Rocket Impact','Single Rocket Impact','Grenade Impact','Projectile Impact']);
 const clean=v=>typeof v==='string'?v.replace(/<[^>]*>/g,'').replace(/\\n/g,'\n').trim():'';
 function explain(m,r){
   const ru=list(m?.stats_ru?.[r]), en=list(m?.stats_en?.[r]);
@@ -37,9 +39,14 @@ function classification(text,mod){
   if(/(?:on (?:kill|hit|cast|reload|ability|critical|headshot|weak point)|while |per status|stack|при |после |за кажд|стак|суммир|накаплив|пока )/iu.test(text.join(' ')))return 'Условный эффект';
   return 'Вне расчёта';
 }
-export function equipmentStats(gear,catalog,facts,canFit){
-  const item=catalog.get(gear.id),raw=facts?.equipment[normalized(gear.id)]||{};
+export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0){
+  const item=catalog.get(gear.id),data=facts?.equipment[normalized(gear.id)]||{};
   const isFrame=item?.category==='Warframes', isBody=isFrame||['Pets','Sentinels'].includes(item?.category);
+  const attacks=list(data.attacks), index=Number.isInteger(attackIndex)&&attacks[attackIndex]?attackIndex:0;
+  const attack=attacks[index], raw=isBody?data:{...data,...attack};
+  const referenceOnly=!isBody&&(!attack||!direct.has(attack.name));
+  // Root multishot is the primary weapon's number of projectiles, not that of its alt-fire.
+  if(!isBody && index!==0)delete raw.multi;
   const knownRank=Number.isSafeInteger(gear.setup?.rank)?gear.setup.rank:null;
   const referenceRank=knownRank??30, notes=[],mods=[],bonuses=Object.create(null), seen=new Map();
   for(const slot of gear.slots){
@@ -47,7 +54,8 @@ export function equipmentStats(gear,catalog,facts,canFit){
     if(family)seen.set(family,(seen.get(family)||0)+1);
   }
   const inScope=k=>isBody?body.includes(k)||(isFrame&&abilities.includes(k)):
-    combat.includes(k)||physical.includes(k)||elemental.includes(k)||k==='dmg';
+    !referenceOnly && (combat.includes(k)?Number.isFinite(raw[k]):
+      Number.isFinite(raw.dmg)&&(k==='dmg'||(physical.includes(k)&&raw.parts?.[k]>0)||elemental.includes(k)));
   for(const [i,s] of gear.slots.entries()){
     if(!s.id)continue;
     const m=catalog.get(s.id),r=s.rank,text=explain(m,r);
@@ -76,7 +84,7 @@ export function equipmentStats(gear,catalog,facts,canFit){
   const rows=[];
   const row=(key,base,after,terms=bonuses[key]??[],group='Основное',note='')=>{
     rows.push({key,label:labels[key][0],unit:labels[key][1],base:base??null,
-      after:Number.isFinite(after)?after:null,terms,group,note});
+      after:!referenceOnly&&Number.isFinite(after)?after:null,terms,group,note});
   };
   if(isBody){
     for(const key of body){
@@ -106,7 +114,7 @@ export function equipmentStats(gear,catalog,facts,canFit){
       const factorValue=factor(key);
       const after=base==null?null:flat.has(key)?Math.max(0,base+sum(key)):
         key==='reload'?(factorValue>0?base/factorValue:null):key==='mag'?Math.max(1,Math.round(base*factorValue)):base*factorValue;
-      row(key,base,after,undefined,'Параметры базовой атаки');
+      row(key,base,after,undefined,['mag','reload','reach','combo','multi'].includes(key)?'Параметры оружия':'Параметры выбранной атаки');
     }
     if(raw.dmg!=null&&raw.parts){
       const base=raw.dmg, baseFactor=factor('dmg');
@@ -121,11 +129,13 @@ export function equipmentStats(gear,catalog,facts,canFit){
       const terms=['dmg',...physical,...elemental].flatMap(k=>bonuses[k]||[]);
       row('dmg',base,total,terms,'Урон без крита');
       for(const [k,b,a,t] of split)row(k,b,a,t,'Вклад типов до сочетания стихий');
-      notes.push('Урон показан для базовой атаки до критов, мультивыстрела, статусов, брони цели и сочетания стихий. Для дробовика это урон одной дробины. Это не DPS.');
+      notes.push('Показан один тип попадания, без сложения основного и радиального урона. Без критов, мультивыстрела, статусов, брони цели и сочетания стихий. Это не DPS.');
     }
-    if(raw.modes?.length>1)notes.push('Другие режимы не смешиваются с базовой атакой: '+raw.modes.map(modeName).join(' · ')+'.');
+    if(referenceOnly)notes.push('Только справочная база: применение модов к этому режиму не подтверждено.');
+
   }
   if(mods.some(m=>m.state!=='Учтено'))notes.push('Числа включают только перечисленные вклады. Всё, что не вошло, раскрыто ниже по слотам.');
-  return {id:gear.id,label:pretty(item),rows,mods,notes,isBody,
-    missing:!Object.keys(raw).length,known:mods.filter(m=>m.terms.length>0).length};
+  return {id:gear.id,label:pretty(item),rows,mods,notes,isBody,referenceOnly,
+    attacks:attacks.map((a,i)=>modeName(a.name,i)),attackIndex:index,
+    missing:!Object.keys(data).length,known:mods.filter(m=>m.terms.length>0).length};
 }

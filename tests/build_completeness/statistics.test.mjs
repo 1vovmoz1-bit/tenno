@@ -52,3 +52,30 @@ test('absent equipment stats do not become zero and a new rank ceiling invalidat
   const s=setup('/Lotus/Unknown/NewRifle','Primary',[['Shotgun/WeaponDamageAmountMod',5,6]]);
   assert.equal(s.missing,true);assert.equal(s.known,0);assert.ok(!s.rows.some(r=>r.base===0));
 });
+
+test('WFCD attack modes are distinct: Acceltra impact with Serration; explosion is explicitly reference-only',()=>{
+  const id='/Lotus/Weapons/Tenno/LongGuns/SapientPrimary/SapientPrimaryWeapon', mod=base+'Rifle/WeaponDamageAmountMod';
+  const item={id,kind:'equipment',category:'Primary',group:'Primary',accepts:['rifle'],sockets:['exilus'],tags:[]};
+  const catalog=new Map([[id,item],[mod,{id:mod,kind:'mod',name_en:'Serration',group:'Primary',fits:'rifle',family:'serration',
+    requires:[],excludes:[],max_rank:10,base_drain:4,polarity:'madurai',socket:'normal'}]]);
+  const gear={id,slots:[{id:mod,rank:10}]};
+  const hit=equipmentStats(gear,catalog,facts,compatible), blast=equipmentStats(gear,catalog,facts,compatible,1);
+  assert.deepEqual(hit.attacks,['Попадание ракеты','Взрыв ракеты']);
+  assert.deepEqual([stat(hit,'dmg').base,stat(hit,'dmg').after],[35,92.75]);
+  assert.deepEqual([stat(blast,'dmg').base,stat(blast,'dmg').after,blast.known,blast.referenceOnly],[44,null,0,true]);
+  assert.equal(stat(blast,'multi'),undefined);
+  assert.equal(stat(blast,'puncture').base,35.2);
+});
+test('Lenz, Mutalist Cernos and Corinth never mix charge tiers, clouds, explosions or mode-specific crit',()=>{
+  const inspect=(id,i)=>{
+    const catalog=new Map([[id,{category:'Primary'}]]);
+    return equipmentStats({id,slots:[]},catalog,facts,()=>false,i);
+  };
+  const bow='/Lotus/Weapons/Corpus/Bow/Longbow/CrpBow', inf='/Lotus/Weapons/Infested/Bow/InfCernosBow/InfCernos';
+  assert.deepEqual([0,1,2].map(i=>stat(inspect(bow,i),'dmg').base),[50,10,660]);
+  assert.deepEqual([0,1,2].map(i=>stat(inspect(inf,i),'dmg').base),[205,410,5]);
+  assert.equal(stat(inspect('/Lotus/Weapons/Tenno/LongGuns/TnHeavyShotgun/TnHeavyShotgunGun',1),'crit').base,4);
+  const sparse={equipment:{'/lotus/test':{multi:3,attacks:[{name:'Normal Attack',crit:12},{name:'Radial Attack',dmg:5,parts:{heat:5}}]}},mods:{}};
+  const noLeak=equipmentStats({id:'/Lotus/Test',slots:[]},new Map(),sparse,()=>false,1);
+  assert.equal(stat(noLeak,'crit'),undefined);assert.equal(stat(noLeak,'multi'),undefined);
+});

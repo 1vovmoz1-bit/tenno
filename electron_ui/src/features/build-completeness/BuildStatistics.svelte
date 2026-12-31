@@ -12,9 +12,10 @@
   let {equipment,catalog,group=0}=$props();
   let modal=$state(), open=$state(false), tab=$state(0), facts=$state.raw(null), loadError=$state(false);
   let generation=0,request;
+  let attackById=$state({});
   const slots=$derived(equipment.reduce((n,g)=>n+g.slots.filter(s=>s.id).length,0));
-  const selected=$derived(facts&&equipment[group]&&catalog.has(equipment[group].id)?equipmentStats(equipment[group],catalog,facts,compatible):null);
-  const result=$derived(open&&facts&&equipment[tab]?(tab===group&&selected?selected:equipmentStats(equipment[tab],catalog,facts,compatible)):null);
+  const selected=$derived(facts&&equipment[group]&&catalog.has(equipment[group].id)?equipmentStats(equipment[group],catalog,facts,compatible,attackById[equipment[group].id]):null);
+  const result=$derived(open&&facts&&equipment[tab]?(tab===group&&selected?selected:equipmentStats(equipment[tab],catalog,facts,compatible,attackById[equipment[tab].id])):null);
   const groups=$derived(result?[...new Set(result.rows.map(r=>r.group))]:[]);
   const names={
     health:'Здоровье',shields:'Щиты',armor:'Броня',energy:'Энергия',sprint:'Спринт',
@@ -101,6 +102,7 @@
   </button>
   {#if selected}
     <div class="quick-head"><span>{selected.label}</span><small>база → с модами</small></div>
+    {#if selected.attacks.length}<small class="quick-mode">{selected.attacks[selected.attackIndex]}{selected.referenceOnly?' · только база':''}</small>{/if}
     {@render cards(highlights(selected,true),true,show)}
     <small class="quick-note" title={selected.notes.join('\n')}>{coverage(selected)}{selected.missing?' · нет базы':''}{selected.isBody&&equipment[group]?.setup?.rank==null?' · ранг 30*':''}{!selected.isBody&&selected.rows.some(r=>r.key==='dmg')?' · без крита':''}</small>
   {:else if equipment.length}
@@ -123,6 +125,16 @@
       {:else if !result}<p role="status">Загрузка характеристик…</p>
       {:else}
         <div class="title"><h3>{result.label}</h3><span>{coverage(result)}</span></div>
+        {#if result.attacks.length>1}
+          <label class="mode-picker">Режим атаки
+            <select aria-label="Режим атаки" value={result.attackIndex} onchange={e=>attackById[result.id]=Number(e.currentTarget.value)}>
+              {#each result.attacks as attack,i}<option value={i}>{attack}</option>{/each}
+            </select>
+          </label>
+        {:else if result.attacks.length}<p class="rank">{result.attacks[0]}</p>{/if}
+        {#if result.referenceOnly && !result.missing}
+          <p class="warn">Только справочная база. Для этого режима расчёт с модами не подтверждён: вместо результата показано «—».</p>
+        {/if}
         <p class="scope">База → с учтёнными модами. Выбери характеристику, чтобы увидеть, какой слот её меняет. Ауры других предметов, внешние усиления и эффекты по условию не прибавлены.</p>
         {#if result.missing}<p class="warn">Базовые характеристики этого точного варианта отсутствуют в справочнике. Эффекты модов доступны ниже.</p>{/if}
         {#if result.isBody && result.notes.length}<p class="rank">{result.notes.find(s=>s.startsWith('Ранг')||s.startsWith('База соответствует'))}</p>{/if}
@@ -131,7 +143,7 @@
           <p class="rank">Способности: вклад от нейтральных 100%, без пассивов и индивидуальных параметров умений.</p>
         {/if}
         {#if !result.isBody && result.rows.some(r=>r.key==='dmg')}
-          <p class="rank">Урон базовой атаки до критов и мультивыстрела. Для дробовика — одна дробина. Не DPS.</p>
+          <p class="rank">Урон одного попадания выбранного режима, до критов и мультивыстрела. Попадание и взрыв не суммируются. Не DPS.</p>
         {/if}
         {#key result.id}
         <div class="panels">
@@ -179,6 +191,7 @@
 </dialog>
 <style>
   .quick{flex:none;min-width:0;padding:5px;border:1px solid #ac92565e;border-radius:4px;background:linear-gradient(145deg,#172e30f5,#0b1c20d9)}
+  .quick-mode{display:block;color:#d9c18d;font-size:10px;overflow-wrap:anywhere;margin:2px 1px 5px}.mode-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;color:#d6c197;font-size:12px}.mode-picker select{min-width:0;max-width:100%;padding:5px 8px;color:#d4ede0;background:#192e30;border:1px solid #827350;border-radius:4px}
   .launcher{display:flex;align-items:center;text-align:left;gap:6px;width:100%;padding:2px 3px 4px;border:0;background:transparent;color:#e5cea0;cursor:pointer}
   .launcher:disabled{opacity:.55;cursor:default}.launcher .glyph{color:#9ed3bd;font-size:21px}.launcher b,.launcher small{display:block}.launcher b{font:650 13px/1.26 "Segoe UI",sans-serif}.launcher small{color:#b4c8c0;font-size:10px}.launcher i{margin-left:auto;font:23px/1 serif}
   .quick-head{display:flex;gap:3px;align-items:baseline;justify-content:space-between;margin:3px 1px 5px;color:#d7e6db;line-height:1.2;font-size:10px}.quick-head>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.quick-head small{color:#9cb7ab;font-size:9px;white-space:nowrap}

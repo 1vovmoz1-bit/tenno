@@ -27,7 +27,10 @@ const names = {
   'Single Pellet':'Одна дробина','Direct Hit':'Прямое попадание','AoE':'По области',
   'Incarnon Form Charged Shot':'Инкарнон: заряженный выстрел','Charged Shot Explosion':'Взрыв заряженного выстрела',
   'Sustained Fire':'Непрерывный огонь','Glass Explosion':'Взрыв стекла','Single Rocket Impact':'Попадание одной ракеты',
-  'Single Rocket Explosion':'Взрыв одной ракеты','Cluster Bomb Explosion':'Взрыв кассетной бомбы'
+  'Single Rocket Explosion':'Взрыв одной ракеты','Cluster Bomb Explosion':'Взрыв кассетной бомбы',
+  'Toxin Cloud':'Токсичное облако','Initial Blast':'Начальный взрыв','Bubble Collapse':'Схлопывание сферы',
+  'Air Burst Projectile':'Снаряд воздушного подрыва','Air Burst Explosion':'Воздушный подрыв',
+  'Charge Attack':'Заряженная атака','Secondary Fire':'Альтернативный огонь'
 };
 export const modeName = (name,i=0) => names[name] || `Атака ${i+1} · ${name}`;
 const fmt = new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});

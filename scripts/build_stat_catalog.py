@@ -70,18 +70,30 @@ def official_stats(row, directory):
     return result
 
 def project_weapon(row):
-    stats = select(row, WEAPON)
-    for k in ("crit","status"):
-        if k in stats: stats[k] = round(row["criticalChance" if k=="crit" else "procChance"] * 100,4)
-    for k in ("mag","reload","multi","speed","reach","combo"):
-        if stats.get(k) == 0: del stats[k]  # 0 often means not applicable (e.g. battery).
-    dmg=row.get("damage") or {}
-    parts={k:round(v,5) for k,v in dmg.items() if k != "total" and number(v) and v}
-    if not set(parts)-DAMAGE and number(dmg.get("total")) and dmg["total"]>0 and abs(sum(parts.values())-dmg["total"]) < max(.02, dmg["total"]*.0001):
-        stats["dmg"] = round(dmg["total"],5)
-        stats["parts"] = parts
+    # Magazine/reload/reach/combo are weapon fields. Crit, status, speed and
+    # damage belong to individual attacks, not the top-level WFCD aggregate.
+    stats = select(row, {k:v for k,v in WEAPON.items() if v in ("mag","reload","multi","reach","combo")})
+    stats = {k:v for k,v in stats.items() if v > 0}
     if row.get("type") == "Bow": stats["bow"] = True
-    stats["modes"] = [a["name"] for a in row.get("attacks",[]) if isinstance(a,dict) and a.get("name") and len(a["name"])<=100][:16]
+    attacks = []
+    for a in (row.get("attacks") or [])[:24]:
+        if not isinstance(a,dict) or not isinstance(a.get("name"),str) or not a["name"].strip(): continue
+        mode = {"name":a["name"].strip()[:100], **select(a,dict(crit_chance="crit",crit_mult="critMult",
+                                                                 status_chance="status",speed="speed"))}
+        d = a.get("damage")
+        if isinstance(d,dict) and d and all(k in DAMAGE and number(v) for k,v in d.items()):
+            # Never sum partial components, unknown damage types or two hit modes.
+            mode["parts"] = {k:round(v,5) for k,v in d.items() if v}
+            mode["dmg"] = round(sum(d.values()),5)
+        attacks.append(mode)
+    if not attacks and not row.get("attacks"):
+        # No attack-level evidence; do not pretend root-only stats are one hit.
+        # A named profile in the reference UI clearly distinguishes the fallback.
+        mode = {"name":"Base Profile"}
+        for k,dst in (("criticalChance","crit"),("criticalMultiplier","critMult"),("procChance","status"),("fireRate","speed")):
+            if number(row.get(k)): mode[dst] = round(row[k]*(100 if dst in ("crit","status") else 1),5)
+        if len(mode)>1: attacks.append(mode)
+    if attacks: stats["attacks"] = attacks
     return stats
 
 def project_mod(row):
