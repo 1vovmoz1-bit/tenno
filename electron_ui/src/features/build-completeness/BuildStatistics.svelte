@@ -7,7 +7,7 @@
 <script>
   import { tick } from 'svelte';
   import { compatible } from './model.mjs';
-  import { equipmentStats, labels, format, delta } from './statistics.mjs';
+  import { equipmentStats, loadoutCoverage, labels, format, delta } from './statistics.mjs';
   import { collectionName } from '../collection-crafting/labels.mjs';
   let {equipment,catalog,group=0}=$props();
   let modal=$state(), open=$state(false), tab=$state(0), facts=$state.raw(null), loadError=$state(false);
@@ -16,11 +16,14 @@
   const slots=$derived(equipment.reduce((n,g)=>n+g.slots.filter(s=>s.id).length,0));
   const selected=$derived(facts&&equipment[group]&&catalog.has(equipment[group].id)?equipmentStats(equipment[group],catalog,facts,compatible,attackById[equipment[group].id]):null);
   const result=$derived(open&&facts&&equipment[tab]?(tab===group&&selected?selected:equipmentStats(equipment[tab],catalog,facts,compatible,attackById[equipment[tab].id])):null);
+  const reports=$derived(open&&tab===-1&&facts?equipment.map((g,i)=>i===group&&selected?selected:
+    equipmentStats(g,catalog,facts,compatible,attackById[g.id])):[]);
+  const counted=$derived(loadoutCoverage(reports));
   const groups=$derived(result?[...new Set(result.rows.map(r=>r.group))]:[]);
   const names={
     health:'Здоровье',shields:'Щиты',armor:'Броня',energy:'Энергия',sprint:'Спринт',
     strength:'Сила',duration:'Длительность',radius:'Зона',efficiency:'Эффективность',
-    dmg:'Урон атаки',crit:'Крит. шанс',critMult:'Крит. множ.',status:'Статус',multi:'Мультивыстрел',
+    dmg:'Урон попадания',shot:'Выстрел без крита',meanShot:'Средний выстрел',crit:'Крит. шанс',critMult:'Крит. множ.',status:'Статус',multi:'Мультивыстрел',
     speed:'Скорость',reload:'Перезарядка',reach:'Дальность',combo:'Комбо',mag:'Магазин'
   };
   const art={
@@ -29,6 +32,7 @@
     strength:'M12 1 4 14h7l-1 9 10-14h-8Z',radius:'M12 3 21 12l-9 9-9-9Z M1 12h22M12 1v22',
     efficiency:'M12 2q-7 8-7 13a7 7 0 0 0 14 0q0-5-7-13Z M9 15h6',
     duration:'M6 2h12M6 22h12M7 3q0 5 5 9-5 4-5 9M17 3q0 5-5 9 5 4 5 9',
+    shot:'M2 7h11m-9 5h16M2 17h11M16 5l6 7-6 7',meanShot:'M2 18h20M4 14l5-5 4 3 6-7',
     dmg:'M3 20 18 5m-6-2 9-1-1 9M2 13l9 9',
     crit:'M12 2 15 9l7 3-7 3-3 7-3-7-7-3 7-3Z',status:'M12 2v6m0 8v6M2 12h6m8 0h6M5 5l4 4m6 6 4 4M19 5l-4 4m-6 6-4 4',
     multi:'M5 3 7 20M12 2v20M19 3l-2 17',speed:'M4 19 12 4l8 15M8 19l4-8 4 8',
@@ -39,8 +43,8 @@
     if(!report)return [];
     const pick=report.isBody?(compact?['health','strength','shields','armor','radius','efficiency','sprint']:
       ['health','shields','armor','strength','radius','efficiency','duration','energy','sprint']):
-      (compact?['dmg','crit','status','multi','speed','reach','critMult']:
-      ['dmg','crit','status','multi','speed','reload','reach','critMult','combo']);
+      (compact?['meanShot','dmg','crit','multi','status','speed','reach','critMult']:
+      ['dmg','shot','meanShot','crit','multi','status','speed','reload','reach','critMult','combo']);
     const rows=pick.map(k=>report.rows.find(r=>r.key===k)).filter(Boolean);
     return rows.slice(0,compact?4:6);
   }
@@ -71,7 +75,7 @@
   }
   async function show(key){
     if(!equipment.length)return;
-    const token=++generation;tab=Math.min(group,equipment.length-1);loadError=false;open=true;
+    const token=++generation;tab=typeof key==='string'?Math.min(group,equipment.length-1):-1;loadError=false;open=true;
     await tick();if(token!==generation||!modal)return;
     if(!modal.open)modal.showModal();
     await ensureFacts();
@@ -104,7 +108,7 @@
     <div class="quick-head"><span>{selected.label}</span><small>база → с модами</small></div>
     {#if selected.attacks.length}<small class="quick-mode">{selected.attacks[selected.attackIndex]}{selected.referenceOnly?' · только база':''}</small>{/if}
     {@render cards(highlights(selected,true),true,show)}
-    <small class="quick-note" title={selected.notes.join('\n')}>{coverage(selected)}{selected.missing?' · нет базы':''}{selected.isBody&&equipment[group]?.setup?.rank==null?' · ранг 30*':''}{!selected.isBody&&selected.rows.some(r=>r.key==='dmg')?' · без крита':''}</small>
+    <small class="quick-note" title={selected.notes.join('\n')}>{coverage(selected)}{selected.missing?' · нет базы':''}{selected.isBody&&equipment[group]?.setup?.rank==null?' · ранг 30*':''}{selected.rows.some(r=>r.key==='meanShot')?' · до защиты цели':!selected.isBody&&selected.rows.some(r=>r.key==='dmg')?' · без крита':''}</small>
   {:else if equipment.length}
     <small class="quick-note">{loadError?'Справочник недоступен. Открой обзор для повтора.':'Читаю характеристики…'}</small>
   {/if}
@@ -117,11 +121,32 @@
     </div>
     <div class="inner">
       <nav aria-label="Снаряжение в билде">
+        <button aria-pressed={tab===-1} onclick={()=>tab=-1}>Весь комплект</button>
         {#each equipment as g,i}
           <button aria-pressed={i===tab} onclick={()=>tab=i}>{collectionName(catalog.get(g.id))}</button>
         {/each}
       </nav>
       {#if loadError}<p role="status">Не удалось прочитать локальный справочник. <button onclick={ensureFacts}>Повторить</button></p>
+      {:else if tab===-1&&facts}
+        <section class="loadout" aria-label="Обзор всего комплекта">
+          <div class="title"><h3>Весь комплект</h3><span>Предметов: {reports.length} · занято слотов: {counted.total}</span></div>
+          <div class="coverage-strip" aria-label="Покрытие модов"><span>Учтено <b>{counted.full}</b></span><span>Частично <b>{counted.partial}</b></span><span>Вне расчёта <b>{counted.unmodeled}</b></span></div>
+          <p class="scope">Показатели каждого предмета рассчитаны отдельно для выбранного режима. Нажми на предмет, чтобы увидеть вклад по слотам.</p>
+          <div class="gear-list">
+            {#each reports as r,i}
+              {@const choices=highlights(r,false)}
+              {@const preview=choices.find(v=>mood(v)==='changed'&&v.key==='meanShot')||choices.find(v=>mood(v)==='changed')||choices.find(v=>v.key==='meanShot')||choices[0]}
+              <button class="gear-card" onclick={()=>tab=i}>
+                <span class="gear-head"><strong>{collectionName(catalog.get(equipment[i].id))}</strong><i aria-hidden="true">›</i></span>
+                <small>{r.isBody?'Живучесть и движение':r.attacks[r.attackIndex]||'Нет профиля атаки'}</small>
+                {#if preview}<span class="gear-stat" data-tone={mood(preview)}>{preview.label}<b>{format(preview.base,preview.unit)} → {format(preview.after,preview.unit)}</b></span>
+                {:else}<span class="gear-stat">Нет подтверждённых базовых значений</span>{/if}
+                <small>{r.referenceOnly&&!r.missing?'Только справочная база · ':''}{coverage(r)}</small>
+              </button>
+            {/each}
+          </div>
+          <p class="rank">Общего DPS у комплекта нет: урон оружия не складывается с характеристиками варфрейма. Ауры других предметов, пассивы и эффекты по условию не активированы.</p>
+        </section>
       {:else if !result}<p role="status">Загрузка характеристик…</p>
       {:else}
         <div class="title"><h3>{result.label}</h3><span>{coverage(result)}</span></div>
@@ -143,7 +168,9 @@
           <p class="rank">Способности: вклад от нейтральных 100%, без пассивов и индивидуальных параметров умений.</p>
         {/if}
         {#if !result.isBody && result.rows.some(r=>r.key==='dmg')}
-          <p class="rank">Урон одного попадания выбранного режима, до критов и мультивыстрела. Попадание и взрыв не суммируются. Не DPS.</p>
+          {#if result.rows.some(r=>r.key==='shot')}
+            <p class="rank">Попадание: один снаряд. Выстрел: все снаряды попали в корпус до падения урона. Среднее учитывает шанс крита, но не статусы и защиту цели. Не DPS.</p>
+          {:else}<p class="rank">Урон одного попадания выбранного режима, до критов и мультивыстрела. Попадание и взрыв не суммируются. Не DPS.</p>{/if}
         {/if}
         {#key result.id}
         <div class="panels">
@@ -190,6 +217,9 @@
   {/if}
 </dialog>
 <style>
+  .coverage-strip{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.coverage-strip span{display:inline-flex;align-items:center;gap:8px;padding:4px 8px;border:1px solid #718a7663;border-radius:4px;color:#afd7c4;font-size:12px}.coverage-strip span:nth-child(2){color:#e0c58f}.coverage-strip span:last-child{color:#bdc6c3}
+  .gear-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:7px;margin:9px 0}
+  .gear-card{display:flex;gap:4px;flex-direction:column;text-align:left;min-width:0;padding:10px;border:1px solid #8a795358;border-radius:4px;background:linear-gradient(130deg,#213936,#142527);color:#e8d4a9;cursor:pointer}.gear-card:hover{border-color:#b6a070}.gear-head,.gear-stat{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px}.gear-head i{font:18px/1 serif}.gear-card small,.gear-stat{font-size:11px;color:#b5c9bf}.gear-stat{margin:4px 0}.gear-stat b{color:#b4d7c6;white-space:nowrap}.gear-stat[data-tone=changed] b{color:#edc77e}.gear-stat[data-tone=unknown] b{color:#abb2ad}
   .quick{flex:none;min-width:0;padding:5px;border:1px solid #ac92565e;border-radius:4px;background:linear-gradient(145deg,#172e30f5,#0b1c20d9)}
   .quick-mode{display:block;color:#d9c18d;font-size:10px;overflow-wrap:anywhere;margin:2px 1px 5px}.mode-picker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0;color:#d6c197;font-size:12px}.mode-picker select{min-width:0;max-width:100%;padding:5px 8px;color:#d4ede0;background:#192e30;border:1px solid #827350;border-radius:4px}
   .launcher{display:flex;align-items:center;text-align:left;gap:6px;width:100%;padding:2px 3px 4px;border:0;background:transparent;color:#e5cea0;cursor:pointer}

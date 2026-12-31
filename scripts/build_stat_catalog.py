@@ -69,6 +69,29 @@ def official_stats(row, directory):
             result[BODY[fields[label]]] = int(b[1])
     return result
 
+# The first hitscan attack of these exact, ordinary firearms is a discrete
+# projectile. Do not extrapolate to held beams, spooling/pellet ramps, a
+# Kuva progenitor roll, burst sequences, alternate modes or explosions.
+SHOT_PROFILES = {
+    "Hek","Vaykor Hek","Mk1-Strun","Strun","Strun Wraith","Strun Prime","Corinth","Corinth Prime",
+    "Mk1-Braton","Braton","Braton Vandal","Braton Prime","Baza","Baza Prime","Karak","Karak Wraith",
+    "Grakata","Prisma Grakata","Lato","Lato Prime","Lato Vandal","Lex","Lex Prime",
+}
+
+def discrete_shot(row, attack, mode):
+    # WFCD root totalDamage for these profiles is BEFORE pellet count.
+    # Require independent matching fields, never divide or multiply an
+    # ambiguous weapon-level damage sum to manufacture a missing attack.
+    n = row.get("multishot")
+    return (row.get("name") in SHOT_PROFILES and row.get("category") in ("Primary","Secondary")
+            and row.get("trigger") in ("Auto","Semi") and mode.get("name") in ("Normal Attack","Buckshot")
+            and attack.get("shot_type") == "Hit-Scan" and number(n) and n >= 1 and int(n) == n
+            and all(number(row.get(k)) for k in ("totalDamage","criticalChance","criticalMultiplier"))
+            and all(number(mode.get(k)) for k in ("dmg","crit","critMult"))
+            and mode["dmg"] > 0 and math.isclose(mode["dmg"],row["totalDamage"],abs_tol=.001)
+            and math.isclose(mode["crit"],100*row["criticalChance"],abs_tol=.01)
+            and math.isclose(mode["critMult"],row["criticalMultiplier"],abs_tol=.001))
+
 def project_weapon(row):
     # Magazine/reload/reach/combo are weapon fields. Crit, status, speed and
     # damage belong to individual attacks, not the top-level WFCD aggregate.
@@ -85,6 +108,7 @@ def project_weapon(row):
             # Never sum partial components, unknown damage types or two hit modes.
             mode["parts"] = {k:round(v,5) for k,v in d.items() if v}
             mode["dmg"] = round(sum(d.values()),5)
+        if not attacks and a is row["attacks"][0] and discrete_shot(row,a,mode): mode["discreteShot"] = True
         attacks.append(mode)
     if not attacks and not row.get("attacks"):
         # No attack-level evidence; do not pretend root-only stats are one hit.

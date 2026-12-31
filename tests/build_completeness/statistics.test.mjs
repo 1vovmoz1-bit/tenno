@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {equipmentStats} from '../../electron_ui/src/features/build-completeness/statistics.mjs';
+import {equipmentStats,loadoutCoverage} from '../../electron_ui/src/features/build-completeness/statistics.mjs';
 import {compatible} from '../../electron_ui/src/features/build-completeness/model.mjs';
 const facts=JSON.parse(readFileSync(new URL('../../electron_ui/src/features/build-completeness/stat-catalog.json',import.meta.url)));
 const base='/Lotus/Upgrades/Mods/', frame='/Lotus/Powersuits/Excalibur/Excalibur',hek='/Lotus/Weapons/Tenno/Shotgun/QuadShotgun';
@@ -78,4 +78,37 @@ test('Lenz, Mutalist Cernos and Corinth never mix charge tiers, clouds, explosio
   const sparse={equipment:{'/lotus/test':{multi:3,attacks:[{name:'Normal Attack',crit:12},{name:'Radial Attack',dmg:5,parts:{heat:5}}]}},mods:{}};
   const noLeak=equipmentStats({id:'/Lotus/Test',slots:[]},new Map(),sparse,()=>false,1);
   assert.equal(stat(noLeak,'crit'),undefined);assert.equal(stat(noLeak,'multi'),undefined);
+});
+
+test('Hek discrete pull matches independent unmodded reference, not a second application of pellet count',()=>{
+  const s=setup(hek,'Primary',[]);
+  assert.deepEqual(['dmg','multi','shot','meanShot'].map(k=>stat(s,k).base),[75,7,525,577.5]);
+  assert.equal(stat(s,'meanShot').after,577.5);
+  const a=setup(hek,'Primary',[['Shotgun/WeaponDamageAmountMod',5,5],
+    ['Shotgun/WeaponFireIterationsSPMod',10,10]]);
+  assert.ok(Math.abs(stat(a,'shot').after-2094.75)<1e-8);
+  assert.ok(Math.abs(stat(a,'meanShot').after-2304.225)<1e-8);
+  assert.deepEqual(stat(a,'meanShot').terms.map(t=>t.i),[0,1]);
+  assert.deepEqual(loadoutCoverage([s,a]),{full:1,partial:1,unmodeled:0,total:2});
+});
+test('refuse aggregate for held beam named Normal Attack, alternate attack, unmarked or high-tier crit',()=>{
+  const inspect=(id,i=0)=>equipmentStats({id,slots:[]},new Map([[id,{category:'Primary'}]]),facts,()=>false,i);
+  const held='/Lotus/Weapons/ClanTech/Chemical/FlameThrower';
+  assert.ok(facts.equipment[held.toLowerCase()]?.attacks?.some(a=>a.name==='Normal Attack'));
+  assert.equal(stat(inspect(held),'shot'),undefined);
+  const rifle='/Lotus/Weapons/Tenno/Rifle/Rifle';
+  assert.ok(stat(inspect(rifle),'shot'));assert.equal(stat(inspect(rifle,1),'shot'),undefined);
+  const sample=structuredClone(facts.equipment[hek.toLowerCase()]);
+  sample.attacks[0].crit=120;
+  const r=equipmentStats({id:hek,slots:[]},new Map([[hek,{category:'Primary'}]]),
+    {equipment:{[hek.toLowerCase()]:sample},mods:{}},()=>false);
+  assert.equal(stat(r,'shot').after,525);assert.equal(stat(r,'meanShot').after,null);
+  assert.match(stat(r,'meanShot').note,/100%/);
+});
+test('whole loadout coverage partitions slots: no owner, condition or missing intermediate base is silently counted',()=>{
+  const a=setup(frame,'Warframes',[[vitality,10,10],[intensify,5,5],['Unknown',0,1]],12);
+  assert.deepEqual(loadoutCoverage([a]),{full:1,partial:1,unmodeled:1,total:3});
+  assert.equal(stat(a,'health').after,null);assert.equal(a.mods[0].partial,true);
+  assert.deepEqual(loadoutCoverage([]),{full:0,partial:0,unmodeled:0,total:0});
+  assert.equal(Object.values(facts.equipment).flatMap(x=>x.attacks||[]).filter(a=>a.discreteShot).length,23);
 });
