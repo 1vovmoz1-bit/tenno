@@ -4,7 +4,7 @@
   import {collectionName} from './collection-crafting/labels.mjs';
   import {createCollectionAdapter} from './collection-crafting/adapter.mjs';
   import RelicPlanner from './relic-planner-v2/RelicPlanner.svelte';
-  import {relicName} from './relic-planner-v2/planner.mjs';
+  import {selectedSource} from './relic-planner-v2/selected-source.mjs';
   import {relicFeed} from './relic-planner-v2/prices.mjs';
   import {call, collectionReader, preferences, reserveNeeds} from './planning-bridge.mjs';
 
@@ -16,7 +16,7 @@
   let preview = $state.raw(null);
   let dialog = $state();
   let relics = $state.raw(null);
-  let selection = $state('');
+  let sourceState = $state.raw({id:'',busy:false,error:''});
   let stock = null;
   let storage;
   try { storage = window.localStorage; } catch { /* read-only profile */ }
@@ -71,28 +71,30 @@
       return;
     }
     relics = {...data,wanted:wishes.values};
-    if (!data.keys[selection]) selection = Object.keys(data.missing)[0] || Object.keys(data.keys)[0] || '';
   }, text => message = text);
 
-  async function refresh() {
-    busy = true;
-    message = '';
-    try {
-      const key = relics?.keys[selection];
-      if (key) {
-        const payload = await call('relic_contents', {key});
-        if (!payload?.rewards?.length) message = 'Не удалось загрузить награды. Попробуй позже.';
-      }
-      await feed.refresh();
-    } catch (error) { message = error.message; }
-    finally { busy = false; }
-  }
-
+  const source = selectedSource({
+    async readTable(id) {
+      // The public guide endpoint reads the exact WFCD table for all grades.
+      // Its revision event refreshes the planner; browsing never schedules WFM.
+      const data = await call('item_database', {guide_only:true,guide_relic:id});
+      if (!data?.tables?.some(t => t.rewards?.length)) throw new Error('Источник не вернул награды этой реликвии.');
+    },
+    async readPrices(id) {
+      const key = relics?.keys?.[id];
+      if (!key) throw new Error('Этой реликвии уже нет в снимке инвентаря.');
+      const data = await call('relic_contents', {key});
+      if (!data?.rewards?.length) throw new Error('Не удалось получить награды этой реликвии.');
+      await feed.refresh(true);
+    },
+    report: state => {sourceState=state;}
+  });
+  async function refresh() {message=''; await feed.refresh();}
   onMount(() => {
     if (collection) return reader.close;
     const off = window.tenno.onBackend(feed.receive);
     feed.refresh();
-    return () => { feed.close(); off(); };
+    return () => { source.close(); feed.close(); off(); };
   });
 </script>
 
@@ -119,20 +121,8 @@
       </div>
     </dialog>
   {:else if relics}
-    <RelicPlanner snapshot={relics} onwanted={wishes.save}>
-      {#snippet controls()}
-        <div class="sources">
-          {#if selection}
-            <select aria-label="Обновить награды реликвии" bind:value={selection} disabled={busy}>
-              {#each Object.keys(relics.keys) as id}
-                <option value={id}>{relicName({id})}{relics.missing[id]?' · нет таблицы':''}</option>
-              {/each}
-            </select>
-          {/if}
-          <button onclick={refresh} disabled={busy}>{busy?'Обновляю…':selection?'Обновить награды и цены':'Обновить'}</button>
-        </div>
-      {/snippet}
-    </RelicPlanner>
+    <RelicPlanner snapshot={relics} onwanted={wishes.save} {sourceState}
+      onselect={(id,mode) => source.select(id,mode)} onrefresh={refresh}/>
   {:else if message}
     <button onclick={refresh} disabled={busy}>Повторить</button>
   {:else}
@@ -161,10 +151,7 @@
   .planning-host :global(.panes),.planning-host :global(.rp .body) {padding:0 0 6px}
   .planning-host :global(.panes>section) {background:var(--tt-slate);border-color:#9c865a88}
   .planning-host :global(.balance strong) {font:24px Cambria,serif}
-  .sources,.actions {display:flex;align-items:center;gap:8px;justify-content:flex-end}
-  .sources select,.sources button {font:13px var(--tt-ui);padding:7px 10px;min-height:34px;background:#10252d;border:1px solid #576764;border-radius:3px;color:var(--tt-paper);width:auto}
-  .sources button {color:var(--tt-gold);border-color:#a98c5d}
-  .sources button:hover {background:#294240}
+  .actions {display:flex;align-items:center;gap:8px;justify-content:flex-end}
   dialog {width:min(490px,90vw);border:1px solid #b59862;border-radius:5px;background:var(--tt-slate),#10212a;color:var(--tt-paper);padding:24px;box-shadow:0 16px 70px #000b}
   dialog::backdrop {background:#050e14bd}
   dialog h2 {margin:0;color:var(--tt-heading);font:24px var(--tt-serif)}

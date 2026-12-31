@@ -189,6 +189,16 @@ def _clean_rewards(value):
     return result
 
 
+def matches_table_identity(data, tier: str, code: str) -> bool:
+    # Live WFCD files use "name" (e.g. {"tier": "Lith", "name": "Z1"}).
+    # Historic cache rows may omit these fields or use "relicName". Reject
+    # every explicit mismatch, including a conflict between the two schemas.
+    return isinstance(data, dict) and all(
+        key not in data or (isinstance(data[key], str) and data[key].casefold() == value.casefold())
+        for key, value in (("tier", tier), ("name", code), ("relicName", code))
+    )
+
+
 def parse_response(data: dict, *, state: str | None) -> dict:
     if not isinstance(data, dict):
         raise ValueError('Некорректные данные наград')
@@ -224,7 +234,8 @@ def get_relic_contents(name: str, game_ref: str = '', *, directory: Path = CACHE
     cached = None
     try:
         cached = json.loads(path.read_text(encoding='utf-8'))
-        if not isinstance(cached, dict):cached = None
+        if not matches_table_identity(cached, ident['tier'], ident['code']):
+            cached = None
     except (OSError, ValueError, UnicodeError):
         pass
     changed = False
@@ -238,10 +249,8 @@ def get_relic_contents(name: str, game_ref: str = '', *, directory: Path = CACHE
             payload = json.loads(raw)
             if not isinstance(payload,dict):raise ValueError('Неверный формат таблицы')
             # Guard against CDN mixes: don't accept another relic's rewards.
-            if payload.get('tier') and str(payload['tier']).casefold()!=ident['tier'].casefold():
-                raise ValueError('Несовпадение серии реликвии')
-            if payload.get('relicName') and str(payload['relicName']).casefold()!=ident['code'].casefold():
-                raise ValueError('Несовпадение номера реликвии')
+            if not matches_table_identity(payload, ident['tier'], ident['code']):
+                raise ValueError('Несовпадение серии или номера реликвии')
             if not isinstance(payload.get('rewards'),(list,dict)):
                 raise ValueError('В ответе нет таблицы наград')
             directory.mkdir(parents=True,exist_ok=True)

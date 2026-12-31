@@ -55,6 +55,21 @@ class RelicTests(unittest.TestCase):
                 rc.get_relic_contents('Axi A13 Intact',directory=Path(temp),
                     opener=lambda *_args,**_kw:MockResponse(json.dumps(row).encode()))
 
+    def test_real_wfcd_name_field_rejects_wrong_origin_in_network_and_old_cache(self):
+        def data(code, **extra):
+            return json.dumps(dict(tier='Lith', name=code, rewards={'Intact':[
+                {'itemName':'Zephyr Prime Systems Blueprint','chance':2}]}, **extra)).encode()
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/'Lith_Z1.json'
+            path.write_bytes(data('Z2'))
+            def get(*args, **kwargs):
+                return MockResponse(data('Z1', relicName='Z2'))
+            with self.assertRaisesRegex(ValueError, 'недоступна'):
+                rc.get_relic_contents('Lith Z1 Intact', directory=path.parent, opener=get)
+            result=rc.get_relic_contents('Lith Z1 Intact', directory=path.parent,
+                opener=lambda *a, **k: MockResponse(data('Z1')))
+            self.assertEqual(result['rewards'][0]['chance'], 2)
+
     def test_bridge_rejects_non_relic(self):
         eng=Engine.__new__(Engine)
         eng._item=lambda key: SimpleNamespace(name='Khra',game_ref='/Lotus/Upgrades/Mods/Other',source='Upgrades',slug='',key=key)

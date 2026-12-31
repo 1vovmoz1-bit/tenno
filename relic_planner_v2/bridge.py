@@ -65,10 +65,7 @@ def _cached_tables(labels):
             data = json.loads(raw)
         except (OSError, ValueError, RecursionError):
             continue
-        if not isinstance(data, dict) or any(
-            str(data.get(field, expected)).casefold() != expected.casefold()
-            for field, expected in (("tier", tier), ("relicName", code))
-        ):
+        if not relic_contents.matches_table_identity(data, tier, code):
             continue
         for state in relic_contents.STATES:
             rows = relic_contents.parse_response(data, state=state)["rewards"]
