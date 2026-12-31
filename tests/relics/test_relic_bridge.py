@@ -39,8 +39,8 @@ class RelicBridgeTests(unittest.TestCase):
         engine._catalog_stamp = None
         engine.stopping = threading.Event()
         engine.relic_events = queue.Queue()
-        engine._init_relic_settings()
         engine.relic_roi = DEFAULT_ROI
+        engine._init_relic_settings()
         engine.catalog, engine.market_by_slug, engine.orders = [], {}, []
         engine.relic_prices = Mock()
         engine.relic_prices.snapshot.return_value = {'sell':17, 'status':'fresh'}
@@ -71,6 +71,45 @@ class RelicBridgeTests(unittest.TestCase):
         self.assertEqual(monitor.return_value.start.call_count,2)
         new.relic_auto({'enabled':False})
         self.assertFalse(self.engine()._relic_status()['enabled'])
+
+    def test_calibration_survives_restart_and_auto_switches(self):
+        roi = [.12, .41, .83, .51]
+        engine = self.engine()
+        self.assertEqual(engine.relic_roi_set({'roi': roi})['roi'], roi)
+        restarted = self.engine()
+        self.assertEqual(list(restarted.relic_roi), roi)
+        self.assertEqual(restarted._relic_status()['roi'], roi)
+        self.assertFalse(restarted._relic_wanted)
+        restarted.relic_auto({'enabled': True})
+        self.assertEqual(self.engine()._relic_status()['roi'], roi)
+        restarted.relic_auto({'enabled': False})
+        self.assertEqual(self.engine()._relic_status()['roi'], roi)
+        restarted.relic_roi_set({'roi': list(DEFAULT_ROI)})
+        self.assertEqual(self.engine().relic_roi, DEFAULT_ROI)
+
+    def test_legacy_or_corrupt_calibration_does_not_override_opt_in(self):
+        path = self.root / 'relic-auto.json'
+        for fields, enabled in (({'enabled': True}, True), ({'enabled': True, 'roi': [1, 0, .5, 1]}, True),
+                                ({'enabled': True, 'roi': '0011'}, True), ([], False)):
+            with self.subTest(fields=fields):
+                path.write_text(json.dumps(fields), encoding='utf-8')
+                engine = self.engine()
+                self.assertEqual(engine.relic_roi, DEFAULT_ROI)
+                self.assertEqual(engine._relic_wanted, enabled)
+        path.write_text('{broken', encoding='utf-8')
+        self.assertEqual(self.engine()._relic_status()['roi'], list(DEFAULT_ROI))
+
+    def test_invalid_or_unwritable_calibration_leaves_last_good_value(self):
+        engine = self.engine()
+        roi = [.12, .41, .83, .51]
+        engine.relic_roi_set({'roi': roi})
+        for bad in ([0, 0, .2, .8], [0, 0, float('nan'), 1], [False, 0, 1, 1], '0011', [0, .4, 1]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                engine.relic_roi_set({'roi': bad})
+        with patch.object(Path, 'replace', side_effect=OSError('read only')), self.assertRaises(ValueError):
+            engine.relic_roi_set({'roi': list(DEFAULT_ROI)})
+        self.assertEqual(list(engine.relic_roi), roi)
+        self.assertEqual(list(self.engine().relic_roi), roi)
 
     def test_failed_catalog_and_missing_language_have_distinct_status(self):
         engine = self.engine()

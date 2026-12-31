@@ -2,8 +2,10 @@
 // revision-pinned fact table. Quantities, ownership, prices and capacity are
 // deliberately not inputs to a theoretical loadout comparison.
 import {bleedMods, normalized, perImpact, chanceTier, fulminMode, fulmin, hasteSource} from './combat-effects.mjs';
+import {molecularPrime,primeGroup} from './nova-prime.mjs';
 import {modeName} from '../../catalog-combat.mjs';
 export const labels={
+  primeWaveRadius:['Конечный радиус волны',' м'],primeSlow:['Замедление · нажатие','%'],primeSpeed:['Ускорение · удержание','%'],
   health:['Здоровье',''],shields:['Щиты',''],armor:['Броня',''],energy:['Энергия',''],sprint:['Спринт','×'],
   strength:['Сила способностей','%'],duration:['Длительность','%'],radius:['Зона поражения','%'],efficiency:['Энергоэффективность','%'],
   crit:['Шанс критического удара','%'],critMult:['Критический множитель','×'],status:['Шанс статуса','%'],
@@ -111,6 +113,7 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
       note:note||(referenceOnly?'Справочная база: расчёт модов для этого режима не подтверждён.':
         !Number.isFinite(after)?'Не подтверждено исходное значение для выбранного ранга или режима.':'')});
   };
+  let prime=null;
   if(isBody){
     for(const key of body){
       if(raw[key]==null&&!bonuses[key])continue;
@@ -128,7 +131,9 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
         row(key,100,after,undefined,'Способности · вклад модов',
           key==='efficiency'&&val!==after?'До ограничения: '+format(val,'%'):'');
       }
-      notes.push('Множители способностей рассчитаны от 100%. Пассивы варфрейма, стоимость поддержания и индивидуальные характеристики умений не моделируются.');
+      prime=molecularPrime(gear,data,rows,mods,context.primeChoice);
+      if(prime)for(const r of prime.rows)row(r.key,r.base,r.after,r.terms,primeGroup,r.note);
+      notes.push('Множители способностей рассчитаны от 100%. Пассивы, арканы и внешние усиления не включены.');
     }
     notes.push(knownRank==null?'Ранг не задан: для сравнения показан ранг 30, настройки билда не меняются.':
       'База соответствует рангу '+knownRank+'. Нет подтверждённых данных для ранга — нет числового итога.');
@@ -243,7 +248,7 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
     }
   }
   if(mods.some(m=>m.state!=='Учтено'))notes.push('Числа включают только перечисленные вклады. Всё, что не вошло, раскрыто ниже по слотам.');
-  return {id:gear.id,label:pretty(item),rows,mods,notes,isBody,referenceOnly,modeId,
+  return {id:gear.id,label:pretty(item),rows,mods,notes,isBody,prime,referenceOnly,modeId,
     attacks:attacks.map((a,i)=>modeName(a.name,i)),attackIndex:index,
     missing:!Object.keys(data).length,known:mods.filter(m=>m.terms.length>0).length};
 }
@@ -265,7 +270,7 @@ export function loadoutCoverage(reports){
 export function loadoutStats(equipment,catalog,facts,canFit,attackById={},scenario={}){
   const gear=list(equipment),reports=new Array(gear.length);
   const calc=(g,ctx)=>equipmentStats(g,catalog,facts,canFit,attackById[g.id],ctx);
-  for(const [i,g] of gear.entries())if(catalog.get(g.id)?.category==='Warframes')reports[i]=calc(g,{});
+  for(const [i,g] of gear.entries())if(catalog.get(g.id)?.category==='Warframes')reports[i]=calc(g,{primeChoice:scenario.primeChoice});
   const source=hasteSource(gear,reports,facts,catalog);
   const modes=gear.map(g=>{
     if(normalized(g.id)!==fulmin||!catalog.has(g.id))return null;

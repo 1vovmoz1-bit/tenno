@@ -5,6 +5,7 @@
   const readFacts=()=>factsPromise??=(import('./stat-catalog.json').then(m=>m.default).catch(e=>{factsPromise=null;throw e;}));
 </script>
 <script>
+  import { primeGroup } from './nova-prime.mjs';
   import { tick } from 'svelte';
   import { compatible } from './model.mjs';
   import { loadoutStats, labels, format, delta } from './statistics.mjs';
@@ -14,18 +15,23 @@
   let generation=0,request;
   let attackById=$state({});
   let haste=$state(false), closeRange=$state(false);
-  const loadout=$derived(facts && equipment.length ? loadoutStats(equipment,catalog,facts,compatible,attackById,{haste,closeRange}) : null);
+  // Key the temporary native-slot assumption to this exact gear object and ID;
+  // opening a different saved/imported draft must never inherit it.
+  let primeChoice=$state.raw(null);
+  function choosePrime(gear,slot){primeChoice={gear,id:gear.id,slot}}
+  const loadout=$derived(facts && equipment.length ? loadoutStats(equipment,catalog,facts,compatible,attackById,{haste,closeRange,primeChoice}) : null);
   const selected=$derived(loadout?.reports[group] ?? null);
   const result=$derived(open ? loadout?.reports[tab] : null);
   const reports=$derived(loadout?.reports ?? []);
   const counted=$derived(loadout?.coverage);
-  const groups=$derived(result?[...new Set(result.rows.map(r=>r.group))]:[]);
+  const groups=$derived(result?[...new Set([...result.rows.map(r=>r.group),...(result.prime?[primeGroup]:[])])]:[]);
   const liveGroups=$derived.by(()=>{
     const map=new Map();
     for(const row of selected?.rows ?? []){
       if(!map.has(row.group))map.set(row.group,[]);
       map.get(row.group).push(row);
     }
+    if(selected?.prime&&!map.has(primeGroup))map.set(primeGroup,[]);
     return [...map];
   });
   const statText=(value,unit)=>value==null?'Нет данных':format(value,unit);
@@ -101,6 +107,16 @@
     {/each}
   </div>
 {/snippet}
+{#snippet primeControls(report,gear)}
+  <label class="prime-control">Слот 4
+    <select aria-label="Четвёртая способность Новы" value={report.prime.slot} onchange={e=>choosePrime(gear,e.currentTarget.value)}>
+      <option value="unknown">Не указано</option>
+      <option value="native">Штатная способность</option>
+      <option value="replaced">Замена Гельминта</option>
+    </select>
+  </label>
+  <p class="prime-scope">{report.prime.reason || 'Ранг способности 3. Только моды билда, без внешних усилений.'}</p>
+{/snippet}
 {#snippet scenarioControls()}
   {#if loadout?.scenario?.hasteAvailable || loadout?.scenario?.closeRangeAvailable}
     <details class="conditions">
@@ -139,6 +155,7 @@
       {#each liveGroups as [heading,rows] (heading)}
         <section class="live-group" aria-label={heading}>
           <h4><i aria-hidden="true"></i>{heading}</h4>
+          {#if heading===primeGroup && selected.prime}{@render primeControls(selected,equipment[group])}{/if}
           {#each rows as r (r.key)}
             <button type="button" class="live-row" data-stat={r.key} data-tone={mood(r)} onclick={()=>show(r.key)}
               aria-label={r.label+' · база '+statText(r.base,r.unit)+' · в билде '+statText(r.after,r.unit)+' · открыть расчёт'}>
@@ -208,7 +225,7 @@
         {#if result.isBody && result.notes.length}<p class="rank">{result.notes.find(s=>s.startsWith('Ранг')||s.startsWith('База соответствует'))}</p>{/if}
         {@render cards(highlights(result),reveal)}
         {#if result.notes.some(s=>s.startsWith('Множители'))}
-          <p class="rank">Способности: вклад от нейтральных 100%, без пассивов и индивидуальных параметров умений.</p>
+          <p class="rank">Общие параметры способностей показывают вклад модов от базовых 100%. Пассивы и внешние усиления не включены.</p>
         {/if}
         {#if !result.isBody && result.rows.some(r=>r.key==='dmg')}
           {#if result.rows.some(r=>r.key==='shot')}
@@ -220,6 +237,7 @@
           {#each groups as section}
             <details class="stat-group">
               <summary class="group-head"><span class="group-symbol" aria-hidden="true">◇</span><span>{section}</span><small>{result.rows.filter(r=>r.group===section).length} хар.</small></summary>
+              {#if section===primeGroup && result.prime}{@render primeControls(result,equipment[tab])}{/if}
               {#each result.rows.filter(r=>r.group===section) as r}
                 <details class="stat-row" data-stat={r.key} data-tone={mood(r)}>
                   <summary aria-label={r.label+' · база '+format(r.base,r.unit)+' · с модами '+format(r.after,r.unit)}>
@@ -271,6 +289,9 @@
   .overview {margin-left:auto;border:0;border-bottom:1px solid #9482586b;color:#d9c293;background:none;padding:4px 1px;cursor:pointer;font:600 11px/1.2 "Segoe UI",sans-serif}
   .overview:disabled {opacity:.5}.equipment-name {font:600 13px/1.25 "Segoe UI",sans-serif;color:#c5ead9;padding:2px 6px;overflow-wrap:anywhere}
   .live-mode,.attack {margin:0 6px 4px;color:#b8c5b9;font-size:11px}.live-mode {display:flex;align-items:center;gap:5px}
+  .prime-control {display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;padding:4px 6px;color:#cdbb94;font-size:11px}
+  .prime-control select {min-width:0;max-width:100%;border:1px solid #8a795366;background:#152a29;color:#d5e1d6;border-radius:3px;padding:3px 4px;font:inherit}
+  .prime-scope {margin:1px 6px 5px;color:#b1c6b8;font-size:11px;line-height:1.35}
   .live-mode select,.mode-picker select {min-width:0;max-width:100%;padding:3px 4px;color:#d7eadd;background:#142b2e;border:1px solid #8a794c;border-radius:3px;font:inherit}.mode-picker{display:flex;align-items:center;gap:6px;margin-block:7px}
   .readout {min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#717352 transparent;overscroll-behavior:contain}
   .legend,.figures {display:flex;gap:4px;align-items:baseline;font-variant-numeric:tabular-nums}.legend {position:sticky;z-index:1;top:0;justify-content:flex-end;padding:4px 6px;background:#102527;color:#a6bcb2;font-size:10px;border-bottom:1px solid #9a8b5a55}
