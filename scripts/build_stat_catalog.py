@@ -100,7 +100,15 @@ BLEED_MODS = {
     "/lotus/upgrades/mods/pistol/weaponbleedonimpactpistolmod",
 }
 
+NOVA_IDS = {"/lotus/powersuits/antimatter/anti", "/lotus/powersuits/antimatter/novaprime"}
+MOLECULAR_PRIME = "/lotus/powersuits/antimatter/abilities/molecularprimeability"
+
 def frame_abilities(row):
+    # Slot number is part of this rule. Do not infer native abilities by name.
+    abilities = row.get("abilities", [])
+    if (row["uniqueName"].lower() in NOVA_IDS and len(abilities) > 3 and
+            abilities[3].get("uniqueName", "").lower() == MOLECULAR_PRIME):
+        return {"abilities":[MOLECULAR_PRIME]}
     if (row["uniqueName"].lower() == WISP_PRIME and
         any(a.get("uniqueName","").lower() == RESERVOIRS for a in row.get("abilities",[]))):
         return {"abilities":[RESERVOIRS]}
