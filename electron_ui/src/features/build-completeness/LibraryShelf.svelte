@@ -6,7 +6,7 @@
   import RankPips from './RankPips.svelte';
 
   let ranks=$state({});
-  let {replacing, onswap, mode, gear, part, selected, draft, loading, options, filtered, onmode, onadd, onrefresh,
+  let {replacing, onswap, mode, gear, part, selected, draft, loading, inspect, options, filtered, onmode, onadd, onrefresh,
        query=$bindable(), limit=$bindable(), input=$bindable(), shelf=$bindable()}=$props();
   const full=$derived(mode==='equipment' ? !replacing && draft.equipment.length>=16 :
     gear?.slots.length>=16 && gear.slots.every(slot=>slot.id));
@@ -66,12 +66,12 @@
       {@const title=collectionName(item)}
       {@const rank=Math.min(ranks[item.id] ?? 0,item.max_rank ?? 0)}
       <div class="entry">
-      <button class="choice" draggable={mode==='mod'} ondragstart={event=>{
+      <button class="choice" use:inspect={{key:item.kind==='mod' && item.id+'|'+rank,read:()=>({mod:item,rank})}} draggable={mode==='mod'} ondragstart={event=>{
         event.dataTransfer.setData('application/x-tenno-mod',item.id);
         event.dataTransfer.setData('application/x-tenno-rank',String(rank));
       }} data-rarity={rarity} data-state={status.state}
         class:active={item.id===selected?.id} disabled={full} onclick={()=>onadd(item,rank)}
-        title={[title,item.name_en!==title && item.name_en,metals[rarity],item.max_rank!=null && 'Предел ранга '+item.max_rank].filter(Boolean).join(' · ')}
+        title={item.kind==='mod'?undefined:[title,item.name_en!==title && item.name_en,metals[rarity],item.max_rank!=null && 'Предел ранга '+item.max_rank].filter(Boolean).join(' · ')}
         aria-label={(replacing?'Заменить на ':'Добавить ')+title+' · '+status.text}>
         <span class="portrait" aria-hidden="true">
           {#if catalogImage(item.image)}

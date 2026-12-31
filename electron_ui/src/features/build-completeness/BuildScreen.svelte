@@ -9,15 +9,14 @@
   import SavedBuilds from './SavedBuilds.svelte';
   import RankPicker from './RankPicker.svelte';
   import {baseCapacity,emptySetup,loadout} from './equipment.mjs';
-  import {fusion,quote} from './engine.mjs';
   import EquipmentPassport from './EquipmentPassport.svelte';
   import {collectionName as name, searchCollection} from '../collection-crafting/labels.mjs';
   import {call} from '../planning-bridge.mjs';
   import {polarities, newSlot, newBuild, maxBytes, exportBuild, readDraft, copyName, openLibrary,
           compatible, placement, libraryCards, swapMods, validate, evaluateDraft, loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
-  import {describeSlot,modEffects} from './details.mjs';
   import LibraryShelf from './LibraryShelf.svelte';
-  import BuildCard from './BuildCard.svelte';
+  import ModPreview from './ModPreview.svelte';
+  import {previewController,previewTarget} from './mod-preview.mjs';
   import SlotGrid from './SlotGrid.svelte';
   import BuildStatistics from './BuildStatistics.svelte';
 
@@ -72,12 +71,17 @@
   const detail=$derived(part?.slots[position]);
   const selectedMod=$derived(catalog.get(selected?.id));
   const extraSlot=$derived(!!equipment?.sockets && position>=8+equipment.sockets.length);
-  const knownRanks=$derived([...new Set((selectedMod?.stacks ?? [])
-    .filter(s=>s.quantity>0 && Number.isInteger(s.rank)).map(s=>s.rank))].sort((a,b)=>a-b));
-  const effects=$derived(modEffects(selectedMod,selected?.rank));
-  const training=$derived(selectedMod ? fusion(selectedMod,0,selected.rank) : null);
-  const market=$derived(selectedMod ? quote(selectedMod,selected.rank,now,snapshot.price_ttl ?? 1800) : null);
-  const facts=$derived(describeSlot(selectedMod,selected,detail));
+  let inspection=$state.raw(null);
+  const hovering=previewController(value=>inspection=value);
+  const inspect=previewTarget(hovering);
+  onMount(()=>{
+    const dismiss=()=>hovering.clear();
+    const escape=e=>{if(e.key==='Escape')dismiss();};
+    window.addEventListener('keydown',escape,true);window.addEventListener('blur',dismiss);window.addEventListener('resize',dismiss);
+    window.addEventListener('scroll',dismiss,true);window.addEventListener('dragstart',dismiss,true);
+    return ()=>{dismiss();window.removeEventListener('keydown',escape,true);window.removeEventListener('blur',dismiss);window.removeEventListener('resize',dismiss);
+      window.removeEventListener('scroll',dismiss,true);window.removeEventListener('dragstart',dismiss,true);};
+  });
   const reserve=$derived(reserveRows(draft,report,snapshot.sales_keys,snapshot.equipped));
   const results=$derived(report.equipment.flatMap(row=>[row,...row.slots]).filter(row=>row.status!=='empty'));
   const unchecked=$derived(results.filter(row=>row.status==='unknown').length);
@@ -375,6 +379,7 @@
 <svelte:window onpointerdown={closeActions} onfocusin={closeActions}
   onkeydown={e=>{if(e.key==='Escape' && more?.open){more.open=false;more.querySelector('summary').focus();}}}/>
 
+{#if inspection}<ModPreview preview={inspection} {now} ttl={snapshot.price_ttl ?? 1800}/>{/if}
 <SavedBuilds bind:this={savedDialog} {saved} {current} {dirty} {catalog} onopen={open} onrename={rename} ondelete={removeSaved}/>
 <section class="builds" aria-label="Мои билды">
   <header>
@@ -432,7 +437,7 @@
     {:else}{message || invalid || warning} {stale?'Есть устаревшие цены WFM. Общая стоимость неизвестна.':''}{/if}</div>
   {/if}
   <div class="columns">
-    <LibraryShelf {replacing} onswap={toggleReplacement} {mode} {gear} {part} {selected} {draft} {loading} {options} {filtered}
+    <LibraryShelf {inspect} {replacing} onswap={toggleReplacement} {mode} {gear} {part} {selected} {draft} {loading} {options} {filtered}
       bind:query bind:limit bind:input bind:shelf onmode={section} onadd={add} onrefresh={()=>revision++}/>
 
     <section class="layout" aria-label="Снаряжение и слоты">
@@ -441,7 +446,7 @@
           onselect={focusGear} onadd={()=>{section('equipment');input.focus();}}
           onremove={()=>{draft.equipment.splice(group,1);focusGear(Math.max(0,group-1));changed();}}
           onsetup={setup} onpolarity={setPolarity}/>
-        <SlotGrid {mismatch} onmoddrop={dropMod} {gear} {part} {catalog} {position} {labels} onselect={selectSlot}/>
+        <SlotGrid {inspect} {mismatch} onmoddrop={dropMod} {gear} {part} {catalog} {position} {labels} onselect={selectSlot}/>
         <div class="edit-row" role="group" aria-label="Управление выбранным слотом">
           <span class="number">
             <span class="slot-map" aria-hidden="true">
@@ -472,7 +477,7 @@
 
     <aside>
       <BuildStatistics equipment={draft.equipment} {catalog} {group}/>
-      <div class="summary">
+      <details class="summary"><summary>Комплектность и затраты <span>{loading || invalid || noStockData?'—':ready+'/'+results.length}</span></summary>
         <div class="completion" title="Учитываются снаряжение в наличии и моды нужного ранга. Пустые слоты не входят в расчёт.">
           {#if loading || invalid}
             <h2>Комплектность <span role="status">{loading?'Проверка…':'Не проверен'}</span></h2>
@@ -500,42 +505,7 @@
             {/each}
           </dl>
         {/if}
-        {#if selected?.id}
-          {#if selectedMod?.kind==='mod'}
-            <div class="card-area">
-              <BuildCard mod={selectedMod} rank={selected.rank} effects={effects}/>
-            </div>
-          {/if}
-          <section class="mod-info" aria-label="Выбранный слот" aria-live="polite">
-            {#if effects.length}
-              <div class="effects">{effects.join('\n')}</div>
-            {:else}<p>Для этого ранга нет описания в каталоге.</p>{/if}
-            <strong class="reason" data-state={detail.status}>{detail.invalidReason || facts.reason}</strong>
-            <dl>
-              {#if selectedMod?.stacks}
-                <dt>В наличии</dt>
-                <dd>{facts.stock}{#if detail.ownedRank!=null} · ранг {detail.ownedRank}{:else if knownRanks.length} · {knownRanks.length===1?'ранг':'ранги'} {knownRanks.join(', ')}{/if}</dd>
-              {/if}
-              <dt>Нужен ранг</dt><dd>{selected.rank}/{selectedMod?.max_rank ?? '?'}</dd>
-              <dt>Ёмкость</dt>
-              <dd class="drains" title="Базовая ёмкость на нужном ранге и фактический расход с учётом полярности слота">
-                База <b>{facts.base ?? '?'}</b> <span>→</span> в слоте <b>{facts.effective ?? '?'}</b>
-              </dd>
-              {#if training?.endo!=null}
-                <dt>С нуля</dt><dd class="upgrade"><span>{format(training.endo)} эндо</span><span>{format(training.credits)} кр.</span></dd>
-              {:else}<dt>С нуля</dt><dd>Нет данных</dd>{/if}
-              {#if detail.ownedRank!=null && detail.endo!=null}
-                <dt>Для копии</dt>
-                <dd class="upgrade">{#if detail.endo===0}Уже готова{:else}<span>{format(detail.endo)} эндо</span><span>{format(detail.credits)} кр.</span>{/if}</dd>
-              {/if}
-              <dt>Цена WFM</dt>
-              <dd>{market?.stale?'Устарела':market?.platinum==null?'Нет котировки':market.platinum+' пл. · ранг '+market.purchaseRank}</dd>
-            </dl>
-          </section>
-        {:else if results.length}
-          <p>Цены продавцов онлайн из локального кэша WFM. Для модов нужен точный ранг. Ранг выше целевого не засчитывается.</p>
-        {/if}
-      </div>
+      </details>
       <button class="gold" disabled={loading || saving || !!invalid || !report.missing.length} title={dirty?'Сохранить билд и добавить дефицит к целям фарма':'Добавить дефицит к целям фарма'} onclick={farm}>В маршруты фарма{!loading&&!invalid&&!unchecked?' · '+report.missing.length:''}</button>
       <button disabled={busy || loading || !!invalid || !reserve.length} onclick={check}>Проверить резерв{!loading&&!invalid&&!unchecked?' · '+reserve.length:''}</button>
     </aside>
@@ -645,7 +615,7 @@
     background:linear-gradient(145deg,#142c30ed,#081517df);border:1px solid var(--rim);border-top-color:#bd9c5d;position:relative}
   .columns>section.layout {container-type:inline-size;background:linear-gradient(165deg,#0a1a1fdb,#061015aa 62%,#12282bcc)}
   .columns>aside {background:linear-gradient(175deg,#213936d9,#081717ed)}
-  .summary {overflow:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:#ad925a66 transparent;overscroll-behavior:contain}
+  .summary {overflow:auto;min-height:0;max-height:35%;flex:none;scrollbar-width:thin;scrollbar-color:#ad925a66 transparent;overscroll-behavior:contain}
   .builds b {color:var(--gold)}
   .builds label,.builds p {font-size:12px;color:var(--dim);font-weight:500;line-height:1.55}
   [role=status] {color:var(--gold)}
@@ -699,9 +669,10 @@
   }
   .empty {margin:auto;text-align:center;padding:25px}
   .empty>span {font:54px Georgia;color:var(--gold)}
-  .summary {display:flex;flex-direction:column;gap:4px}
+  .summary>summary {cursor:pointer;color:var(--gold);font:600 12px/1.4 "Segoe UI",sans-serif;padding:4px 2px;border-bottom:1px solid var(--rim)}
+  .summary>summary span {float:right;color:var(--jade)}
+  .summary:open>summary {margin-bottom:5px}
   .summary>* {flex-shrink:0}
-  .card-area {flex:1;min-height:150px;container-type:size;display:grid;place-items:center}
   .summary h2 {display:flex;justify-content:space-between;gap:4px}
   .builds .completion h2 {flex-wrap:wrap;font-size:14px;line-height:1.15}
   .completion h2 b,.counts b {color:var(--jade);font-variant-numeric:tabular-nums}
@@ -725,24 +696,10 @@
   .totals div:nth-child(2) {text-align:center}
   .totals div:last-child {text-align:right}
   .totals dd {font-size:13px;font-weight:700;color:var(--gold);text-align:inherit}
-  .effects {color:var(--paper);font-size:12px;line-height:1.35;white-space:pre-line;overflow-wrap:anywhere;margin-bottom:7px}
-  .mod-info {margin-top:5px;padding:8px 0 2px;border-top:1px solid var(--rim)}
-  .mod-info dl {display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 3px}
-  .mod-info .drains {color:var(--dim);font-variant-numeric:tabular-nums}
-  .mod-info .drains span {color:var(--gold)}
-  .mod-info .drains b:last-child {color:var(--jade)}
-  .upgrade span {display:block}
-  .reason {display:block;text-align:center;margin:0 0 7px;color:var(--gold);font-size:13px}
-  .reason[data-state=ready] {color:var(--jade)}
-  .reason[data-state=missing] {color:#ffb19a}
   @media(max-width:1180px),(max-height:750px) {
     .summary {gap:3px}
     .totals {margin:1px 0 2px;font-size:11px}
     .totals dd {font-size:12px}
-    .mod-info {font-size:12px;margin:2px 0 0;padding:5px 0 0}
-    .mod-info dl {gap:2px 3px}
-    .reason {font-size:12px;margin-bottom:3px}
-    .drains {font-size:11.5px}
     .builds header {gap:10px}
   }
   .builds dialog {margin:auto;width:min(570px,90vw);max-height:80vh;overflow:auto;padding:21px;
@@ -759,6 +716,6 @@
   }
   @media(max-width:870px) {
     .builds header {flex-wrap:wrap;height:auto}.columns {grid-template-columns:200px minmax(368px,1fr)}
-    .columns>aside {grid-column:1/-1}.builds {height:auto}.layout {min-height:460px!important}
+    .columns>aside {grid-column:1/-1;min-height:380px;max-height:65vh}.builds {height:auto}.layout {min-height:460px!important}
   }
 </style>

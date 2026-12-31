@@ -92,17 +92,48 @@ def discrete_shot(row, attack, mode):
             and math.isclose(mode["crit"],100*row["criticalChance"],abs_tol=.01)
             and math.isclose(mode["critMult"],row["criticalMultiplier"],abs_tol=.001))
 
+RESERVOIRS = "/lotus/powersuits/wisp/abilities/wispreservoirability"
+WISP_PRIME = "/lotus/powersuits/wisp/wispprime"
+FULMIN_PRIME = "/lotus/weapons/tenno/longguns/primefulmin/primefulmin"
+BLEED_MODS = {
+    "/lotus/upgrades/mods/rifle/weaponbleedonimpactprocriflemod",
+    "/lotus/upgrades/mods/pistol/weaponbleedonimpactpistolmod",
+}
+
+def frame_abilities(row):
+    if (row["uniqueName"].lower() == WISP_PRIME and
+        any(a.get("uniqueName","").lower() == RESERVOIRS for a in row.get("abilities",[]))):
+        return {"abilities":[RESERVOIRS]}
+    return {}
+
 def project_weapon(row):
     # Magazine/reload/reach/combo are weapon fields. Crit, status, speed and
     # damage belong to individual attacks, not the top-level WFCD aggregate.
     stats = select(row, {k:v for k,v in WEAPON.items() if v in ("mag","reload","multi","reach","combo")})
     stats = {k:v for k,v in stats.items() if v > 0}
     if row.get("type") == "Bow": stats["bow"] = True
+    if row.get("category") == "Melee":
+        stats.update(select(row,dict(windUp="windup",blockingAngle="blockAngle",heavyAttackDamage="heavy")))
+        ft=row.get("followThrough")
+        if number(ft) and ft <= 1: stats["followThrough"]=round(100*ft,5)
     attacks = []
     for a in (row.get("attacks") or [])[:24]:
         if not isinstance(a,dict) or not isinstance(a.get("name"),str) or not a["name"].strip(): continue
         mode = {"name":a["name"].strip()[:100], **select(a,dict(crit_chance="crit",crit_mult="critMult",
                                                                  status_chance="status",speed="speed"))}
+        if ((row.get("category") in ("Primary","Secondary") and a.get("shot_type") in ("Hit-Scan","Projectile")
+             and mode["name"] in ("Normal Attack","Single Pellet","Buckshot","Auto","Full Auto Mode","Semi-Auto Mode","Semi-Auto","Semi"))
+            or (row.get("category") == "Melee" and mode["name"] == "Normal Attack")):
+            mode["ordinaryInstance"]=True
+        mode.update(select(a,dict(shot_speed="projectileSpeed",charge_time="chargeTime")))
+        fall=a.get("falloff")
+        if (isinstance(fall,dict) and all(number(fall.get(k)) for k in ("start","end","reduction"))
+                and fall["end"] >= fall["start"] and fall["reduction"] <= 1):
+            mode.update(fallStart=fall["start"],fallEnd=fall["end"],fallLoss=round(100*fall["reduction"],5))
+        if row["uniqueName"].lower() == FULMIN_PRIME:
+            # Stable editor IDs bound to an exact catalog profile, not display order.
+            if (mode["name"],a.get("shot_type")) == ("Semi-Auto Mode","Projectile"): mode["modeId"]="fulmin:semi"
+            if (mode["name"],a.get("shot_type")) == ("Full Auto Mode","Hit-Scan"): mode["modeId"]="fulmin:auto"
         d = a.get("damage")
         if isinstance(d,dict) and d and all(k in DAMAGE and number(v) for k,v in d.items()):
             # Never sum partial components, unknown damage types or two hit modes.
@@ -117,6 +148,14 @@ def project_weapon(row):
         for k,dst in (("criticalChance","crit"),("criticalMultiplier","critMult"),("procChance","status"),("fireRate","speed")):
             if number(row.get(k)): mode[dst] = round(row[k]*(100 if dst in ("crit","status") else 1),5)
         if len(mode)>1: attacks.append(mode)
+    if row["uniqueName"].lower()==FULMIN_PRIME:
+        # WFCD root magazineSize is eight SEMI pulls, not eight battery units.
+        # Root reloadTime includes regeneration; never apply generic reload math.
+        stats.pop("mag",None)
+        stats.pop("reload",None)
+        if ({a.get("modeId") for a in attacks} == {"fulmin:semi","fulmin:auto"}
+                and row.get("magazineSize")==8 and row.get("reloadTime")==2.7):
+            stats["battery"]={"batteryCapacity":80,"rechargeDelay":0.7,"rechargeRate":40}
     if attacks: stats["attacks"] = attacks
     return stats
 
@@ -127,6 +166,15 @@ def project_mod(row):
     levels = row.get("levelStats") or []
     if not levels or len(levels) != 1+row.get("fusionLimit",-2): return None
     if "/Aura/" in row["uniqueName"] or "/Stances/" in row["uniqueName"]: return None
+    if row["uniqueName"].lower() in BLEED_MODS:
+        rule=r"Impact Status Effects have (\d+)% chance to apply a Slash Status Effect \(x2 when Fire Rate is below 2\.5\)"
+        values=[]
+        for level in levels:
+            lines=level.get("stats",[])
+            m=re.fullmatch(rule,re.sub("<[^>]+>","",lines[0]).strip()) if len(lines)==1 else None
+            if not m or not 0 <= int(m[1]) <= 50: return None
+            values.append(int(m[1]))
+        return {"_bleedOnImpact":values}
     parsed = []
     for level in levels:
         values = {}
@@ -160,7 +208,7 @@ def main(directory):
                 if data: out["mods"][key]=data
                 continue
             if cat in ("Warframes","Pets","Sentinels"):
-                projection=select(r,BODY)
+                projection={**select(r,BODY), **frame_abilities(r)}
                 if cat!="Warframes": projection.pop("energy",None)
                 if cap:=official_stats(r,directory): projection["rank30"]=cap
             else:

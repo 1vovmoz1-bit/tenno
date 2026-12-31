@@ -1,11 +1,11 @@
 <script>
   import {specialBase} from './engine.mjs';
-  import {catalogImage} from '../../catalog-search.mjs';
+  import {previewArtwork} from './mod-preview.mjs';
   import {collectionName} from '../collection-crafting/labels.mjs';
   import {modCapacityDrain, modCardTheme, modFramePresentation, modFrameTypeLabel, modPolarity} from '../../mod-card-theme.mjs';
   import RankPips from './RankPips.svelte';
 
-  let {mod,rank,effects}=$props();
+  let {mod,rank,effects,artwork}=$props();
   const item=$derived({...mod,game_ref:mod?.id,rank,fusion_limit:mod?.max_rank});
   const frame=$derived(modFramePresentation(item));
   const polarity=$derived(modPolarity(item));
@@ -23,12 +23,8 @@
         <span class="tenno-mod-drain" title="Базовая ёмкость мода на целевом ранге">{specialBase(item,rank)!=null ? -specialBase(item,rank) : item.base_drain===0 ? rank : modCapacityDrain(item) ?? '?'}</span>
       </div>
       <div class="tenno-mod-image">
+        {#key artwork}<canvas use:previewArtwork={artwork} aria-hidden="true" hidden></canvas>{/key}
         <span aria-hidden="true">◇</span>
-        {#key item.id}
-          {#if catalogImage(item.image)}
-            <img src={catalogImage(item.image)} alt={title} onerror={e=>e.currentTarget.hidden=true}/>
-          {/if}
-        {/key}
       </div>
       <div class="tenno-mod-crest" aria-hidden="true"></div>
       <div class="tenno-mod-copy">
@@ -50,6 +46,10 @@
     transform:translate(-50%,-50%) scale(.44);
     transform:translate(-50%,-50%) scale(min(1,calc(100cqh / 418px),calc(100cqw / 232px)));
     width:232px;height:418px;max-height:none;max-width:none;overflow:visible;padding:0;border:0;background:none;animation:none;box-shadow:none}
+  .tenno-mod-image canvas {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+    object-position:50% var(--art-pos,35%);pointer-events:none}
+  .tenno-mod-image :global(canvas[hidden]) {display:none!important}
+  .tenno-mod-image :global(canvas:not([hidden]) + span) {display:none!important}
   .target {font-weight:700;font-variant-numeric:tabular-nums;color:#b8f5ff}
   .pips {position:absolute;z-index:4;bottom:5px;inset-inline:15%;height:13px}
   [data-mod-frame=duo] .pips {bottom:10px}
