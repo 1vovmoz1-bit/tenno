@@ -11,7 +11,7 @@ const {registerDesk}=require(path.join(native,'trade-desk.cjs'));
 fs.mkdirSync(output,{recursive:true});
 app.setPath('userData',fs.mkdtempSync(path.join(output,'test-profile-')));
 const items=[{item_id:'p',name:'Поток Прайм',name_en:'Primed Flow',max_rank:10},{item_id:'f',name:'Поток',name_en:'Flow',max_rank:5}].map(o=>({...o,stale:false,tradable:true}));
-const calls=[];let win,connected=true,available=3,quoteError='',nextResult='ok',nextTtl=10,refreshFail=false,draft,orders=[],counter=0;
+const calls=[];let win,connected=true,available=3,quoteError='',nextResult='ok',nextTtl=10,bookTtl=120,previewError='',previewGate=null,confirmGate=null,refreshFail=false,draft,orders=[],counter=0;
 const offers=(type,rank)=>[{rank,status:'ingame',quantity:6,per_trade:1,platinum:type==='buy'?52:68}];
 const engine={async request(command,args={}){
   calls.push({command,args});
@@ -24,14 +24,14 @@ const engine={async request(command,args={}){
     }
     case 'market_book':
       if(quoteError)throw Error(quoteError);
-      return {item:items.find(o=>o.item_id===args.item_id),checked:Date.now()/1000,ttl:120,stale:false,
+      return {item:items.find(o=>o.item_id===args.item_id),checked:Date.now()/1000,ttl:bookTtl,stale:false,
         available:args.include_stock?available:null,stock_reason:available===null?'Нужна синхронизация инвентаря.':'',
         buyers:offers('buy',args.rank),sellers:offers('sell',args.rank)};
     case 'desk_preview':
-      draft={...args};return {ticket:'fixture-'+(++counter),expires_in:nextTtl,
+      draft={...args};if(previewGate)await previewGate;if(previewError)throw Error(previewError);return {ticket:'fixture-'+(++counter),expires_in:nextTtl,
         summary:(args.type==='sell'?'Продажа':'Покупка')+' · Поток Прайм\nРанг '+args.rank+'\n'+args.quantity+' шт. · '+args.platinum+' пл. за 1 шт. · всего '+args.quantity*args.platinum+' пл. · виден'};
     case 'market_confirm':
-      assert.equal(args.confirmed,true);await wait(100);
+      assert.equal(args.confirmed,true);if(confirmGate)await confirmGate;else await wait(100);
       if(nextResult==='unknown')return {uncertain:true,mutation_confirmed:false,message:'Не удалось получить подтверждение WFM.'};
       orders=[{id:'confirmed',itemId:draft.item_id,type:draft.type,platinum:draft.platinum,quantity:draft.quantity,rank:draft.rank,visible:true,name_ru:items[0].name}];
       return {uncertain:false,mutation_confirmed:true,order_id:'confirmed',message:'WFM подтвердил изменение.'};
@@ -70,7 +70,17 @@ app.whenReady().then(async()=>{
     assert.equal(await js(el('.order-terms label:nth-child(2) input')+'.value'),'');
     await input('.order-terms label:first-child input',2);await click('.order-cue');
   }
-  async function review(){await click('.order-primary');await until("!!document.querySelector('.receipt-summary')");}
+  const pending="localStorage.getItem('tenno.desk.create.pending.v1')";
+  const unlockForm=()=>until("document.querySelector('.order-workspace') && !document.querySelector('.order-workspace').inert");
+  async function holdPreview(){
+    let release;previewGate=new Promise(r=>release=r);
+    const before=count('desk_preview');
+    await click('.order-primary');for(let i=0;i<100&&count('desk_preview')===before;i++)await wait(20);
+    assert.equal(count('desk_preview'),before+1);
+    assert.ok(await js("document.querySelector('.order-workspace').inert && [...document.querySelectorAll('.order-workspace button,.order-workspace input,.order-workspace select')].every(e=>e.disabled)"));
+    assert.equal(await js(pending),null);
+    return ()=>{previewGate=null;release();};
+  }
   await win.loadFile(path.join(__dirname,'../dist/trade-desk.html'));
   await until("document.querySelector('.desk-new') && !document.querySelector('.desk-new').disabled");
   await screenshot('00-desk-entry');
@@ -89,30 +99,64 @@ app.whenReady().then(async()=>{
   win.setContentSize(560,345);await wait(110);await checkGeometry();
   await js(el('.order-cue')+".scrollIntoView({block:'nearest'})");await screenshot('02-desk-form-560x345');
   win.setContentSize(728,426);await wait(110);
-  await review();assert.equal(count('market_confirm'),0);
+  assert.match(await text(),/Ордер будет виден другим игрокам на WFM/);
+  assert.equal(await js(el('.order-primary')+'.innerText'),'Опубликовать на WFM');
+  assert.equal(count('desk_preview'),0);assert.equal(count('market_confirm'),0);
+  let release=await holdPreview();
   assert.deepEqual(draft,{action:'create',type:'sell',item_id:'p',platinum:68,quantity:2,visible:true,rank:10});
   win.webContents.send('desk-change','wfm_whisper');await wait(70);
-  assert.match(await text(),/Новые обращения: 1/);assert.match(await text(),/Всё верно/);
-  await checkGeometry();await screenshot('03-desk-review-728x426');
+  assert.match(await text(),/Новые обращения: 1/);assert.doesNotMatch(await text(),/Всё верно/);
   await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
-  await until("!!document.querySelector('.order-editor')");assert.equal(count('market_confirm'),0);
-  nextTtl=.12;await review();await until("document.body.innerText.includes('Время проверки истекло')");assert.equal(count('market_confirm'),0);
-  nextTtl=10;await review();win.webContents.send('desk-change','inventory_changed');
-  await until("document.body.innerText.toLowerCase().includes('данные изменились')");assert.equal(count('market_confirm'),0);
+  await until("document.body.innerText.includes('Публикация отменена')");
+  release();await unlockForm();assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);
+
+  release=await holdPreview();await js("window.dispatchEvent(new Event('blur'))");
+  release();await unlockForm();assert.match(await text(),/потерял фокус/);assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);
+  await js("window.dispatchEvent(new Event('focus'))");
+
+  nextTtl=.12;release=await holdPreview();await wait(155);release();await unlockForm();
+  assert.match(await text(),/Время проверки истекло/);assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);
+  nextTtl=0;await click('.order-primary');await until("document.body.innerText.includes('действительное подтверждение')");
+  assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);nextTtl=10;
+  previewError='429 Too Many Requests';await click('.order-primary');await until("document.body.innerText.includes('Подожди')");
+  assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);previewError='';
+
+  release=await holdPreview();win.webContents.send('desk-change','inventory_changed');
+  await until("document.body.innerText.toLowerCase().includes('данные изменились')");release();await unlockForm();
+  assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);
   quoteError='429 Too Many Requests';await click('.order-marketline button');await until("document.body.innerText.includes('Подожди')");assert.ok(await js(el('.order-primary')+'.disabled'));
   quoteError='';available=null;await click('.order-marketline button');await until("document.body.innerText.includes('Нужна синхронизация')");assert.ok(await js(el('.order-primary')+'.disabled'));
-  available=3;await click('.order-marketline button');await review();
+
+  available=3;await click('.order-marketline button');await until("!document.querySelector('.order-primary').disabled");
+  release=await holdPreview();await win.reload();await until("document.querySelector('.desk-new') && !document.querySelector('.desk-new').disabled");
+  release();await wait(100);assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);
+  await newDraft();await terms();bookTtl=.6;
+  await click('.order-marketline button');await until("!document.querySelector('.order-primary').disabled");
+  release=await holdPreview();await wait(625);release();await unlockForm();
+  assert.equal(count('market_confirm'),0);assert.equal(await js(pending),null);
+  bookTtl=120;await click('.order-marketline button');await until("!document.querySelector('.order-primary').disabled");
+
+  const before=count('desk_preview');release=await holdPreview();
+  // Repeated clicks (and attempts to edit) while both phases are locked never start another publication.
   await js("{const e=document.querySelector('.order-primary');e.click();e.click();}");
-  await until("document.body.innerText.includes('Ордер опубликован')");assert.equal(count('market_confirm'),1);
-  await screenshot('04-desk-success-728x426');await click('.order-primary');
+  win.webContents.send('desk-change','wfm_whisper');await wait(45);
+  let finishConfirm;confirmGate=new Promise(r=>finishConfirm=r);release();
+  await until("document.body.innerText.includes('Публикуем ордер. Ждём WFM')");
+  assert.ok(await js("document.querySelector('.order-workspace').inert && [...document.querySelectorAll('.order-workspace button,.order-workspace input,.order-workspace select')].every(e=>e.disabled)"));
+  assert.equal(await js(pending),'1');assert.equal(count('market_confirm'),1);
+  await js("{const e=document.querySelector('.order-primary');e.click();e.click();window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));}");
+  assert.equal(count('desk_preview'),before+1);assert.equal(count('market_confirm'),1);confirmGate=null;finishConfirm();
+  await until("document.body.innerText.includes('Ордер опубликован')");assert.equal(await js(pending),null);
+  assert.doesNotMatch(await text(),/Всё верно/);
+  assert.equal(count('market_confirm'),1);await screenshot('03-desk-success-728x426');await click('.order-primary');
   await until("!!document.querySelector('.deal .primary')");assert.ok(calls.some(c=>c.command==='desk_view'&&c.args.order_id==='confirmed'&&c.args.manual===true));
   available=null;await newDraft();await terms('buy');assert.equal(await js(el('.order-primary')+'.disabled'),false);
-  nextResult='unknown';await review();await click('.order-primary');await until("document.body.innerText.includes('Публикация не подтверждена')");
+  nextResult='unknown';await click('.order-primary');await until("document.body.innerText.includes('Публикация не подтверждена')");
   assert.equal(count('market_confirm'),2);refreshFail=true;await click('.order-primary');await until("document.body.innerText.includes('Подожди')");assert.equal(count('market_confirm'),2);
   await win.reload();await until("document.body.innerText.includes('Сверь свои ордера')");assert.ok(await js(el('.desk-new')+'.disabled'));
   refreshFail=false;await click('footer button');await until("!document.querySelector('.desk-new').disabled");assert.equal(count('market_confirm'),2);
   connected=false;await win.reload();await newDraft();await terms('buy');assert.ok(await js(el('.order-primary')+'.disabled'));assert.match(await text(),/Войди в WFM/);
-  console.log('PASS production Windows desk: search race + keyboard, BUYS without stock, exact SELL rank/capacity, deliberate price, totals, layouts 728×426 and 560×345, two-stage preview, expiry, whisper, invalidation, 429/unknown stock, one confirm, confirmed order selection, no uncertain retry + reopen/reconcile, disconnect. Offline fixture only.');
-  fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({pass:true,checks:count('desk_preview'),confirmRequests:count('market_confirm'),network:'blocked',screenshots:5}));
+  console.log('PASS production Windows desk: search race + keyboard, BUYS without stock, exact SELL rank/capacity, deliberate price, totals, layouts 728×426 and 560×345, one-click publication with internal preview, freeze, cancelled/blurred/reloaded preflight, ticket/quote expiry, whisper, invalidation, 429/unknown stock, no duplicate confirm, confirmed order selection, no uncertain retry + reopen/reconcile, disconnect. Offline fixture only.');
+  fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({pass:true,checks:count('desk_preview'),confirmRequests:count('market_confirm'),network:'blocked',screenshots:4}));
   app.exit(0);
 }).catch(e=>{fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({pass:false,error:e.stack}));console.error(e);app.exit(1);});

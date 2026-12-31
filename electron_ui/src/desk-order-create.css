@@ -48,13 +48,11 @@
 #guide .order-hint{min-width:0;display:grid;gap:1px;max-height:58px;overflow:auto;scrollbar-width:thin;font:12px/1.25 var(--sans);color:var(--faint)}
 #guide .order-hint strong{font:600 14px var(--sans);color:var(--cream)}
 #guide .order-warning,#guide .order-warning h2{color:#f9c491}
-#guide .order-secondary{padding:6px 12px;border:1px solid #677777;border-radius:3px;color:var(--paper)}
 #guide .order-ceremony{display:flex;align-items:safe center;justify-content:safe center;gap:20px;padding:16px 6%;overflow:auto;scrollbar-width:thin;background:var(--grain-tile),linear-gradient(118deg,#2c3d3d,#172a2e 59%,#202c2d)}
 #guide .order-seal{flex:0 0 70px;height:75px;background:var(--aureole) center/contain no-repeat;display:grid;place-items:center}
 #guide .order-seal svg{stroke:#d9b677;fill:none;width:30px}
 #guide .order-receipt{min-width:0;max-width:480px;overflow-wrap:anywhere}
 #guide .order-ceremony h2{font-size:25px;margin:4px 0 10px}
-#guide .receipt-summary{white-space:pre-line;line-height:1.55;border-block:1px solid var(--line);padding:7px 0;margin:0 0 8px}
 #guide .receipt-name{color:var(--cream);font-weight:600}
 @container archive (width < 620px){
  #guide .desk .regalia{width:43px}#guide .desk .identity small{font-size:8px}
