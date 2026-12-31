@@ -91,7 +91,7 @@ test('Hek discrete pull matches independent unmodded reference, not a second app
   assert.deepEqual(stat(a,'meanShot').terms.map(t=>t.i),[0,1]);
   assert.deepEqual(loadoutCoverage([s,a]),{full:1,partial:1,unmodeled:0,total:2});
 });
-test('refuse aggregate for held beam named Normal Attack, alternate attack, unmarked or high-tier crit',()=>{
+test('refuse shot aggregate for beams and alternates; validated Hek supports orange critical hits',()=>{
   const inspect=(id,i=0)=>equipmentStats({id,slots:[]},new Map([[id,{category:'Primary'}]]),facts,()=>false,i);
   const held='/Lotus/Weapons/ClanTech/Chemical/FlameThrower';
   assert.ok(facts.equipment[held.toLowerCase()]?.attacks?.some(a=>a.name==='Normal Attack'));
@@ -102,8 +102,8 @@ test('refuse aggregate for held beam named Normal Attack, alternate attack, unma
   sample.attacks[0].crit=120;
   const r=equipmentStats({id:hek,slots:[]},new Map([[hek,{category:'Primary'}]]),
     {equipment:{[hek.toLowerCase()]:sample},mods:{}},()=>false);
-  assert.equal(stat(r,'shot').after,525);assert.equal(stat(r,'meanShot').after,null);
-  assert.match(stat(r,'meanShot').note,/100%/);
+  assert.equal(stat(r,'shot').after,525);assert.equal(stat(r,'meanShot').after,1155);
+  assert.deepEqual(['critTier','critNext','meanHit'].map(k=>stat(r,k).after),[1,20,165]);
 });
 test('whole loadout coverage partitions slots: no owner, condition or missing intermediate base is silently counted',()=>{
   const a=setup(frame,'Warframes',[[vitality,10,10],[intensify,5,5],['Unknown',0,1]],12);
