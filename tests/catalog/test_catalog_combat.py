@@ -59,14 +59,16 @@ class CatalogCombatTest(unittest.TestCase):
             row = dict(name='Hek',ref='/Lotus/Weapon',category='Primary',criticalChance=.1,recipe=None,_component_refs=[])
             file = directory/'Primary.json'
             file.write_text(json.dumps([row]),encoding='utf-8')
+            # This legacy fixture has no verified equipment ID or saved rank cap.
+            expected = {**row, 'maxLevelCap': None}
             for local_only in (True,False,False):
                 stale = []
-                self.assertEqual(_read_category('Primary',directory,local_only=local_only,stale=stale),[row])
+                self.assertEqual(_read_category('Primary',directory,local_only=local_only,stale=stale),[expected])
                 self.assertEqual(stale,['Primary'])
             self.assertEqual(network.call_count,1)
             _read_category('Primary',directory,refresh=True)
             self.assertEqual(network.call_count,2)
-            fresh = {**row,'combat':{'kind':'gun','modes':[]}}
+            fresh = {**row,'maxLevelCap':30,'combat':{'kind':'gun','modes':[]}}
             file.write_text(json.dumps([fresh]),encoding='utf-8')
             collection,_ = load_database(directory,local_only=True,collection=True)
             self.assertNotIn('combat', next(r for r in collection if r['ref']==row['ref']))
