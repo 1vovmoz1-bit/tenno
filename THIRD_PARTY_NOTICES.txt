@@ -14,7 +14,9 @@ No source or executable code from the helper is included in this archive.
 
 WFCD warframe-items — public item metadata fetched at runtime
 Source: https://github.com/WFCD/warframe-items
-License: MIT. No WFCD assets are bundled; names/flags/imageName metadata
+License: MIT. The offline Build Statistics projection includes numerical facts and game IDs;
+see features/build_completeness/BUILD_STATISTICS.md and WFCD-LICENSE.txt in that directory.
+No WFCD artwork is bundled by this feature; names/flags/imageName metadata
 are cached locally from published JSON categories. Item images are downloaded
 only after user-initiated sync from https://cdn.warframestat.us/img/ (WFCD's
 published image CDN), with an offline placeholder if unavailable. Item artwork

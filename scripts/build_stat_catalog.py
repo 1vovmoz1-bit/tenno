@@ -1,0 +1,139 @@
+"""Rebuild the small offline Arsenal projection. Never read a player profile.
+Input: a directory with pinned WFCD category JSON and optional official DE stat
+pages named <english-warframe-slug>.html. See features/build_completeness/BUILD_STATISTICS.md.
+"""
+import argparse
+import html
+import json
+import math
+from pathlib import Path
+import re
+
+WFCD = "4d46e71468a7cfe91509d440ea385f4c455c7587"
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "electron_ui/src/features/build-completeness/stat-catalog.json"
+CATEGORIES = ("Warframes", "Sentinels", "Pets", "Primary", "Secondary", "Melee")
+BODY = dict(health="health", shield="shields", power="energy", armor="armor", sprintSpeed="sprint")
+WEAPON = dict(criticalChance="crit", criticalMultiplier="critMult", procChance="status", fireRate="speed",
+              magazineSize="mag", reloadTime="reload", multishot="multi", range="reach", comboDuration="combo")
+LABELS = {
+    "Ability Strength":"strength", "Ability Efficiency":"efficiency", "Ability Duration":"duration",
+    "Ability Range":"radius", "Armor":"armor", "Health":"health", "Shield Capacity":"shields",
+    "Energy Max":"energy", "Sprint Speed":"sprint", "Critical Chance":"crit", "Critical Damage":"critMult",
+    "Status Chance":"status", "Fire Rate":"speed", "Fire Rate (x2 for Bows)":"bowSpeed",
+    "Attack Speed":"speed", "Reload Speed":"reload", "Magazine Capacity":"mag", "Multishot":"multi",
+    "Damage":"dmg", "Melee Damage":"dmg", "Heat":"heat", "Cold":"cold", "Electricity":"electricity",
+    "Toxin":"toxin", "Radiation":"radiation", "Magnetic":"magnetic", "Impact":"impact",
+    "Puncture":"puncture", "Slash":"slash", "Corrosive":"corrosive"}
+FLAT = {"Range":"reach", "Combo Duration":"combo"}
+DAMAGE = set("impact puncture slash heat cold electricity toxin blast radiation gas magnetic viral corrosive void tau true".split())
+CRIT_SCOPE = {"crit", "critMult", "status", "dmg", "speed", "bowSpeed", "multi", "mag", "reload", "reach", "combo"} | DAMAGE
+
+def number(n):
+    return type(n) in (float, int) and math.isfinite(n) and 0 <= n < 10000000
+
+def select(row, fields):
+    return {dst: round(row[src], 5) for src, dst in fields.items() if number(row.get(src))}
+
+def official_stats(row, directory):
+    name = row["name"].removesuffix(" Prime")
+    is_prime = name != row["name"]
+    slug = name.lower().replace(" ", "-")
+    if not re.fullmatch(r"[a-z0-9-]+", slug):
+        return {}
+    file = directory / (slug + ".html")
+    if not file.is_file():
+        return {}
+    page = file.read_text(encoding="utf-8")
+    title = re.search(r"<title>Warframe:\s*(.*?)</title>", page)
+    if not title or html.unescape(title[1]).strip().lower() != name.lower():
+        return {}
+    # Some pages include normal and Prime stat blocks. Never mix them:
+    # matching the normal item's rank-0 value alone is not proof of rank-30.
+    blocks = re.split(r'<div class="WarframeStatBlock(?=[ "])([^"]*)">', page)
+    selected = [body for classes,body in zip(blocks[1::2],blocks[2::2])
+                if ("WarframeStatBlock--prime" in classes) == is_prime]
+    if len(selected)!=1 or (is_prime and f'>{html.escape(row["name"])}</span>' not in page):
+        return {}
+    page = selected[0]
+    pairs = re.findall(r'WarframeStatBlock-(label|value)">\s*([^<>]+?)\s*</div>',page)
+    headings = re.findall(r'WarframeStatBlock-headingRight">(\d+)</div>', page)
+    if headings[:2] != ["0","30"]:
+        return {}
+    result = {}
+    fields = {"Health":"health","Shield":"shield","Armor":"armor","Energy":"power"}
+    for i, (tag, label) in enumerate(pairs):
+        if tag != "label" or label not in fields or i+2 >= len(pairs): continue
+        a, b = pairs[i+1:i+3]
+        if a[0] == b[0] == "value" and a[1].isdigit() and b[1].isdigit() and int(a[1]) == row.get(fields[label]):
+            result[BODY[fields[label]]] = int(b[1])
+    return result
+
+def project_weapon(row):
+    stats = select(row, WEAPON)
+    for k in ("crit","status"):
+        if k in stats: stats[k] = round(row["criticalChance" if k=="crit" else "procChance"] * 100,4)
+    for k in ("mag","reload","multi","speed","reach","combo"):
+        if stats.get(k) == 0: del stats[k]  # 0 often means not applicable (e.g. battery).
+    dmg=row.get("damage") or {}
+    parts={k:round(v,5) for k,v in dmg.items() if k != "total" and number(v) and v}
+    if not set(parts)-DAMAGE and number(dmg.get("total")) and dmg["total"]>0 and abs(sum(parts.values())-dmg["total"]) < max(.02, dmg["total"]*.0001):
+        stats["dmg"] = round(dmg["total"],5)
+        stats["parts"] = parts
+    if row.get("type") == "Bow": stats["bow"] = True
+    stats["modes"] = [a["name"] for a in row.get("attacks",[]) if isinstance(a,dict) and a.get("name") and len(a["name"])<=100][:16]
+    return stats
+
+def project_mod(row):
+    # Only unconditional, exact, leading independent lines. No substring
+    # extraction after a trigger, stack, proc, set bonus or descriptive clause.
+    # Unknown text remains visible in full through localized runtime WFCD data.
+    levels = row.get("levelStats") or []
+    if not levels or len(levels) != 1+row.get("fusionLimit",-2): return None
+    if "/Aura/" in row["uniqueName"] or "/Stances/" in row["uniqueName"]: return None
+    parsed = []
+    for level in levels:
+        values = {}
+        flags = set()
+        for line in level.get("stats",[]):
+            line = re.sub("<[^>]+>","",line).strip()
+            m = re.fullmatch(r"([+-]\d+(?:\.\d+)?)(%|s)? (.+)", line)
+            key = (LABELS if m and m[2]=="%" else FLAT).get(m[3]) if m else None
+            if not key or key in values:
+                flags.add("other")
+                break
+            values[key] = float(m[1])
+        parsed.append((values, flags))
+    keys = sorted(set.intersection(*(set(values) for values, _ in parsed)))
+    if not keys: return None
+    # Arrays are actual printed values for every rank, not max/(maxRank+1).
+    result = {k:[int(v[k]) if v[k].is_integer() else v[k] for v,_ in parsed] for k in keys}
+    if "/Sets/" in row["uniqueName"] or any(flags or set(values)!=set(keys) for values,flags in parsed):
+        result["_part"] = True
+    return result
+
+def main(directory):
+    index=json.loads((ROOT/"features/build_completeness/compatibility.json").read_text())
+    out={"revision":WFCD,"equipment":{},"mods":{}}
+    for cat in (*CATEGORIES,"Mods"):
+        for r in json.loads((directory/f"{cat}.json").read_text(encoding="utf-8")):
+            key=r["uniqueName"].lower()
+            if key not in index["mods" if cat=="Mods" else "equipment"]: continue
+            if cat=="Mods":
+                data=project_mod(r)
+                if data: out["mods"][key]=data
+                continue
+            if cat in ("Warframes","Pets","Sentinels"):
+                projection=select(r,BODY)
+                if cat!="Warframes": projection.pop("energy",None)
+                if cap:=official_stats(r,directory): projection["rank30"]=cap
+            else:
+                projection=project_weapon(r)
+            if projection: out["equipment"][key]=projection
+    OUT.write_text(json.dumps(out,ensure_ascii=False,sort_keys=True,separators=(",",":"))+"\n",encoding="utf-8")
+    print("equipment",len(out["equipment"]),"mods",len(out["mods"]),"rank30",sum("rank30" in e for e in out["equipment"].values()),"bytes",OUT.stat().st_size)
+
+if __name__=="__main__":
+    arg=argparse.ArgumentParser()
+    arg.add_argument("directory",type=Path)
+    main(arg.parse_args().directory)

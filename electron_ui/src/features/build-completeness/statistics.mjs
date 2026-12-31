@@ -1,0 +1,131 @@
+// Read-only projection. The caller supplies the existing slot validator and a
+// revision-pinned fact table. Quantities, ownership, prices and capacity are
+// deliberately not inputs to a theoretical loadout comparison.
+export const labels={
+  health:['Здоровье',''],shields:['Щиты',''],armor:['Броня',''],energy:['Энергия',''],sprint:['Спринт','×'],
+  strength:['Сила способностей','%'],duration:['Длительность','%'],radius:['Зона поражения','%'],efficiency:['Энергоэффективность','%'],
+  crit:['Шанс критического удара','%'],critMult:['Критический множитель','×'],status:['Шанс статуса','%'],
+  speed:['Скорость атаки','/с'],multi:['Мультивыстрел','×'],mag:['Магазин',''],reload:['Перезарядка',' с'],
+  dmg:['Урон базовой атаки',''],reach:['Дальность',' м'],combo:['Время комбо',' с'],
+  impact:['Удар',''],puncture:['Пронзание',''],slash:['Разрез',''],heat:['Огонь',''],cold:['Холод',''],
+  electricity:['Электричество',''],toxin:['Токсин',''],radiation:['Радиация',''],magnetic:['Магнит',''],
+  blast:['Взрыв',''],gas:['Газ',''],viral:['Вирус',''],corrosive:['Коррозия',''],void:['Бездна',''],tau:['Тау',''],true:['Истинный','']
+};
+const body=['health','shields','armor','energy','sprint'], abilities=['strength','duration','radius','efficiency'];
+const combat=['crit','critMult','status','speed','multi','mag','reload','reach','combo'];
+const physical=['impact','puncture','slash'], elemental=['heat','cold','electricity','toxin','radiation','magnetic','corrosive'];
+const flat=new Set(['reach','combo']);
+const f=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
+export const format=(num,unit='')=>num==null?'—':f.format(num)+unit;
+export const delta=(key,value)=>(value>=0?'+':'')+format(value,flat.has(key)?labels[key][1]:'%');
+const normalized=id=>typeof id==='string'?id.toLowerCase().replace(/^\/lotus\/storeitems\//,'/lotus/'):'';
+const pretty=item=>item?.name_ru||item?.name_en||item?.name||'Неизвестный предмет';
+const list=(v)=>Array.isArray(v)?v:[];
+export const modeName=x=>({'Normal Attack':'Обычная атака','Charge Attack':'Заряженная атака',
+  'Slam Attack':'Удар в прыжке','Heavy Slam Attack':'Тяжёлый удар в прыжке','Heavy Attack':'Тяжёлая атака',
+  'Incarnon Form':'Форма Инкарнона','Incarnon Form AoE':'Инкарнон: урон по области',
+  'Throw':'Бросок','Radial Attack':'Урон по области','Secondary Fire':'Альтернативный огонь'})[x]||x;
+const clean=v=>typeof v==='string'?v.replace(/<[^>]*>/g,'').replace(/\\n/g,'\n').trim():'';
+function explain(m,r){
+  const ru=list(m?.stats_ru?.[r]), en=list(m?.stats_en?.[r]);
+  return (ru.length?ru:en.length?en:[m?.description_ru||m?.description_en]).map(clean).filter(Boolean);
+}
+function classification(text,mod){
+  if(mod?.socket==='aura')return 'Аура отряда';
+  if(mod?.socket==='stance')return 'Стойка и комбо';
+  if(/\/sets\//i.test(mod?.id||''))return 'Эффект комплекта';
+  if(/(?:on (?:kill|hit|cast|reload|ability|critical|headshot|weak point)|while |per status|stack|при |после |за кажд|стак|суммир|накаплив|пока )/iu.test(text.join(' ')))return 'Условный эффект';
+  return 'Вне расчёта';
+}
+export function equipmentStats(gear,catalog,facts,canFit){
+  const item=catalog.get(gear.id),raw=facts?.equipment[normalized(gear.id)]||{};
+  const isFrame=item?.category==='Warframes', isBody=isFrame||['Pets','Sentinels'].includes(item?.category);
+  const knownRank=Number.isSafeInteger(gear.setup?.rank)?gear.setup.rank:null;
+  const referenceRank=knownRank??30, notes=[],mods=[],bonuses=Object.create(null), seen=new Map();
+  for(const slot of gear.slots){
+    const family=catalog.get(slot.id)?.family;
+    if(family)seen.set(family,(seen.get(family)||0)+1);
+  }
+  const inScope=k=>isBody?body.includes(k)||(isFrame&&abilities.includes(k)):
+    combat.includes(k)||physical.includes(k)||elemental.includes(k)||k==='dmg';
+  for(const [i,s] of gear.slots.entries()){
+    if(!s.id)continue;
+    const m=catalog.get(s.id),r=s.rank,text=explain(m,r);
+    const rec={i,rank:r,label:pretty(m),text,terms:[],state:'',partial:false};
+    mods.push(rec);
+    if(!m||m.kind!=='mod'){rec.state='Мод не найден';continue}
+    if(!Number.isInteger(r)||r<0||!Number.isInteger(m.max_rank)||r>m.max_rank){rec.state='Неизвестный ранг';continue}
+    if(!canFit(item,m,i)||seen.get(m.family)>1){rec.state='Конфликт слота';continue}
+    const rules=facts?.mods[normalized(m.id)], unknown=classification(text,m);
+    if(!rules||m.socket==='aura'||m.socket==='stance'){rec.state=unknown;continue}
+    let part=!!rules._part;
+    for(const [field,arr] of Object.entries(rules)){
+      if(field[0]==='_')continue;
+      const key=field==='bowSpeed'?'speed':field;
+      // Do not mix revisions/rank ceilings or extrapolate a missing rank line.
+      if(arr.length!==m.max_rank+1||!Number.isFinite(arr[r])||!inScope(key)){part=true;continue}
+      const value=arr[r]*(field==='bowSpeed'&&raw.bow?2:1);
+      const term={i,label:rec.label,key,value};
+      (bonuses[key]??=[]).push(term);rec.terms.push(term);
+    }
+    rec.partial=part;
+    rec.state=rec.terms.length?(part?'Частично · '+unknown:'Учтено'):unknown;
+  }
+  const sum=k=>(bonuses[k]??[]).reduce((s,t)=>s+t.value,0);
+  const factor=k=>Math.max(0,1+sum(k)/100);
+  const rows=[];
+  const row=(key,base,after,terms=bonuses[key]??[],group='Основное',note='')=>{
+    rows.push({key,label:labels[key][0],unit:labels[key][1],base:base??null,
+      after:Number.isFinite(after)?after:null,terms,group,note});
+  };
+  if(isBody){
+    for(const key of body){
+      if(raw[key]==null&&!bonuses[key])continue;
+      const base=key==='sprint'||referenceRank===0?raw[key]:
+        referenceRank===30?raw.rank30?.[key]:
+        raw[key]===raw.rank30?.[key]?raw[key]:null;
+      row(key,base,base==null?null:base*factor(key),undefined,'Живучесть и движение',
+        base==null&&raw[key]!=null?'На ранге 0: '+format(raw[key]):'');
+    }
+    if(isFrame){
+      for(const key of abilities){
+        // Neutral 100% mod indices. Some warframes have passive rank bonuses
+        // (e.g. Nidus). Do not present these as the final ability readout.
+        const val=100+sum(key), after=key==='efficiency'?Math.min(175,Math.max(0,val)):Math.max(0,val);
+        row(key,100,after,undefined,'Способности · вклад модов',
+          key==='efficiency'&&val!==after?'До ограничения: '+format(val,'%'):'');
+      }
+      notes.push('Множители способностей рассчитаны от 100%. Пассивы варфрейма, стоимость поддержания и индивидуальные характеристики умений не моделируются.');
+    }
+    notes.push(knownRank==null?'Ранг не задан: для сравнения показан ранг 30, настройки билда не меняются.':
+      'База соответствует рангу '+knownRank+'. Нет подтверждённых данных для ранга — нет числового итога.');
+  } else {
+    for(const key of combat){
+      const base=raw[key];
+      if(base==null&&!bonuses[key])continue;
+      const factorValue=factor(key);
+      const after=base==null?null:flat.has(key)?Math.max(0,base+sum(key)):
+        key==='reload'?(factorValue>0?base/factorValue:null):key==='mag'?Math.max(1,Math.round(base*factorValue)):base*factorValue;
+      row(key,base,after,undefined,'Параметры базовой атаки');
+    }
+    if(raw.dmg!=null&&raw.parts){
+      const base=raw.dmg, baseFactor=factor('dmg');
+      let total=0;const split=[], typed=new Set([...Object.keys(raw.parts),...elemental.filter(k=>bonuses[k])]);
+      for(const key of typed){
+        const original=raw.parts[key]??0,added=elemental.includes(key)?base*sum(key)/100:0;
+        const value=baseFactor*Math.max(0,original*(physical.includes(key)?factor(key):1)+added);
+        total+=value;
+        const terms=[...(bonuses.dmg??[]),...(bonuses[key]??[])];
+        split.push([key,original,value,terms]);
+      }
+      const terms=['dmg',...physical,...elemental].flatMap(k=>bonuses[k]||[]);
+      row('dmg',base,total,terms,'Урон без крита');
+      for(const [k,b,a,t] of split)row(k,b,a,t,'Вклад типов до сочетания стихий');
+      notes.push('Урон показан для базовой атаки до критов, мультивыстрела, статусов, брони цели и сочетания стихий. Для дробовика это урон одной дробины. Это не DPS.');
+    }
+    if(raw.modes?.length>1)notes.push('Другие режимы не смешиваются с базовой атакой: '+raw.modes.map(modeName).join(' · ')+'.');
+  }
+  if(mods.some(m=>m.state!=='Учтено'))notes.push('Числа включают только перечисленные вклады. Всё, что не вошло, раскрыто ниже по слотам.');
+  return {id:gear.id,label:pretty(item),rows,mods,notes,isBody,
+    missing:!Object.keys(raw).length,known:mods.filter(m=>m.terms.length>0).length};
+}

@@ -19,6 +19,7 @@
   import LibraryShelf from './LibraryShelf.svelte';
   import BuildCard from './BuildCard.svelte';
   import SlotGrid from './SlotGrid.svelte';
+  import BuildStatistics from './BuildStatistics.svelte';
 
   let {inventoryRevision,onreserved,onfarm,initialBuild=''}=$props();
   const labels={ready:'Готово',upgrade:'Прокачать',missing:'Не хватает',unknown:'Нет данных о наличии',empty:'Свободно'};
@@ -471,6 +472,7 @@
 
     <aside>
       <div class="summary">
+        <BuildStatistics equipment={draft.equipment} {catalog} {group}/>
         <div class="completion" title="Учитываются снаряжение в наличии и моды нужного ранга. Пустые слоты не входят в расчёт.">
           {#if loading || invalid}
             <h2>Комплектность <span role="status">{loading?'Проверка…':'Не проверен'}</span></h2>
