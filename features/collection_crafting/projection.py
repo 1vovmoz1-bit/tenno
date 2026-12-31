@@ -105,7 +105,7 @@ def _catalog(rows, metadata, cache_only, cancelled=None):
     return indexed
 
 
-def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=None):
+def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=None, farm_trade_flags=False):
     from item_database import load_database
 
     stale = []
@@ -123,6 +123,11 @@ def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=No
         for key, row in catalog.items():
             quantities[row['ref']] = collection_quantity(snapshot, row['category'], key)
     items = collection_items(catalog.values(), snapshot, quantities=quantities)
+    if farm_trade_flags:
+        # Positive evidence only. A missing flag never proves non-tradability.
+        for item in items:
+            if catalog[_normalized_ref(item['id'])].get('tradable') is True:
+                item['tradable'] = True
     return {
         'items': items, 'failed': failed, 'stale': sorted(stale),
         'progress_known': bool(snapshot and snapshot.progress_known),

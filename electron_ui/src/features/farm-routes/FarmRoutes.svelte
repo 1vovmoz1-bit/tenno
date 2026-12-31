@@ -1,14 +1,12 @@
 <script>
   import { catalogImage } from '../../catalog-search.mjs';
   import { categoryName, collectionName } from '../collection-crafting/labels.mjs';
+  import RoutePreview from './RoutePreview.svelte';
   import { goalFor, planFarm, searchItems } from './planner.mjs';
 
   let { data, initialId = '', initialMethod = '', initialTargets = [], ontargets } = $props();
 
   const maxQuantity = 999999999;
-  const methods = { farm: 'Фарм', relic: 'Реликвии', buy: 'Покупка' };
-  const plural = new Intl.PluralRules('ru');
-  const variants = { one: 'вариант', few: 'варианта', many: 'вариантов' };
   const number = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 16 });
   const format = value => value == null ? 'Неизвестно' : number.format(value);
   const localTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
@@ -42,12 +40,6 @@
   const valid = $derived(Number.isInteger(quantity) && quantity > 0 && quantity <= maxQuantity);
   const preview = $derived(selected && goalFor(selected, valid ? quantity : 1, now));
   const complete = $derived(plan.goals.filter(goal => goal.missing === 0).length);
-  const groups = $derived({
-    farm: preview?.sources.filter(source => source.kind === 'farm') ?? [],
-    relic: preview?.sources.filter(source => source.kind === 'relic') ?? [],
-  });
-  const current = $derived(method || (groups.farm.length ? 'farm' : groups.relic.length ? 'relic' : preview?.price ? 'buy' : 'farm'));
-
   // Rebuild only at the next expiry, even when the screen stays open for hours.
   $effect(() => {
     let next = Infinity;
@@ -107,13 +99,14 @@
         <img src={src} alt="" loading={large ? 'eager' : 'lazy'} decoding="async"
           onerror={event => event.currentTarget.hidden = true}/>
       {/if}
-      <span class="symbol" data-category={item.category}></span>
+      <span class="symbol" data-category={item.category}>
+        {#if item.category === 'Fish'}<svg viewBox="0 0 64 44" aria-hidden="true">
+          <path d="M7 22Q20 4 38 14l9 6 11-9-2 12 2 10-12-8-10 5Q17 36 7 22Z"/>
+          <path d="m22 13 6-7 9 8m-14 3q5 7 0 12m6 0 6 6 2-7"/><circle cx="16" cy="21" r="1"/>
+        </svg>{/if}
+      </span>
     {/key}
   </span>
-{/snippet}
-
-{#snippet platinum(value)}
-  <span class="platinum">{format(value)} <img src="./wukong/ui/platinum.png" alt="пл." /></span>
 {/snippet}
 
 {#snippet evidence(source)}
@@ -174,8 +167,10 @@
           <div class="item-title">
             <small>{categoryName(preview.category)}</small>
             <h2>{collectionName(preview)}</h2>
-            <span>В наличии <b>{format(preview.owned)}</b></span>
-            {#if valid}
+            {#if preview.owned == null}
+              <span>Остаток не подтверждён</span>
+            {:else}<span>В наличии <b>{format(preview.owned)}</b></span>{/if}
+            {#if valid && preview.owned != null}
               {#if preview.missing === 0}
                 <span class="known">Уже собрано</span>
               {:else}
@@ -186,95 +181,8 @@
           {@render artwork(preview, true)}
         </div>
 
-        <form onsubmit={save}>
-          <div class="editor">
-            <label for="farm-quantity">Нужно всего</label>
-            <div class="stepper">
-              <button type="button" aria-label="Уменьшить количество" disabled={!valid || quantity <= 1} onclick={() => quantity--}>−</button>
-              <input id="farm-quantity" type="number" aria-label="Нужное количество" min="1" max={maxQuantity} step="1" required bind:value={quantity}/>
-              <button type="button" aria-label="Увеличить количество" disabled={!valid || quantity >= maxQuantity} onclick={() => quantity++}>+</button>
-            </div>
-          </div>
-          <button type="submit" class="save" disabled={!valid || saved?.quantity === quantity}>
-            {saved ? saved.quantity === quantity ? 'В плане' : 'Сохранить' : 'Добавить цель'}
-          </button>
-          {#if !valid}<small role="alert" class="warning">Введи целое число от 1 до {format(maxQuantity)}.</small>{/if}
-        </form>
-
-        <div class="methods" role="group" aria-label="Сравнить способы">
-          {#each Object.entries(methods) as [key, name] (key)}
-            <button class="method" aria-pressed={current === key} onclick={() => method = key}>
-              {name}
-              <small>
-                {#if key === 'buy'}
-                  {#if !preview.price}Нет цены
-                  {:else if preview.price.stale}<span class="warning">Цена устарела</span>
-                  {:else}{@render platinum(preview.price.unit)} за шт.{/if}
-                {:else}
-                  {#if key === 'farm' && preview.recipe && !groups[key].length}Сборка
-                  {:else if !groups[key].length}Нет данных
-                  {:else if groups[key].every(source => source.available === false)}Недоступно
-                  {:else}{format(groups[key].length)} {variants[plural.select(groups[key].length)]}{/if}
-                {/if}
-              </small>
-            </button>
-          {/each}
-        </div>
-        {#key preview.id + current}
-          <div class="comparison">
-            {#if current === 'buy'}
-              {#if preview.price}
-                <div class="source">
-                  <div class="heading">За единицу {@render platinum(preview.price.unit)}</div>
-                  {#if preview.price.stale}
-                    <p class="warning">Цена устарела. Стоимость покупки не рассчитана.</p>
-                  {:else if valid && preview.missing === 0}
-                    <p class="known">Докупить ничего не нужно.</p>
-                  {:else if valid && preview.cost != null}
-                    <div class="heading">За {format(preview.missing)} шт. {@render platinum(preview.cost)}</div>
-                  {:else if valid && preview.missing == null}
-                    <p>Для расчёта стоимости нужен остаток в инвентаре.</p>
-                  {:else if valid}
-                    <p>Стоимость покупки неизвестна.</p>
-                  {/if}
-                  <p>Ориентир по минимальной цене без учёта объёма предложения.</p>
-                  <small>{preview.price.source || 'Источник цены неизвестен'}</small>
-                </div>
-              {:else}
-                <p class="notice">Нет данных о цене покупки.</p>
-              {/if}
-            {:else}
-              {#each groups[current] as source (source)}
-                <article class="source">
-                  <div class="location">
-                    <svg viewBox="0 0 32 32" aria-hidden="true">
-                      <circle cx="16" cy="16" r="11"/><path d="M16 1v7m0 16v7M1 16h7m16 0h7M16 10l5 6-5 6-5-6z"/>
-                    </svg>
-                    <h3>{source.location}</h3>
-                    {#if source.mode}<span>{source.mode}</span>{/if}
-                  </div>
-                  {#if source.conditions?.length}<p>{source.conditions.join(' · ')}</p>{/if}
-                  {@render evidence(source)}
-                </article>
-              {:else}
-                {#if current === 'farm' && preview.recipe}
-                  <div class="source">
-                    <div class="heading">Сборка в кузнице</div>
-                    <p>Прямой дроп не подтверждён. Для целей с известным дефицитом в маршрут войдут недостающие материалы.</p>
-                    <small>Рецепт из коллекции · на выпуск {format(preview.recipe.output)} шт.</small>
-                    {#each preview.recipe.ingredients as part}
-                      {@const child = data.items.find(row => row.id === part.id)}
-                      <button class="ingredient" disabled={!child} onclick={() => select(part.id, true)}>
-                        {collectionName(child, part)} × {format(part.quantity)}
-                      </button>
-                    {/each}
-                  </div>
-                {:else}
-                <p class="notice">{current === 'farm' ? 'Нет подтверждённых мест фарма.' : 'Нет данных о награде в реликвиях.'}</p>
-                {/if}
-              {/each}
-            {/if}
-          </div>
+        {#key preview.id}
+          <RoutePreview goal={preview} {data} {method} {valid} onmethod={v => method = v} onselect={select}/>
         {/key}
       {:else}
         <p class="notice">{data.items.length ? 'Измени запрос или выбери цель из плана.' : 'Обнови справочники предметов.'}</p>
@@ -283,7 +191,23 @@
 
     <div class="schedule">
       <section aria-label="Цели фарма" class="goals">
-        <h2>Мои цели <small>{plan.goals.length}</small></h2>
+        <h2>Мой план <small>{plan.goals.length}</small></h2>
+        {#if preview}
+        <form onsubmit={save}>
+          <div class="editor">
+            <label for="farm-quantity">Нужно всего, шт.</label>
+            <div class="stepper">
+              <button type="button" aria-label="Уменьшить количество" disabled={!valid || quantity <= 1} onclick={() => quantity--}>−</button>
+              <input id="farm-quantity" type="number" title="Нужно всего" aria-label="Нужное количество" min="1" max={maxQuantity} step="1" required bind:value={quantity}/>
+              <button type="button" aria-label="Увеличить количество" disabled={!valid || quantity >= maxQuantity} onclick={() => quantity++}>+</button>
+            </div>
+          </div>
+          <button type="submit" class="save" disabled={!valid || saved?.quantity === quantity}>
+            {saved ? saved.quantity === quantity ? 'В плане' : 'Сохранить' : 'Добавить цель'}
+          </button>
+          {#if !valid}<small role="alert" class="warning">Введи целое число от 1 до {format(maxQuantity)}.</small>{/if}
+        </form>
+        {/if}
         <div class="goal-list">
           {#each plan.goals as goal (goal.id)}
             <div class="goal">
@@ -305,13 +229,13 @@
               </button>
             </div>
           {:else}
-            <p class="notice">Выбери предмет и укажи, сколько нужно собрать.</p>
+            <p class="notice">Сохранённых целей пока нет.</p>
           {/each}
         </div>
       </section>
 
       <section aria-label="Маршруты" class="routes">
-        <h2>Маршруты <small>{plan.routes.length}</small></h2>
+        <h2>По целям <small>{plan.routes.length}</small></h2>
         <div class="route-list">
           {#if plan.ingredients.length}
             <details class="materials">
@@ -357,7 +281,7 @@
                   <path d="m22 52 9 12-9 12-9-12zM59 10l7 9-7 9-7-9zm43 26 9 11-9 11-9-11zM67 63l5 6-5 6-5-6z"/>
                   <circle cx="22" cy="64" r="3"/><circle cx="102" cy="47" r="3"/>
                 </svg>
-                <p>Здесь появятся места фарма. Если несколько целей доступны в одной миссии, они попадут в общий маршрут.</p>
+                <p>Сохрани цели, чтобы увидеть, что можно собрать за одну миссию.</p>
               </div>
             {:else if complete === plan.goals.length}
               <p class="notice known">Все цели выполнены.</p>
@@ -425,7 +349,7 @@
   .warnings { padding: 10px var(--edge) 0; font-size: 13px; max-height: 105px; overflow: auto; flex: none }
   .panes {
     display: grid; flex: 1; min-height: 0; gap: var(--gap); padding: var(--gap) var(--edge);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.68fr) minmax(0, 1.18fr);
+    grid-template-columns: minmax(0, .8fr) minmax(0, 1.65fr) minmax(0, 1fr);
     grid-template-rows: minmax(0,1fr);
   }
   section {
@@ -443,7 +367,7 @@
   .search svg { position: absolute; left: 10px; color: var(--muted); pointer-events: none }
   input { background: #0a1c24; border: 1px solid #53656a; border-radius: 2px; padding: 9px 8px 9px 36px; width: 100% }
   input::placeholder { color: #a0b2b8 }
-  .shelf, .comparison, .route-list, .goal-list { overflow: auto; min-height: 100px; flex: 1 }
+  .shelf, .route-list, .goal-list { overflow: auto; min-height: 100px; flex: 1 }
   .record, .choose, .stop button {
     display: flex; align-items: center; gap: 12px; text-align: left; width: 100%;
     padding: 9px var(--gap); overflow-wrap: anywhere;
@@ -465,6 +389,8 @@
     width: 55%; aspect-ratio: 1; background: var(--gold);
     mask: var(--shape, url('/wukong/game-guide-v2/v13.svg')) center/contain no-repeat;
   }
+  .symbol[data-category=Fish] {mask:none;background:none;display:grid;place-items:center}
+  .symbol svg {width:100%;height:auto;color:var(--jade);stroke-width:1.75}
   .symbol[data-category=Warframes] { --shape: url('/wukong/game-guide-v2/v8.svg') }
   .symbol[data-category=Melee] { --shape: url('/wukong/game-guide-v2/v5.svg') }
   .symbol[data-category=Recipes] { --shape: url('/wukong/game-guide-v2/v14.svg'); background: #a7d6fa }
@@ -476,7 +402,7 @@
   .focus { background: #07171b0f; border-color: #ae9461; box-shadow: inset 0 0 0 2px #151e20, 0 6px 18px #0008 }
   .portrait {
     position: relative; display: grid; grid-template-columns: 55% 45%; align-items: center;
-    min-height: clamp(167px, 25.5vh, 265px); flex: none; overflow: hidden;
+    min-height: clamp(108px, 13vh, 145px); flex: none; overflow: hidden;
     border-bottom: 1px solid #aa926680; isolation: isolate;
     background: url('/wukong/archive/diadem.svg') top center/116px auto no-repeat,
       url('/wukong/archive/grain.svg') 0 0/90px,
@@ -489,7 +415,7 @@
   .item-title h2 { font-size: clamp(25px, 2.3cqw, 38px); color: #fff0cb; margin: 9px 0 15px; line-height: 1.08; text-shadow: 0 2px 6px #0008 }
   .item-title span { display: block; color: var(--muted); margin-top: 4px }
   .item-title b { font-weight: 500; color: var(--paper); margin-left: 4px }
-  .large { width: 100%; height: 100%; border: none; background: none }
+  .large { max-height: 128px; width: 100%; height: 100%; border: none; background: none }
   .large::before, .large::after { content: ''; position: absolute; border-radius: 50%; width: min(81%, 21.5vh); aspect-ratio: 1; z-index: -1 }
   .large::before {
     border: 1px solid #c7b58166; box-shadow: 0 0 0 4px #0e292c88,0 0 0 5px #bdae7952,inset 0 0 25px #0a161c88;
@@ -504,7 +430,7 @@
     padding: var(--gap) var(--edge); background: var(--slate); border-bottom: 1px solid var(--rule);
   }
   .editor { display: flex; align-items: center; gap: 10px; flex-wrap: wrap }
-  .editor label { color: var(--muted); font-size: 13px }
+  .editor label { overflow-wrap:anywhere; color: var(--muted); font-size: 13px }
   .stepper { display: flex; border: 1px solid #627674; border-radius: 2px; height: 38px; background: #0a1c24 }
   .stepper button { width: 32px; font-size: 18px; color: var(--gold) }
   .stepper input { width: 86px; text-align: center; padding: 0 2px; border: solid var(--rule); border-width: 0 1px; appearance: textfield }
@@ -517,37 +443,15 @@
   .save:enabled:hover { color: #120f08; filter: brightness(1.11) }
   .save:focus-visible { outline-color: #173a3e; outline-offset: -4px }
   form small { width: 100% }
-  .methods { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); flex: none; background: #0b1c25f2 }
-  .method { min-height: 65px; padding: 8px 3px; border-bottom: 1px solid var(--rule); font-weight: 500 }
-  .method + .method { border-left: 1px solid var(--rule) }
-  .method small { margin-top: 4px }
-  .method[aria-pressed=true] { color: var(--gold); background: linear-gradient(#214a48a1,#1b4446); box-shadow: inset 0 -2px var(--gold) }
   .materials { padding: 12px; border-bottom: 1px solid var(--rule) }
   .materials summary { display: flex; justify-content: space-between; cursor: pointer; color: var(--gold) }
   .ingredient { display: block; text-align: left; color: var(--jade); padding: 7px 0 }
   .ingredient:hover { text-decoration: underline }
-  .comparison { background: linear-gradient(#10252de6, #10252dac 40%, #07171b14 94%) }
-  .source { padding: var(--gap) var(--edge); border-bottom: 1px solid var(--rule); background: var(--slate) }
-  .location { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; margin-bottom: 12px }
-  .location svg { width: 23px; height: 23px; color: var(--gold); stroke-width: 1.3 }
-  .location h3 { margin: 0; color: var(--tt-heading, #f8dfac); font: 400 clamp(21px, 1.6cqw, 25px)/1.15 var(--serif) }
-  .location span { margin-left: auto; font-size: 13px; color: var(--jade) }
-  .source .facts { margin: 8px 0 }
-  .source > small { padding-top: 9px; margin-top: 11px; border-top: 1px solid var(--rule) }
-  .comparison::after {
-    content: ''; display: block; height: 26px; margin: 12px auto; max-width: 76%;
-    background: url('/wukong/archive/flow.svg') center/50px auto no-repeat,
-      linear-gradient(90deg, transparent, #bba475aa 38%, transparent 42%, transparent 58%, #bba475aa 62%, transparent) center/100% 1px no-repeat;
-  }
-  .heading, .facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px }
-  .heading { justify-content: space-between; font-size: 16px; color: var(--gold); margin-bottom: 7px }
-  .heading > span { color: var(--paper); font-size: 14px }
-  .platinum { white-space: nowrap; color: var(--paper) }
-  .platinum img { width: 16px; height: 16px; vertical-align: -3px }
+  .facts { display:flex; flex-wrap:wrap; gap:4px 12px }
   .facts { font-size: 13px; color: var(--muted) }
-  .source p, .stops > p, .stop p { margin: 6px 0; line-height: 1.45 }
+  .stops > p, .stop p { margin: 6px 0; line-height: 1.45 }
   .stop small { margin-top: 6px }
-  .schedule { display: grid; min-height: 0; grid-template-rows: minmax(0, .8fr) minmax(0, 1.2fr); gap: var(--gap) }
+  .schedule { display: grid; min-height: 0; grid-template-rows: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--gap) }
   .goal { display: flex; align-items: stretch }
   .choose { padding-right: 0 }
   .choose > span:last-child { flex: 1 }
@@ -570,6 +474,8 @@
   .stop button { padding: 4px 0; gap: 8px; font-size: 14px }
   .stop .artwork { width: 32px; height: 32px }
   .stop .facts { margin-top: 4px }
+  .route-list:has(.empty) {display:grid;place-items:center;min-height:0}
+  .route-list .empty {margin:0;padding:5px 0}
   .empty { max-width: 330px; padding-top: 0 }
   .empty svg { display: block; margin: 4px auto; width: 115px; height: 86px; color: #e3c28b; stroke-width: 1.4 }
   .known, .item-title .known { color: var(--jade) }
@@ -580,10 +486,12 @@
     .record, .choose { gap: 8px; font-size: 13px }
     .artwork:not(.large) { width: 38px; height: 38px }
     .stepper button { width: 26px }
+    .goals form {align-items:stretch;gap:6px;flex-direction:column}
+    .goals .editor {grid-template-columns: minmax(0,1fr) auto; align-items:center}
+    .goals .stepper input {width:52px}
     .save { min-width: 126px; padding: 6px 9px; font-size: 13px }
     .search { margin: 10px }
     input { font-size: 13px }
-    .methods small { font-size: 11px }
   }
   @container farm (max-width: 990px) {
     .panes { padding-inline: 10px; gap: 10px }
@@ -592,25 +500,21 @@
     .item-title h2 { font-size: 23px }
     .item-title span { font-size: 13px }
     .stop .artwork { width: 29px; height: 29px }
-    .source, .notice, .empty { font-size: 13px }
+    .notice, .empty { font-size: 13px }
   }
   @media (max-height: 770px) {
     .mast { min-height: 66px }
     section > h2 { min-height: 44px }
-    .portrait { min-height: 154px }
+    .portrait { min-height: 96px }
     .large::before { width: min(81%, 136px) }
     .large::after { width: min(70%, 118px) }
     .item-title { padding-block: 19px 12px }
     .item-title h2 { margin: 5px 0 8px; font-size: clamp(22px, 2.3cqw, 28px) }
     .item-title span { font-size: 13px; margin-top: 2px }
-    .method { min-height: 54px; padding-block: 6px }
     .record, .choose { padding-block: 6px }
     .stepper { height: 34px }
     .save { min-height: 34px }
-    .empty svg { height: 65px }
-    .source { padding-block: 10px }
-    .location { margin-bottom: 8px }
-    .source > small { padding-top: 6px; margin-top: 8px }
+    .empty svg { height: 32px;width:62px;margin:0 auto 2px }
     .warnings { padding-top: 5px; max-height: 70px }
   }
   @container farm (max-width: 780px) {
@@ -623,6 +527,5 @@
     .panes, .schedule { display: flex; flex-direction: column }
     .panes section { flex: none }
     .catalog { max-height: 340px }
-    .comparison { max-height: 400px }
   }
 </style>
