@@ -602,6 +602,9 @@ class Engine:
         action = args.get('action')
         if action in ('stock_page', 'stock_tag'):
             return self.stock_changes.page(args, self.metadata)
+        if action == 'stock_reset':
+            with self._sales_lock, self.lock:
+                return self.stock_changes.reset(args, self.snapshot, self.metadata)
         if action == 'loot_search':
             return loot_bridge.search(self, args)
         if action == 'manual':

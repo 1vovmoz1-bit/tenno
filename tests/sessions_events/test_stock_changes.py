@@ -100,7 +100,9 @@ class AcceptedChanges(unittest.TestCase):
     def test_same_warframe_type_different_instances_never_mix_and_invalid_data_preserves_baseline(self):
         self.accept(root(1, 4))
         self.accept(root(2, 80, SUIT_B))  # same item types, different account
-        self.assertEqual((self.page()['status'], self.page()['qty']), ('baseline', 0))
+        self.assertEqual((self.page()['status'], self.page()['qty']), ('scope_changed', 0))
+        result = self.e.sessions_events({'action':'stock_reset','ticket':self.page()['reset_ticket'],'confirmed':True})
+        self.assertEqual((result['status'],result['qty']), ('baseline',0))
         self.accept(root(3, 80, SUIT_B, Suits=[]))
         self.assertEqual((self.page()['status'], self.page()['rows']), ('unscoped', []))
         self.accept(root(4, 83, SUIT_B))
@@ -118,6 +120,41 @@ class AcceptedChanges(unittest.TestCase):
         with self.assertRaises(OSError):
             self.accept(root(8, 999, SUIT_B))
         self.assertEqual(self.page()['qty'], 5)
+
+    def test_ambiguous_scope_retains_history_until_explicit_reset_and_recovery(self):
+        self.accept(root(1, 1))
+        self.accept(root(2, 4))
+        self.accept(root(3, 900, SUIT_B))
+        pending = self.page()
+        self.assertEqual(pending['status'], 'scope_changed')
+        self.assertTrue(pending['reset_ticket'])
+        with self.assertRaisesRegex(ValueError, 'не подтверждён'):
+            self.e.sessions_events({'action':'stock_reset','ticket':pending['reset_ticket'],'confirmed':False})
+        # A restart has no scope proof but must not delete the previous persisted observations.
+        self.e.stock_changes = StockChanges(self.path)
+        self.assertEqual((self.page()['status'],self.page()['qty']),('saved',3))
+        self.accept(root(4, 9))
+        self.assertEqual(self.page()['qty'],8)
+        # Repeated changes invalidate older tickets. Only the exact accepted revision can reset.
+        self.accept(root(5, 800, SUIT_B))
+        stale = self.page()['reset_ticket']
+        self.accept(root(6, 801, SUIT_B))
+        with self.assertRaisesRegex(ValueError, 'не подтверждён'):
+            self.e.sessions_events({'action':'stock_reset','ticket':stale,'confirmed':True})
+        new = self.e.sessions_events({'action':'stock_reset','ticket':self.page()['reset_ticket'],'confirmed':True})
+        self.assertEqual((new['status'],new['qty']),('baseline',0))
+        self.accept(root(7, 805, SUIT_B))
+        self.assertEqual(self.page()['qty'],4)
+
+    def test_optional_observation_error_never_invalidates_accepted_inventory(self):
+        self.accept(root(1, 3))
+        with patch.object(self.e.stock_changes, '_open', side_effect=RuntimeError('synthetic store failure')):
+            self.accept(root(2, 5))
+        self.assertEqual(self.e.snapshot.game_sync, BASE+2)
+        self.assertEqual(self.sent.call_count,2)
+        self.assertEqual(self.page()['status'],'error')
+        self.accept(root(3, 6))
+        self.assertEqual(self.page()['qty'],3)
 
     def test_equipment_transfer_rank_variant_and_ambiguous_copy(self):
         uid = '62af012ab2d333665a3ed34f'
@@ -144,5 +181,6 @@ class AcceptedChanges(unittest.TestCase):
         self.assertEqual(len(self.page(120)['rows']),8)
         row = page['rows'][0]
         self.accept(root(3, 1, SUIT_B))  # stale UI from previous account cannot change a different row
+        self.e.sessions_events({'action':'stock_reset','ticket':self.page()['reset_ticket'],'confirmed':True})
         with self.assertRaisesRegex(ValueError, 'изменилась'):
             self.e.sessions_events({'action':'stock_tag','id':row['id'],'before':'unknown','tag':'craft','offset':0})

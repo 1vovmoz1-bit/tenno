@@ -24,7 +24,7 @@ SECTIONS = ('MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades')
 def suit_proofs(root):
     """Ephemeral, one-way proofs from non-transferable warframe instances; never use names or MR.
     If no common suit remains we cannot distinguish selling the last suit from changing account.
-    Err on the side of starting a new baseline. Never send or persist these intermediate values.
+    Do not merge or discard history until explicitly confirmed. Never persist these intermediate values.
     """
     suits = root.get('Suits')
     if not isinstance(suits, list) or len(suits) > 4000:
@@ -79,7 +79,8 @@ class StockChanges:
     def __init__(self, path):
         self.path = path
         self.lock = threading.RLock()
-        self.status = None
+        self.status = 'saved'
+        self.pending = None
 
     def _open(self):
         return sqlite3.connect(self.path, timeout=1.5)
@@ -90,30 +91,43 @@ class StockChanges:
         db.execute('CREATE TABLE IF NOT EXISTS stock (section TEXT, ref TEXT, rank INTEGER, charges INTEGER, qty INTEGER, PRIMARY KEY(section,ref,rank,charges)) WITHOUT ROWID')
         db.execute('CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, stamp INTEGER, ref TEXT, name TEXT, rank INTEGER, charges INTEGER, qty INTEGER, tag TEXT)')
 
-    def accept(self, snapshot):
+    def accept(self, snapshot, *, reset_ticket=None):
         """Call inside the existing acceptance lock, AFTER successful snapshot validation/storage.
         Journal failures never turn a successful inventory import into a failed one.
         """
         with self.lock:
-            if not snapshot.verified_for_trading:
-                self.status = 'preview'
-                return
-            proofs = getattr(snapshot, 'loot_suit_proofs', ())
-            if not proofs:
-                self.status = 'unscoped'
-                return
-            if not snapshot.game_sync or not snapshot.fingerprint:
-                self.status = 'undated'
-                return
+            pending = self.pending
+            self.pending = None
             try:
+                if not snapshot.verified_for_trading:
+                    self.status = 'preview'
+                    return
+                proofs = getattr(snapshot, 'loot_suit_proofs', ())
+                if not proofs:
+                    self.status = 'unscoped'
+                    return
+                if not snapshot.game_sync or not snapshot.fingerprint:
+                    self.status = 'undated'
+                    return
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 with closing(self._open()) as db, db:
                     self._schema(db)
                     db.execute('BEGIN IMMEDIATE')
                     meta = db.execute('SELECT salt,anchors,stamp,revision,n,qty FROM meta WHERE id=1').fetchone()
+                    if not meta and (db.execute('SELECT 1 FROM history LIMIT 1').fetchone()
+                                     or db.execute('SELECT 1 FROM stock LIMIT 1').fetchone()):
+                        raise ValueError('Missing history metadata')
                     salt = meta[0] if meta else secrets.token_bytes(16)
                     marks = sorted(hashlib.blake2s(p, key=salt, digest_size=16).hexdigest() for p in proofs)
                     same = bool(meta and set(marks).intersection(json.loads(meta[1])))
+                    if meta and not same:
+                        # A missing overlap is ambiguous, not evidence that old history should be erased.
+                        # Bind explicit reset to BOTH the accepted candidate and the retained history.
+                        binding = (snapshot.fingerprint, meta[3])
+                        if not (reset_ticket and pending == (*binding, reset_ticket)):
+                            self.pending = (*binding, secrets.token_urlsafe(18))
+                            self.status = 'scope_changed'
+                            return
                     if same and (meta[3] == snapshot.fingerprint or meta[2] >= snapshot.game_sync):
                         self.status = None if meta[3] == snapshot.fingerprint else 'older'
                         return
@@ -147,8 +161,22 @@ class StockChanges:
                     db.execute('REPLACE INTO meta VALUES(1,?,?,?,?,?,?,?)',
                                (salt, json.dumps(marks), snapshot.game_sync, snapshot.fingerprint, n, qty, int(not same)))
                 self.status = None
-            except (OSError, sqlite3.Error, ValueError, TypeError):
+            except Exception:
+                # The inventory is already accepted. Even a damaged or unavailable optional
+                # history store must not make its sync appear unsuccessful.
                 self.status = 'error'
+                self.pending = None
+
+    def reset(self, args, snapshot, metadata=None):
+        with self.lock:
+            if (set(args) != {'action', 'ticket', 'confirmed'} or args.get('confirmed') is not True
+                    or self.status != 'scope_changed' or not self.pending or snapshot is None
+                    or self.pending[0] != snapshot.fingerprint or self.pending[2] != args.get('ticket')):
+                raise ValueError('Новый отсчёт не подтверждён или снимок изменился. Обнови журнал.')
+            self.accept(snapshot, reset_ticket=args['ticket'])
+            if self.status is not None:
+                raise ValueError('Не удалось начать новый отсчёт. Прежняя история сохранена.')
+            return self.page({'action': 'stock_page', 'offset': 0}, metadata)
 
     def page(self, args, metadata=None):
         command = args.get('action')
@@ -161,11 +189,16 @@ class StockChanges:
                                        args['before'] not in TAGS or args['tag'] not in TAGS):
             raise ValueError('Некорректная отметка источника.')
         with self.lock:
-            empty = dict(status=self.status or 'waiting', rows=[], offset=0, count=0, n=0, qty=0, stamp=None)
-            if self.status in ('preview', 'unscoped', 'undated', 'error') or not self.path.is_file():
+            empty = dict(status=(self.status if self.status not in (None, 'saved') else 'waiting'),
+                         rows=[], offset=0, count=0, n=0, qty=0, stamp=None, reset_ticket=None)
+            if self.status == 'scope_changed' and self.pending:
+                empty['reset_ticket'] = self.pending[2]
+            if self.status in ('preview', 'unscoped', 'undated', 'scope_changed', 'error') or not self.path.is_file():
                 if command == 'stock_tag':
                     raise ValueError('Не удалось подтвердить текущий инвентарь.')
                 return empty
+            if command == 'stock_tag' and self.status == 'saved':
+                raise ValueError('Сначала подтверди текущий инвентарь обычной синхронизацией.')
             try:
                 with closing(self._open()) as db, db:
                     if command == 'stock_tag':
@@ -182,7 +215,8 @@ class StockChanges:
                                  rank=r, charges=c, quantity=q, tag=a)
                             for i,t,ref,s,r,c,q,a in db.execute('SELECT * FROM history ORDER BY id DESC LIMIT ? OFFSET ?', (PAGE, offset))]
                     return dict(status=self.status or ('baseline' if meta[3] else 'ready'),
-                                stamp=meta[0], n=meta[1], qty=meta[2], rows=rows, offset=offset, count=count)
+                                stamp=meta[0], n=meta[1], qty=meta[2], rows=rows, offset=offset, count=count,
+                                reset_ticket=None)
             except (sqlite3.Error, OSError):
                 if command == 'stock_tag':
                     raise ValueError('Не удалось сохранить отметку.')

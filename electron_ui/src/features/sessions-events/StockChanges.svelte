@@ -2,12 +2,14 @@
   import { onMount } from 'svelte';
   import { call } from '../planning-bridge.mjs';
 
-  let view = $state.raw(null), error = $state(''), saving = $state(false);
+  let view = $state.raw(null), error = $state(''), saving = $state(false), resetWanted = $state(false);
   let generation = 0, queued = false;
   const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
   const tags = {unknown:'Неизвестно', farm:'Фарм', trade:'Торговля', craft:'Крафт', recorded:'Уже в журнале', other:'Другое'};
   const messages = {
     waiting:'Нужен первый полный снимок инвентаря.', baseline:'Точка отсчёта сохранена. Старые запасы не записаны как добыча.',
+    saved:'Сохранённая история. Текущий аккаунт ещё не сверён после запуска.',
+    scope_changed:'Не удалось подтвердить, что новый снимок принадлежит прежнему аккаунту. Предыдущая история сохранена. Вернись к прежнему аккаунту и синхронизируй инвентарь либо начни новый отсчёт явно.',
     ready:'Изменения рассчитаны между двумя снимками.', preview:'Неполный снимок: изменения не рассчитаны.',
     unscoped:'Не удалось проверить принадлежность снимка. Сравнение пропущено.',
     undated:'В снимке нет подтверждённого времени синхронизации.',
@@ -20,9 +22,13 @@
     const token = ++generation;
     if (edit) saving = true;
     try {
-      const next = await call('sessions_events', edit
-        ? {action:'stock_tag',offset,...edit} : {action:'stock_page',offset});
-      if (token === generation) { view = next; error = ''; }
+      const args = edit?.action === 'stock_reset' ? edit :
+        edit ? {action:'stock_tag',offset,...edit} : {action:'stock_page',offset};
+      const next = await call('sessions_events', args);
+      if (token === generation) {
+        if (next.reset_ticket !== view?.reset_ticket) resetWanted = false;
+        view = next; error = '';
+      }
     } catch (e) {
       if (token === generation) error = e?.message || 'Не удалось прочитать изменения.';
     } finally {
@@ -52,6 +58,15 @@
   {#if error}<p role="alert">{error} <button type="button" disabled={saving} onclick={() => load()}>Обновить</button></p>{/if}
   {#if view}
     <p class="status">{messages[view.status]} {#if view.stamp}Последний учтённый снимок: {date.format(view.stamp * 1000)}.{/if}</p>
+    {#if view.reset_ticket}
+      {#if resetWanted}
+        <p>Новый отсчёт удалит прежнюю локальную историю прироста и её пометки. Награды OCR, добыча в сессиях и торговый журнал не изменятся.</p>
+        <button type="button" disabled={saving} onclick={() => load(0,{action:'stock_reset',ticket:view.reset_ticket,confirmed:true})}>Подтвердить удаление и новый отсчёт</button>
+        <button type="button" disabled={saving} onclick={() => {resetWanted=false}}>Отмена</button>
+      {:else}
+        <button type="button" disabled={saving} onclick={() => {resetWanted=true}}>Начать новый отсчёт…</button>
+      {/if}
+    {/if}
     {#if view.count}
       <small>Последние {view.count} записей из {view.n} с начала сравнения. Пометка источника только для этой строки.</small>
       <ul>
@@ -60,7 +75,7 @@
             <div><b>{row.name}</b> <strong>+{row.quantity}</strong>
               <small>{date.format(row.stamp * 1000)}{row.rank >= 0 ? ' · ранг ' + row.rank : ''}{row.charges >= 0 ? ' · зарядов: ' + row.charges : ''}</small>
             </div>
-            <select aria-label={'Источник: ' + row.name} value={row.tag} disabled={saving}
+            <select aria-label={'Источник: ' + row.name} value={row.tag} disabled={saving || view.status === 'saved'}
               onchange={e => load(view.offset, {id:row.id,before:row.tag,tag:e.currentTarget.value})}>
               {#each Object.entries(tags) as [key,title]}<option value={key}>{title}</option>{/each}
             </select>
