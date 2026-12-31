@@ -5,12 +5,18 @@ export function rankLimit(item) {
 }
 
 // Compare fixed cells. A missing original polarity is not a blank polarity.
+export function cellStatus(slot) {
+  if (!slot?.polarity && !slot?.id && !slot?.original) return 'empty';
+  if (!slot.original || !slot.polarity) return 'unknown';
+  return slot.original===slot.polarity ? 'match' : 'change';
+}
+
 export function formaPlan(gear) {
   let changes=0, unknown=0;
   for (const slot of gear.slots) {
-    if (!slot.polarity && !slot.id && !slot.original) continue;
-    if (!slot.original || !slot.polarity) unknown++;
-    else if (slot.original!==slot.polarity) changes++;
+    const status=cellStatus(slot);
+    if (status==='unknown') unknown++;
+    if (status==='change') changes++;
   }
   return {changes,unknown,total:unknown ? null : changes};
 }
