@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {previewController,previewTarget,popupPosition} from '../../electron_ui/src/features/build-completeness/mod-preview.mjs';
+import {previewController,previewTarget,popupPosition,previewArtwork} from '../../electron_ui/src/features/build-completeness/mod-preview.mjs';
 
 function fixture(){
   let time=0,id=0;const jobs=new Map(),values=[];
@@ -39,4 +39,24 @@ test('preview stays inside corners and off the trigger when there is room',()=>{
     assert.ok(p.left>=7&&p.left+410<=1073&&p.top>=7&&p.top+320<=673);
     assert.ok(p.left>=a.right||p.left+410<=a.left);
   }
+});
+
+test('reuse the loaded source bitmap, accept a late load, and detach on popup close',()=>{
+  const image=new EventTarget();
+  image.naturalWidth=image.naturalHeight=0;
+  let draws=[];
+  const canvas={hidden:false,width:300,height:150,getContext:()=>({drawImage:(...a)=>draws.push(a)})};
+  const action=previewArtwork(canvas,image);
+  assert.equal(canvas.hidden,true);
+  assert.deepEqual(draws,[]);
+  Object.assign(image,{naturalWidth:512,naturalHeight:256});
+  image.dispatchEvent(new Event('load'));
+  assert.equal(canvas.hidden,false);
+  assert.deepEqual(draws,[[image,0,0,512,256]]);
+  image.dispatchEvent(new Event('error'));
+  assert.equal(canvas.hidden,true);
+  action.destroy();
+  assert.equal(canvas.width,1);
+  image.dispatchEvent(new Event('load'));
+  assert.equal(draws.length,1);
 });

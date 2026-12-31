@@ -47,3 +47,32 @@ export function popupPosition(anchor,width,height,vw,vh) {
   const top=anchor.top+(anchor.height-height)/2;
   return {left:Math.max(edge,Math.min(vw-width-edge,left)),top:Math.max(edge,Math.min(vh-height-edge,top))};
 }
+
+// Paint the already resolved source artwork. Even tenno-image's no-store
+// responses must never be fetched a second time just to inspect a card.
+// A late source load updates the preview; an error keeps its neutral glyph.
+export function previewArtwork(canvas,image){
+  canvas.hidden=true;
+  const draw=()=>{
+    if(!image?.naturalWidth || !image.naturalHeight){canvas.hidden=true;return;}
+    const size=Math.max(image.naturalWidth,image.naturalHeight),scale=Math.min(1,768/size);
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+    try{
+      const ctx=canvas.getContext('2d');
+      if(!ctx){canvas.hidden=true;return;}
+      ctx.drawImage(image,0,0,canvas.width,canvas.height);
+      canvas.hidden=false;
+    }catch{canvas.hidden=true;}
+  };
+  const error=()=>{canvas.hidden=true;};
+  image?.addEventListener('load',draw);
+  image?.addEventListener('error',error);
+  draw();
+  return {destroy(){
+    image?.removeEventListener('load',draw);
+    image?.removeEventListener('error',error);
+    canvas.hidden=true;
+    canvas.width=canvas.height=1;
+  }};
+}

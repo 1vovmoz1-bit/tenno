@@ -6,6 +6,9 @@
   import {popupPosition} from './mod-preview.mjs';
   let {preview,now,ttl}= $props();
   const {node,mod,rank,row,slot}=$derived(preview);
+  // Slot and shelf each resolve and load their own thumbnail. Reuse that
+  // live element rather than independently asking the image protocol again.
+  const artwork=$derived(node?.querySelector('img') ?? null);
   const title=$derived(mod?collectionName(mod):'Мод вне каталога');
   const effects=$derived(modEffects(mod,rank));
   const facts=$derived(describeSlot(mod,slot??{id:mod?.id,rank},row));
@@ -29,7 +32,7 @@
   });
 </script>
 <div id="tenno-build-mod-preview" role="tooltip" popover="manual" bind:this={box} class="peek">
-  {#if mod}<div class="portrait"><BuildCard {mod} {rank} {effects}/></div>{/if}
+  {#if mod}<div class="portrait"><BuildCard {mod} {rank} {effects} {artwork}/></div>{/if}
   <div class="body">
     <small>{row?'МОД В СЛОТЕ':'БИБЛИОТЕКА МОДОВ'}</small><strong>{title}</strong>
     <div class="rank">Ранг {rank}/{mod?.max_rank ?? '?'}</div>
