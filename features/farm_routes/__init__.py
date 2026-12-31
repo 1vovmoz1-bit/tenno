@@ -57,6 +57,8 @@ def _quotes(items, catalog, cache, now, relics):
             continue
         market_id, slug = next(iter(candidates.items()))
         item = by_name[name][0]
+        # Preserve the exact WFM identity used by this quote for read-only navigation.
+        item['market_id'] = market_id
         cached = (relics.get('prices') or {}).get(slug)
         if cached and not cached.get('future'):
             amount, checked = cached.get('platinum'), cached.get('checked')

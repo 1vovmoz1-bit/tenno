@@ -21,12 +21,26 @@
   import ModDuoCard from './ModDuoCard.svelte';
   import {mainCycleNames, isFreshCycle, mergeWorldSnapshots, worldStatus, sortFissures, fissureAccent, fissureMode, cycleCountdown, nextCycleExpiry} from './worldstate-view.mjs';
 
+  import {canOpen as canOpenGoal,sameStack} from './features/goals/handoff.mjs';
   import {sections, routes} from './navigation.mjs';
   let route=$state('overview');
   let navigationRevision=0;
   const current=$derived(routes.get(route));
   const page=$derived(current.scene);
   let buildFarmId=$state('');
+  let goalLink=$state.raw(null);
+  async function openGoalAction(h) {
+    if(route!=='goals' || !canOpenGoal(h))return;
+    const generation=await choosePage(h.route,h.route==='routes' ? h.id : '',h);
+    if(generation!==navigationRevision || h.route!=='items' || !h.id || !isDesktop())return;
+    const previous=selected?.key;
+    try {
+      const result=await window.tenno.call('detail',{key:h.id});
+      if(generation!==navigationRevision || selected?.key!==previous)return;
+      if(!result?.ok || !sameStack(h,result.data))throw new Error();
+      await openItemCard(result.data);
+    } catch { if(generation===navigationRevision)notice('Этот стек больше не подтверждён. Вернись в цели и пересчитай план.',true); }
+  }
   function openBuildFarm(id) {
     void choosePage('routes',id);
   }
@@ -831,10 +845,11 @@
     }
   }
   async function copyReply(e){if(!e?.sender)return;try{await navigator.clipboard.writeText(`/w ${e.sender} Привет! Готов к обмену.`);notice('Ответ скопирован');}catch{notice('Не удалось скопировать',true);}}
-  async function choosePage(id, target=''){
+  async function choosePage(id, target='', handoff=null){
     const next=routes.get(id);
     if(!next)return;
     const generation=++navigationRevision;
+    goalLink=handoff;
     buildFarmId=target;
     // The order and inventory editors use the same inputs but have separate drafts.
     if((route==='items')!==(id==='items')){
@@ -1293,7 +1308,7 @@
       {#await import('./features/goals/Goals.svelte')}
         <p>Открываю цели…</p>
       {:then screen}
-        <screen.default/>
+        <screen.default onopen={openGoalAction}/>
       {:catch}
         <p role="alert">Не удалось открыть цели. Перезапусти приложение.</p>
       {/await}
@@ -1437,7 +1452,7 @@
           {#await import('./MarketTerminal.svelte')}
             <p role="status">Загружаю…</p>
           {:then screen}
-            <screen.default {state} {busy} historyMode={tradeMode==='history'} onresult={applyMarketResult}/>
+            <screen.default {state} {busy} historyMode={tradeMode==='history'} initialTarget={goalLink?.route==='market' ? goalLink : null} onresult={applyMarketResult}/>
           {:catch}
             <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
           {/await}
@@ -1691,7 +1706,7 @@
       {#await import('./features/farm-routes/FarmScreen.svelte')}
         <p role="status">Загружаю маршруты…</p>
       {:then screen}
-        <screen.default {inventoryRevision} world={farmWorld} initialId={buildFarmId}/>
+        <screen.default {inventoryRevision} world={farmWorld} initialId={buildFarmId} initialMethod={goalLink?.mode ?? ''}/>
       {:catch}
         <p role="alert">Не удалось открыть маршруты фарма. Перезапусти приложение.</p>
       {/await}
@@ -1699,7 +1714,7 @@
       {#await import('./features/build-completeness/BuildScreen.svelte')}
         <p role="status">Загружаю билды…</p>
       {:then screen}
-        <screen.default {inventoryRevision} onreserved={reservesChanged} onfarm={openBuildFarm}/>
+        <screen.default {inventoryRevision} onreserved={reservesChanged} onfarm={openBuildFarm} initialBuild={goalLink?.id ?? ''}/>
       {:catch}
         <p role="alert">Не удалось открыть раздел «Билды». Перезапусти приложение.</p>
       {/await}
@@ -1727,7 +1742,7 @@
         {#await import('./features/PlanningScreen.svelte')}
           <p role="status">Загружаю планировщик…</p>
         {:then screen}
-          <screen.default collection={route==='collection'} onreserved={reservesChanged}/>
+          <screen.default collection={route==='collection'} initialTarget={goalLink?.route==='collection' ? goalLink : null} onreserved={reservesChanged}/>
         {:catch}
           <p role="alert">Не удалось открыть планировщик. Перезапусти приложение.</p>
         {/await}

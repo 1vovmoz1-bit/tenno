@@ -25,7 +25,17 @@ async function renderCheck(width,height) {
   start.click();
   await until(()=>button('.tt-goals .pause','На паузу'));
   (await recalc()).click(); await settled(); await until(()=>button('.tt-goals .pause','На паузу'));
-  return {width,height,startHit:[Math.round(x),Math.round(y)],rows:4};
+  const cards=()=>[...document.querySelectorAll('.tt-goals .choose')];
+  cards().find(b=>b.textContent.includes('Повысить мастерство')).click();
+  (await until(()=>document.querySelector('.next-step .go-links button'))).click();
+  const exact=await until(()=>document.querySelector('.details .hero h2')?.textContent==='Вольт');
+  expect(exact,'wrong mastery item (first row is a decoy)');
+  (await until(()=>button('nav button','Цели'))).click();
+  await recalc(); expect(cards().find(b=>b.getAttribute('aria-pressed')==='true').textContent.includes('Повысить мастерство'),'lost goal on return');
+  cards().find(b=>b.textContent.includes('Собрать Висп')).click();
+  (await until(()=>document.querySelector('.next-step .go-links button'))).click();
+  await until(()=>document.querySelector('.item-names h2')?.textContent==='Деталь для Висп');
+  return {exactMastery:true,exactMarket:true,width,height,startHit:[Math.round(x),Math.round(y)],rows:4};
 }
 
 async function native() {
@@ -37,8 +47,12 @@ async function native() {
   app.on('window-all-closed',()=>{});
   await app.whenReady();
   session.defaultSession.webRequest.onBeforeRequest((d,done)=>done({cancel:!/^(file|data|blob):/.test(d.url)}));
+  const collection=['Атлас','Вольт'].map((name,i)=>({name,name_ru:name,id:'/Lotus/'+['Atlas','Volt'][i],kind:'item',category:'Warframes',quantity:1,mastery:{source:'XPInfo',status:'unknown'}}));
+  const items=[...collection.map(r=>({...r,masteryable:true,free:1,mastered:null})),
+    {id:'/Lotus/Wisp',name:'Висп Прайм',free:0,recipe:{output:1,ingredients:[{id:'/Lotus/Part',quantity:1}]}},
+    {id:'/Lotus/Part',name:'Деталь для Висп',free:0,marketId:'test-part',price:12,stale:false}];
   let win,finance,log,errors;
-  for(const name of ['health','overlay-hotkey-get','desk-hotkey-get','guide-hotkey-get'])
+  for(const name of ['health','overlay-hotkey-get','desk-hotkey-get','guide-hotkey-get','ocr-hotkey-get'])
     ipcMain.handle(name,()=>({}));
   ipcMain.handle('api-call',async(e,name,args)=>{
     assert.equal(e.sender,win.webContents);
@@ -51,9 +65,14 @@ async function native() {
           state:{inventory_count:0,verified:false,cached_inventory:false}};
         case 'sessions_events':assert.equal(a.action,'snapshot');return {current:null,calendar:[],history:[],settings:{},now:Date.now()/1000};
         case 'goal_money':assert.deepEqual(a,{action:'start'});finance.createdAt=Date.now()/1000;log.push(cmd);return finance;
-        case 'goal_snapshot':assert.deepEqual(a,{masteryId:''});log.push(cmd);
-          return {finance,items:[],sales:[],warnings:[],build:{items:[],price_ttl:1800},
-            wispId:'',defaultMasteryId:'',buyCommitment:null,verified:false};
+        case 'collection_snapshot':assert.equal(a.planner,true);return {items:collection,sales_keys:{},version:'1'};
+        case 'market_search':return {items:[],total:0,offset:0,categories:[],stale:false};
+        case 'market_book':
+          assert.equal(a.item_id,'test-part');assert.equal(a.include_stock,false);log.push(cmd);
+          return {item:{item_id:a.item_id,slug:'test-part',name:'Деталь для Висп',tradable:true},checked:Date.now()/1000,ttl:600,stale:false,buyers:[],sellers:[]};
+        case 'goal_snapshot':assert.ok(['','/Lotus/Volt'].includes(a.masteryId));log.push(cmd);
+          return {finance,items,sales:[],warnings:[],build:{items:[],price_ttl:1800},
+            wispId:'/Lotus/Wisp',defaultMasteryId:'/Lotus/Volt',buyCommitment:0,verified:true};
         default:throw Error('Unexpected API '+cmd);
       }
     }},name,args);
@@ -69,11 +88,11 @@ async function native() {
     wc.setWindowOpenHandler(()=>({action:'deny'}));
     wc.on('preload-error',(_,__,e)=>errors.push(e.message));
     wc.on('render-process-gone',(_,e)=>errors.push(e.reason));
-    await win.loadFile(path.join(ui,'dist/index.html'));win.show();
+    await win.loadFile(path.join(ui,'dist/index.html'));
     for(let i=0;i<3;i++){const [x,y]=await wc.executeJavaScript('[innerWidth,innerHeight]');
       if(x===w&&y===h)break;const [a,b]=win.getSize();win.setSize(a+w-x,b+h-y);await wait(80);}
     const report=await wc.executeJavaScript('('+renderCheck.toString()+')('+w+','+h+')');
-    assert.deepEqual(log,['goal_snapshot','goal_snapshot','goal_money','goal_snapshot','goal_snapshot']);
+    assert.deepEqual(log,['goal_snapshot','goal_snapshot','goal_money','goal_snapshot','goal_snapshot','goal_snapshot','market_book']);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({ok:true,...report,goalIpc:log}));win.destroy();
   }

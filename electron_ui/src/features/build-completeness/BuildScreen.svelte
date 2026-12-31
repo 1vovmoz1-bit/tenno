@@ -20,7 +20,7 @@
   import BuildCard from './BuildCard.svelte';
   import SlotGrid from './SlotGrid.svelte';
 
-  let {inventoryRevision,onreserved,onfarm}=$props();
+  let {inventoryRevision,onreserved,onfarm,initialBuild=''}=$props();
   const labels={ready:'Готово',upgrade:'Прокачать',missing:'Не хватает',unknown:'Нет данных о наличии',empty:'Свободно'};
   const format=n=>n==null?'Неизвестно':n.toLocaleString('ru-RU');
   const clock=()=>Date.now()/1000;
@@ -96,6 +96,13 @@
         focusGear(pending.group);
         position=pending.position;
         pending=null;
+        if(initialBuild && initialBuild!==current) {
+          if(saved.some(r=>r.id===initialBuild))open(initialBuild); // existing discard confirmation protects the draft
+          else message='Билд цели больше не сохранён. Несохранённый черновик оставлен открытым.';
+        }
+      } else if (initialBuild) {
+        if(saved.some(r=>r.id===initialBuild))open(initialBuild);
+        else message='Билд цели больше не сохранён. Другой билд не выбран.';
       } else if (saved.length) open(saved[0].id);
     } catch { message='Не удалось прочитать билды. Сохранение отключено, доступен экспорт JSON.'; }
     return ()=>{

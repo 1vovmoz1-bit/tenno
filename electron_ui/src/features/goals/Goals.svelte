@@ -1,8 +1,19 @@
+<script module>
+  let lastGoal='money'; // keep the selected goal when returning from its destination
+</script>
 <script>
   import {onMount} from 'svelte';
   import {warmPlanningCatalog} from '../planning-bridge.mjs';
   import {loadGoals} from './controller.mjs';
 
+  import {canOpen,nextStep} from './handoff.mjs';
+  let {onopen}=$props();
+  const evidence={
+    money:'Подтверждённые обмены после старта. Объявление или шёпот не меняет счёт.',
+    wisp:'Свободные компоненты и готовая Висп Прайм по снимку инвентаря.',
+    mastery:'Опыт профиля или ручная отметка. Владение не подтверждает мастерство.',
+    build:'Наличие снаряжения и модов нужного ранга. Цена мода не считается прогрессом.'
+  };
   const marks = {
     sell: 'M4 17 18 3 M8 3h10v10 M4 21h16',
     buy: 'M18 3 4 17 M4 7v10h10 M4 21h16',
@@ -28,14 +39,16 @@
     return Math.max(0, Math.min(100, goal.done / goal.total * 100));
   }
 
-  let model = $state.raw(null), selected = $state('money');
+  let model = $state.raw(null), selected = $state(lastGoal);
   let attempted=false;
   let pending = $state(false), error = $state('');
   let query = $state(''), targetQuery = $state(''), limit = $state(12);
   let budget = $state();
   let queued = false, disposed = false, timer;
   const active = $derived(model?.goals.find(goal => goal.id === selected));
-  const actions = $derived(filter(active?.actions ?? [], query));
+  const next = $derived(nextStep(active));
+  const others = $derived(active?.actions.filter(row=>row!==next) ?? []);
+  const actions = $derived(filter(others, query));
   const targets = $derived(filter(model?.masteries ?? [], targetQuery));
 
   async function update(change = {}) {
@@ -91,7 +104,7 @@
   });
 
   function selectGoal(id) {
-    selected = id;
+    selected = lastGoal = id;
     query = targetQuery = '';
     limit = 12;
   }
@@ -102,6 +115,16 @@
     if (id && id !== model[key]) update({[key]: id});
   }
 </script>
+
+{#snippet links(action)}
+  {#if action?.links?.some(canOpen)}
+    <div class="go-links">
+      {#each action.links.filter(canOpen) as link}
+        <button disabled={pending || !onopen} onclick={()=>onopen(link)}>{link.label} <span aria-hidden="true">→</span></button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
 
 {#snippet amount(goal)}
   <span class="amount">
@@ -204,6 +227,7 @@
                 {#if active.id === 'money'}<img src="./wukong/ui/platinum.png" alt=""/>{/if}
               </div>
               <p>{active.summary}</p>
+              <small class="evidence">{evidence[active.id]}</small>
             </div>
             <button class="pause" disabled={pending} onclick={() => update(active.notStarted ? {startMoney:true} : {toggle: active.id})}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -231,10 +255,19 @@
             {/if}
           </section>
 
+          {#if next}
+            <article class="next-step" data-kind={next.kind} aria-label="Следующий шаг">
+              <span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={marks[next.kind] || marks.info}/></svg></span>
+              <div><small>СЛЕДУЮЩИЙ ШАГ</small><h2>{next.title}</h2><p>{next.detail}</p>
+                {@render links(next)}
+              </div>
+            </article>
+          {/if}
+          {#if others.length}
           <section class="plan">
             <header>
-              <h2>План действий</h2>
-              {#if active.actions.length}
+              <h2>{next ? 'Ещё по этой цели' : 'План действий'}</h2>
+              {#if others.length>3}
                 <label class="find">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
                   <input type="search" aria-label="Поиск по действиям" placeholder="Поиск · RU / EN"
@@ -248,7 +281,7 @@
                   <span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d={marks[action.kind] || marks.info}/>
                   </svg></span>
-                  <div><b>{action.title}</b><p>{action.detail}</p></div>
+                  <div><b>{action.title}</b><p>{action.detail}</p>{@render links(action)}</div>
                 </li>
               {:else}
                 <li role="status">{query.trim() ? 'Нет действий по этому запросу.' : 'Нет запланированных действий.'}</li>
@@ -258,6 +291,7 @@
               <button class="more" onclick={() => limit += 12} disabled={pending}>Показать ещё · {actions.length - limit}</button>
             {/if}
           </section>
+          {/if}
         </div>
       {/if}
     </div>
@@ -370,6 +404,16 @@
   .picker {grid-column: 1 / -1; gap: 14px; padding-top: 14px; border-top: 1px solid var(--rule)}
   .picker input {flex: 0 0 42%; max-width: 42%}
   .picker select {flex: 1; width: 0}
+  .evidence {display:block;margin-top:8px;font-size:12px}
+  .next-step {display:grid;grid-template-columns:36px minmax(0,1fr);gap:14px;padding:var(--pad);
+    border:1px solid #a48a56;border-left:3px solid var(--tt-gold);border-radius:3px;
+    background:linear-gradient(112deg,#24413eeb,#111e24ee 78%);box-shadow:var(--tt-panel-shadow)}
+  .next-step .mark {align-self:start;background:#172b2b;color:var(--tt-gold)}
+  .next-step small {color:var(--tt-gold);font-size:10px;font-weight:700;letter-spacing:.13em}
+  .next-step h2 {margin:3px 0 5px}
+  .go-links {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .go-links button {min-height:32px;text-align:left;overflow-wrap:anywhere}
+  .next-step .go-links button {background:#193b35;border-color:#81ae96;color:#d4efdc}
   .plan {padding-block: calc(var(--pad) * .75) 3px}
   header {gap: 12px; justify-content: space-between; padding-bottom: 13px; border-bottom: 1px solid var(--rule)}
   .find {position: relative; width: min(250px, 46%); color: var(--tt-muted)}

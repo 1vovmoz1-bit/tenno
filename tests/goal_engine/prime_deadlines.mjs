@@ -11,6 +11,9 @@ for (const data of JSON.parse(readFileSync(0,'utf8'))) {
   const sales=goal(model,'money').actions.filter(a=>a.kind==='sell');
   assert.equal(sales.length,1);
   const group=data.sales[0];
+  const links=sales[0].links;
+  if(group.choice==='set') assert.deepEqual(links.map(h=>[h.route,h.id]),[['market',group.marketId]]);
+  else assert.deepEqual(links.map(h=>[h.route,h.id]),group.parts.map(p=>['items',p.stockKey]));
   assert.ok(sales[0].title.includes(group.choice==='set'?'комплект':'по частям'));
   assert.ok(sales[0].detail.includes(group.price+' пл.'));
   assert.equal(goal(model,'wisp').done,0);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {controller} from '../../electron_ui/src/features/goals/controller.mjs';
+import {sameStack,canOpen,nextStep} from '../../electron_ui/src/features/goals/handoff.mjs';
 import {plan,ids} from '../../electron_ui/src/features/goals/engine.mjs';
 import {indexIds,openLibrary,resolveBuildIds,validate} from '../../electron_ui/src/features/build-completeness/model.mjs';
 import {loadout} from '../../electron_ui/src/features/build-completeness/equipment.mjs';
@@ -19,6 +20,17 @@ let model=await load({masteryId:'/Lotus/Volt'});
 const goal=id=>model.goals.find(g=>g.id===id);
 const conflict=id=>goal(id).actions.some(a=>a.kind==='conflict');
 assert.equal(goal('money').done,80);
+// The fixture's original quote is stale; a navigation link cannot conjure sellable stock.
+assert.equal(nextStep(goal('money')).links[0].id,undefined);
+const fresh=structuredClone(first);
+fresh.sales=[{id:'/Lotus/Shared',stockKey:'stack',quantity:1,rank:null,charges:null,price:17}];
+const sale=nextStep(plan(fresh,{order:ids,paused:{},budget:null}).goals[0]).links[0];
+assert.ok(canOpen(sale)); assert.equal(sale.route,'items'); assert.equal(sale.id,'stack');
+const stack={key:'stack',game_ref:'/Lotus/Shared',rank:null,charges:null};
+assert.ok(sameStack(sale,stack)); assert.ok(!sameStack(sale,{...stack,charges:0}));
+assert.ok(!sameStack(sale,{...stack,game_ref:'/Lotus/Other'}));
+assert.ok(!canOpen({route:'market_confirm',id:'part',label:'X'}));
+assert.ok(goal('wisp').actions.some(a=>a.links?.some(h=>h.mode==='craft' && h.id==='/Lotus/WispPrime')));
 assert.equal(goal('money').total,500);
 assert.equal(goal('wisp').done,1);
 assert.ok(conflict('mastery'));
