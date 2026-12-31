@@ -185,10 +185,10 @@
         </span><span><small>{labels.get(selected.category)||selected.category}</small>
           <h2>{title(selected)}</h2>
           {#if selected.masteryReq!=null}<b class="db-mr" title="Требуемый ранг мастерства">МР {selected.masteryReq}</b>{/if}</span></div>
-        {#if !selected.guide_source && (selected.mastered!=null || selected.owned!=null)}
+        {#if !selected.guide_source}
           <div class="db-detail-progress">
-            {#if selected.mastered!=null}<span>{selected.mastered?'✦ Освоено':'Ещё не освоено'}</span>{/if}
-            {#if selected.owned!=null}<span>{selected.owned?'✓ В наличии':'Нет в инвентаре'}</span>{/if}
+            <span>{selected.mastered==null?'Мастерство неизвестно':selected.mastered?'✦ Освоено':'Ещё не освоено'}</span>
+            <span>{selected.owned==null?'Наличие неизвестно':selected.owned?'✓ В наличии':'Нет в арсенале'}</span>
           </div>
         {/if}
         <CatalogCombat item={selected} stale={stale.includes(selected.category)}/>

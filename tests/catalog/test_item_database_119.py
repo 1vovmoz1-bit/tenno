@@ -65,7 +65,7 @@ class ItemDatabaseTest(unittest.TestCase):
 
     def test_database_filters_full_catalog_before_paging_without_reopening(self):
         db = self.database()
-        db.snapshot = SimpleNamespace(progress_known=True, progress_xp={'/lotus/a73':450000},
+        db.snapshot = SimpleNamespace(progress_known=True, progress_xp={'/lotus/a73':450000, '/lotus/a5':0},
                                       owned_equipment={'/lotus/a7'}, synced_utc='sync-1')
         rows = compact('Primary', [dict(uniqueName=f'/Lotus/A{i}', name=f'Rifle {i}',
                                         description='Weapon', criticalChance=0.25) for i in range(74)])
@@ -94,7 +94,7 @@ class ItemDatabaseTest(unittest.TestCase):
             self.assertEqual(query(keyword='Rifle', category='Fish')['items'], [])
             for term in ('норГ', 'эйдолона', 'Озера'):
                 self.assertEqual(query(category='Fish', keyword=term)['total'], 1)
-            self.assertEqual(query(progress='missing')['total'], 73)
+            self.assertEqual([r['ref'] for r in query(progress='missing')['items']], ['/Lotus/A5'])
             self.assertEqual(query(progress='owned')['items'][0]['ref'], '/Lotus/A7')
             selected = query(detail_ref='/Lotus/A73')
             self.assertEqual(set(selected), {'detail'})

@@ -17,6 +17,8 @@ from urllib.request import Request, urlopen
 from item_metadata import ROOT_URL, WFCD_SOURCE_SLOTS, _normalized_ref
 from media_keys import validated_name
 from resource_guide import FISH, MINERALS, guide_for
+from catalog_equipment import (EQUIPMENT_SECTIONS, collection_quantity, legacy_cap,
+                               mastery_evidence, source_cap)
 from catalog_combat import FRAMES, WEAPONS, combat_profile
 from catalog_sources_ru import PARTS, source_ru
 from relic_contents import relic_name_ru
@@ -205,8 +207,7 @@ def compact(category, items):
             'acquisition': (guide['zone'] + ' · ' + guide['habitat']) if guide else _acquisition(item),
             'wiki': 'https://wiki.warframe.com/w/Special:Search?search=' + quote(name, safe=''),
             'masteryReq': item.get('masteryReq') if not guide and type(item.get('masteryReq')) is int else None,
-            'maxLevel': ((item.get('maxLevel') if type(item.get('maxLevel')) is int and
-                          30 <= item['maxLevel'] <= 40 else 30) if not guide else None),
+            'maxLevelCap': source_cap(category, item) if not guide else None,
             'criticalChance': item.get('criticalChance') if not guide and type(item.get('criticalChance')) in (int, float) else None,
             'criticalMultiplier': item.get('criticalMultiplier') if not guide and type(item.get('criticalMultiplier')) in (int, float) else None,
             'statusChance': item.get('procChance') if not guide and type(item.get('procChance')) in (int, float) else None,
@@ -264,6 +265,12 @@ def _read_category(category, directory, refresh=False, local_only=False, stale=N
               and ('recipe' not in previous[0] or
                    category != 'Components' and '_component_refs' not in previous[0] or
                    category in (WEAPONS | FRAMES) and 'combat' not in previous[0]))
+    if previous and category in EQUIPMENT_SECTIONS:
+        for row in previous:
+            if 'maxLevelCap' not in row:
+                legacy = True
+                row['maxLevelCap'] = legacy_cap(category, row)
+                row.pop('maxLevel', None)
     if previous is not None and not legacy and not refresh and time.time() - file.stat().st_mtime < TTL:
         return previous
     if local_only or (legacy and not refresh and not _try_upgrade(file)):
@@ -373,22 +380,19 @@ def market_links(rows, market_catalog):
 
 def with_progress(rows, snapshot):
     known = bool(snapshot and snapshot.progress_known)
-    xp = snapshot.progress_xp if snapshot else {}
-    owned = snapshot.owned_equipment if snapshot else set()
-    result=[]
+    result = []
     for row in rows:
-        if row['category'] in ('Fish', 'Ores', 'Gems'):
-            # Personal XPInfo and owned_equipment contain gear, not resource stock.
-            result.append({**row, 'owned': None, 'mastered': None, 'xp': None})
-            continue
-        key=_normalized_ref(row['ref'])
-        value=xp.get(key)
-        rank=row.get('maxLevel') if type(row.get('maxLevel')) is int else 30
-        limit=(1000 if row['category'] in ('Warframes','Archwing') else 500)*rank*rank
-        mastered=bool(type(value) is int and value>=limit) if known else None
-        result.append({**row,'owned':key in owned if snapshot else None,
-                       'mastered':mastered,
-                       'xp':value if known and type(value) is int else None})
+        owned = mastered = xp = None
+        if row['category'] in EQUIPMENT_SECTIONS:
+            key = _normalized_ref(row['ref'])
+            mastered, xp = mastery_evidence(row, snapshot, key)
+            quantity = collection_quantity(snapshot, row['category'], key)
+            if quantity is not None:
+                owned = quantity > 0
+            elif snapshot and key in snapshot.owned_equipment:
+                owned = True
+        result.append({**row, 'owned': owned, 'mastered': mastered, 'xp': xp,
+                       'maxLevel': row.get('maxLevelCap', row.get('maxLevel'))})
     return result, known
 
 

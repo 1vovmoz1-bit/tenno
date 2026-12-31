@@ -1,6 +1,5 @@
 """Build constraints derived from WFCD, never from renderer labels or WFM listings."""
-import json
-from pathlib import Path
+from catalog_equipment import export_index
 import re
 
 from item_metadata import _normalized_ref
@@ -13,7 +12,7 @@ PRODUCTS = {'Pets': ('KubrowPets', {'Pets'}), 'Sentinels': ('Sentinels', {'Senti
             'Secondary': ('Pistols', {'Pistol', 'Dual Pistols', 'Throwing'})}
 # Only IDs in the independent export can supply build rules. No name-based
 # inference of level caps, stance or trigger restrictions.
-_INDEX = json.loads(Path(__file__).with_name('compatibility.json').read_text(encoding='utf-8'))
+_INDEX = export_index()
 _GROUP = {'COMPANION': 'Companions', 'AURA': 'Warframes', 'WARFRAME': 'Warframes', 'PRIMARY': 'Primary',
           'SECONDARY': 'Secondary', 'MELEE': 'Melee', 'STANCE': 'Melee'}
 # PvP asset paths include some official PvE conversions (notably Update 27.4).
