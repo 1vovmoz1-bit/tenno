@@ -32,6 +32,34 @@ export function quoteIsFresh(book, now = Date.now()) {
     now < (book.checked + book.ttl) * 1000);
 }
 
+// Read-only: one complete lot, one public BUY order, on the user's free stock.
+// Never extrapolate the top bid to a whole stack or add orders from one buyer.
+export function nextBuyer(book, variant, now = Date.now()) {
+  const item = book?.item;
+  if (!quoteIsFresh(book, now) || item?.stale !== false)
+    return {note:'Обнови предложения: цены или данные предмета устарели.'};
+  if (item.tradable !== true) return {note:'Возможность торговли не подтверждена.'};
+  const fields = variantFields(item);
+  if (fields.some(f => !f.options.includes(variant?.[f.key])))
+    return {note:'Выбери точный вариант предмета для сравнения с покупателями.'};
+  if (!Number.isSafeInteger(book.available) || book.available < 0)
+    return {note:book.stock_reason || 'Свободный остаток не подтверждён.'};
+  if (!book.available) return {note:'Нет свободных экземпляров после резервов и выставленных ордеров.'};
+  if (!Array.isArray(book.buyers)) return {note:'Список покупателей недоступен.'};
+  let best = null;
+  for (const row of book.buyers) {
+    if (!row || !['online','ingame','in_game'].includes(row.status) ||
+        fields.some(f => row[f.key] !== variant[f.key]) ||
+        !Number.isSafeInteger(row.per_trade) || row.per_trade < 1 || row.per_trade > 6 ||
+        !Number.isSafeInteger(row.quantity) || row.quantity < row.per_trade || row.quantity % row.per_trade ||
+        !Number.isSafeInteger(row.platinum) || row.platinum < 1 || row.platinum > 900000 ||
+        row.per_trade > book.available || !row.name) continue;
+    if (!best || row.platinum * best.per_trade > best.platinum * row.per_trade) best = row;
+  }
+  return best ? {name:best.name, units:best.per_trade, platinum:best.platinum} :
+    {note:'Среди показанных заявок нет покупателя онлайн на целый лот из твоего остатка.'};
+}
+
 export function orderIssue({item, variant, fields, side, price, quantity, perTrade, available, stockReason}) {
   if (item?.tradable !== true) return 'Для этого предмета WFM не подтвердил возможность торговли.';
   const missing = fields.filter(f => !f.options.includes(variant[f.key]));

@@ -35,6 +35,30 @@ def fixture(count=4000, chars=240):
 
 
 class InventoryPaging(unittest.TestCase):
+    def test_portfolio_excludes_unbound_and_offline_reference_quotes_even_after_restart(self):
+        with TemporaryDirectory() as tmp:
+            now = 1_800_000_000
+            root = Path(tmp)
+            items = fixture(3).items
+            cache = InventoryPriceCache(root / 'quotes.json', lambda: now)
+            book = InventoryValuation(root / 'valuation.json')
+            for n, item in enumerate(items):
+                item.slug = item.market_id = 'item' + str(n)
+                item.best_sell, item.price_checked, item.quantity = 100, now, 2
+            items[0].sell_per_trade = 2
+            items[1].market_candidate_slug, items[1].slug, items[1].market_id = 'hint', '', ''
+            items[2].price_scope = 'visible'
+            for item in items:
+                cache.save(item)
+            before = book.calculate(items, {}, cache, bound=True)
+            self.assertEqual((before['value'], before['referenceItems'], before['pricedItems']), (100, 2, 1))
+            self.assertEqual((before['freshItems'], before['unpricedItems'], len(before['top'])), (1, 2, 1))
+            for item in items:
+                item.market_id = item.slug = item.market_candidate_slug = ''
+            after = InventoryValuation(root / 'valuation.json').calculate(items, {}, cache, bound=False)
+            self.assertEqual(before, after)
+            self.assertTrue(all(not item.market_id for item in items))
+
     def test_cold_valuation_paging_restart_and_local_changes(self):
         with TemporaryDirectory() as tmp, patch('electron_bridge.CACHE_DIR', Path(tmp)), \
                 patch('electron_bridge.fetch_top_orders', side_effect=AssertionError('network')), \

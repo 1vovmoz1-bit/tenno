@@ -1543,8 +1543,8 @@
           <div class="ux-mini-stats tenno-inventory-valuation-stats">
             <div><span>ПРЕДМЕТОВ</span><strong>{metrics.priced===null?'—':inventoryStats.totalItems}</strong></div>
             <div><span>С ЦЕНОЙ WFM</span><strong>{metrics.priced ?? '—'}</strong></div>
-            <div><span>БЕЗ ЦЕНЫ</span><strong>{metrics.priced===null?'—':inventoryStats.unpricedItems}</strong></div>
-            <div><span>ОЦЕНКА В ПЛАТИНЕ</span><strong><span class="plat-inline"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt=""/>{metrics.value?.toLocaleString('ru-RU') ?? '—'}</span></strong></div>
+            <div><span>ВНЕ ОЦЕНКИ</span><strong>{metrics.priced===null?'—':inventoryStats.unpricedItems}</strong></div>
+            <div><span>ПО ЦЕНАМ ПРОДАВЦОВ</span><strong><span class="plat-inline"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt=""/>{metrics.value?.toLocaleString('ru-RU') ?? '—'}</span></strong></div>
           </div>
           <div class="tt-valuation-spread">
             <section class="tt-reading-panel tenno-inventory-valuation">
@@ -1564,7 +1564,8 @@
                     Последняя цена — {new Date(inventoryStats.newestPrice*1000).toLocaleString('ru-RU')}.
                   {/if}
                 {/if}
-                В оценку входят сохранённые цены продажи с учётом количества. Позиции без цены исключены.
+                Это стоимость запасов по ценам продавцов, не сумма, за которую их можно продать сейчас.
+                {#if inventoryStats.referenceItems}Только справочная цена: {inventoryStats.referenceItems} поз. В сумму не входят.{/if}
               </p>
             </section>
             <section class="tt-reading-panel tt-ranked">

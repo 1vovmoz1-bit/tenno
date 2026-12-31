@@ -170,7 +170,7 @@ class MarketOrders:
                 with self.engine._sales_lock, client.order_lock():
                     rows = client.my_orders()
                     result['available'], result['stock_reason'] = sell_capacity(
-                        self.engine, result['item']['item_id'], variant, rows, catalog_item=result['item'])
+                        self.engine, result['item']['item_id'], variant, rows, catalog_item=result['item'], report_unknown=True)
             except (MarketAPIError, MarketAuthError, OSError, ValueError):
                 result['stock_reason'] = 'Не удалось сверить собственные ордера WFM.'
         return result

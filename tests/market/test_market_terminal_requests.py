@@ -44,6 +44,15 @@ class TerminalRequests(unittest.TestCase):
         self.assertEqual(result['available'], 2)
         self.assertEqual((self.details.call_count, self.offers.call_count, self.orders.call_count), (3, 4, 1))
 
+    def test_unverified_stock_is_not_a_confirmed_zero_in_the_public_book(self):
+        engine = self.terminal.engine
+        engine._restored_inventory, engine.snapshot = True, None
+        result = self.terminal.book(dict(item_id='part', include_stock=True))
+        self.assertIsNone(result['available'])
+        self.assertIn('снимок', result['stock_reason'])
+        from market_stock import sell_capacity
+        self.assertEqual(sell_capacity(engine, 'part', {}, [])[0], 0)  # Write limit is unchanged.
+
     def test_refresh_retries_invalid_and_expired_metadata(self):
         args = dict(item_id='mod', include_stock=False, force=True)
         self.items['mod']['maxRank'] = 'bad'

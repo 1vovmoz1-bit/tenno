@@ -158,18 +158,21 @@ def variant_capacity(stock, item_id, target, slug, *, inventory_key=None):
 
 
 def sell_capacity(engine, item_id, variant, orders, *, exclude_id='', catalog_item=None,
-                  inventory_key=None) -> tuple[int, str]:
+                  inventory_key=None, report_unknown=False) -> tuple[int | None, str]:
+    # The book must distinguish an unverifiable balance from a confirmed zero.
+    # Write callers retain the original fail-closed integer limit.
+    unavailable = None if report_unknown else 0
     if not isinstance(item_id, str) or not item_id or not isinstance(variant, dict):
-        return 0, 'Не выбран однозначный товар и вариант WFM.'
+        return unavailable, 'Не выбран однозначный товар и вариант WFM.'
     if set(variant) - set(_VARIANT_FIELDS):
-        return 0, 'Инвентарь не поддерживает параметры выбранного варианта.'
+        return unavailable, 'Инвентарь не поддерживает параметры выбранного варианта.'
     if catalog_item is not None:
         if (not isinstance(catalog_item, dict) or catalog_item.get('item_id') != item_id
                 or catalog_item.get('stale') is not False or catalog_item.get('tradable') is not True):
-            return 0, 'Свежая карточка WFM не подтверждает торговлю этим товаром.'
+            return unavailable, 'Свежая карточка WFM не подтверждает торговлю этим товаром.'
         if (catalog_item.get('subtypes') or catalog_item.get('max_amber_stars') is not None
                 or catalog_item.get('max_cyan_stars') is not None):
-            return 0, 'Снимок не подтверждает подтип или звёзды выбранного товара.'
+            return unavailable, 'Снимок не подтверждает подтип или звёзды выбранного товара.'
     try:
         target = _variant(variant)
         rows = _orders_for_stock(orders, item_id, target, exclude_id)
@@ -179,4 +182,4 @@ def sell_capacity(engine, item_id, variant, orders, *, exclude_id='', catalog_it
             return variant_capacity(stock, item_id, target, (catalog_item or {}).get('slug'),
                                     inventory_key=inventory_key)
     except (OSError, ValueError) as exc:
-        return 0, str(exc)
+        return unavailable, str(exc)
