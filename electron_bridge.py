@@ -178,7 +178,6 @@ class Engine:
         self._inspected_set = None
         self.tail = ChatLogTail()
         self.relic_events = queue.Queue()
-        self.relic_roi = DEFAULT_ROI
         self._init_relic_settings()
         self.relic_prices = RelicPriceCache(on_update=self._on_relic_price)
         self.presence = WFMStatusClient(lambda name, detail: send({'event': 'presence', 'value': {'name': name, 'detail': detail}}))
@@ -1440,14 +1439,19 @@ class Engine:
         self._relic_slugs = set()
         try:
             prefs = json.loads(self._relic_prefs.read_text(encoding='utf-8'))
-            self._relic_wanted = isinstance(prefs, dict) and prefs.get('enabled') is True
         except (OSError, ValueError):
-            self._relic_wanted = False
+            prefs = None
+        prefs = prefs if isinstance(prefs, dict) else {}
+        self._relic_wanted = prefs.get('enabled') is True
+        try:
+            self.relic_roi = self._validated_relic_roi(prefs.get('roi'))
+        except ValueError:
+            self.relic_roi = DEFAULT_ROI
         self._relic_stage = 'waiting_catalog' if self._relic_wanted else 'off'
 
     def _relic_status(self):
         return {'enabled': self._relic_wanted, 'running': self.relic_monitor is not None,
-                'state': self._relic_stage, 'error': self._relic_error}
+                'state': self._relic_stage, 'error': self._relic_error, 'roi': list(self.relic_roi)}
 
     def _new_relic_monitor(self):
         self._relic_source = _RelicEvents(self.relic_events, getattr(self, 'sessions', None))
@@ -1540,23 +1544,41 @@ class Engine:
             send({'event':'relic_prices', 'relic_revision':self._relic_revision,
                   'value':{'slug':slug,'market':price,'opening_id':opening}})
 
+    @staticmethod
+    def _validated_relic_roi(raw):
+        if not isinstance(raw, (list, tuple)) or len(raw) != 4 or any(
+                type(n) not in (int, float) or not 0 <= n <= 1 for n in raw):
+            raise ValueError('Укажи четыре границы области OCR в пределах экрана')
+        return validate_roi(raw)
+
+    def _save_relic_settings(self, enabled, region):
+        # Both preferences share one lock and one atomic file; do not activate
+        # any change in memory unless it was successfully saved to disk.
+        temp = self._relic_prefs.with_name('relic-auto-' + uuid4().hex + '.tmp')
+        try:
+            self._relic_prefs.parent.mkdir(parents=True, exist_ok=True)
+            temp.write_text(json.dumps({'enabled': enabled, 'roi': region}), encoding='utf-8')
+            temp.replace(self._relic_prefs)
+        except OSError as exc:
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise ValueError('Не удалось сохранить настройки OCR') from exc
+
     def relic_roi_set(self, args):
-        region = validate_roi(args.get('roi'))
-        self.relic_roi = region
-        return {'roi': list(region)}
+        region = self._validated_relic_roi(args.get('roi'))
+        with self._relic_lock:
+            self._save_relic_settings(self._relic_wanted, region)
+            self.relic_roi = region
+            return {'roi': list(region)}
 
     def relic_auto(self, args):
         enabled = args.get('enabled')
         if type(enabled) is not bool:
             raise ValueError('Некорректный переключатель')
         with self._relic_lock:
-            try:
-                self._relic_prefs.parent.mkdir(parents=True, exist_ok=True)
-                temp = self._relic_prefs.with_suffix('.tmp')
-                temp.write_text(json.dumps({'enabled': enabled}), encoding='utf-8')
-                temp.replace(self._relic_prefs)
-            except OSError as exc:
-                raise ValueError('Не удалось сохранить настройку автосканера') from exc
+            self._save_relic_settings(enabled, self.relic_roi)
             self._relic_wanted = enabled
             if enabled:
                 self._reconcile_relic_auto()

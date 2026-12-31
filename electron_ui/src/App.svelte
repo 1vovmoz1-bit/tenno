@@ -96,7 +96,7 @@
   let farmWorld=$state.raw(null);
   let diagnosticsBusy=$state(false);
   let prepared=$state([]),skipped=$state([]),preparedKind=$state('');
-  let relicMatches=$state([]),relicAuto=$state(false),relicAutoStage=$state('off'),relicRoi=$state('0.205, 0.40, 0.855, 0.48'),marketStatus=$state('unknown');
+  let relicMatches=$state([]),relicAuto=$state(false),relicAutoStage=$state('off'),savedRelicRoi=$state.raw(null),marketStatus=$state('unknown');
   let relicAutoError=$state(''),manualPending=$state(false),relicPending=$state(false),relicOpening=$state(null);
   let clockNow=$state(Math.floor(Date.now()/1000));
   let unsubs=[];
@@ -780,6 +780,8 @@
   async function setMarketStatus(next){const x=await request('wfm_status',{status:next},'Изменяю статус WFM');if(x)notice('Статус запрошен, ждём подтверждения WFM');}
   function applyScanner(status){
     if(!status)return;
+    if(Array.isArray(status.roi) && status.roi.length===4 && status.roi.some((v,i)=>v!==savedRelicRoi?.[i]))
+      savedRelicRoi=status.roi;
     relicAuto=status.enabled===true;
     relicAutoStage=status.state||'off';
     relicAutoError=status.error||'';
@@ -804,10 +806,11 @@
       notice(x.error || (x.enabled?(x.running?'Автосканер включён':'Ожидание каталога WFM'):'Автосканер выключен'),!!x.error);
     }
   }
-  async function saveRoi(){
-    const nums=relicRoi.split(',').map(x=>Number(x.trim()));
-    const x=await request('relic_roi',{roi:nums},'Проверка области OCR');
-    if(x)notice('Область OCR обновлена');
+  async function saveRoi(roi){
+    const x=await request('relic_roi',{roi},'Сохраняю область OCR');
+    if(!Array.isArray(x?.roi))return false;
+    savedRelicRoi=x.roi;
+    return true;
   }
   let worldRequest=null, worldReceivedAt=null;
   async function fetchWorld(silent=false,reuseFresh=false){
@@ -1798,14 +1801,14 @@
             <h2>Распознавание наград реликвий</h2>
             <div class="toolbar tt-scan-actions">
               <button onclick={toggleRelic}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button>
-              <div class="scan-calibration">
-                <label class="tt-roi">Область OCR
-                  <input class="roi-input" bind:value={relicRoi} aria-describedby="roi-help"/>
-                </label>
-                <button onclick={saveRoi}>Сохранить область</button>
-              </div>
             </div>
-            <p id="roi-help" class="muted">Стандартные координаты включают автопоиск подписей наград. Для ручной калибровки измени координаты и сохрани область.</p>
+            {#await import('./RelicRoiSettings.svelte')}
+              <p role="status">Загружаю калибровку…</p>
+            {:then screen}
+              <screen.default saved={savedRelicRoi} onsave={saveRoi}/>
+            {:catch}
+              <p role="alert">Не удалось открыть настройки области OCR.</p>
+            {/await}
             <button class="tt-action-link" onclick={()=>choosePage('relics')}>К реликвиям →</button>
           </section>
         {:else if route==='signal'}
