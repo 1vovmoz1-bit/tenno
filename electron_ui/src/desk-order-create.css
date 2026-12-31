@@ -1,0 +1,72 @@
+#guide .desk footer [role=status]{scrollbar-width:none}
+/* Compact in-game editor. Use the same etched frame, mineral paper and bronze as the desk. */
+#guide .desk .tools .desk-new,#guide .desk .order-primary{border:1px solid #c09b60;background:linear-gradient(130deg,#6a5235,#463520);color:#ffe6b1;font-weight:650;border-radius:4px;padding:5px 12px}
+#guide .desk .tools .desk-new:hover,#guide .desk .order-primary:not(:disabled):hover{background:#795c37}
+#guide .desk .tools button:not(:first-child):not(.close){font-size:12px;padding:4px}
+#guide .order-create{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;margin:7px var(--frame-inset) 0;color:var(--paper);font:13px/1.35 var(--sans)}
+#guide .order-workspace{display:grid;grid-template-columns:minmax(0,.84fr) minmax(0,1.3fr);gap:8px;min-height:0}
+#guide .order-catalog,#guide .order-editor,#guide .order-ceremony{border:1px solid #67747188;background:var(--grain-tile),var(--book);border-radius:4px;box-shadow:inset 0 1px #e1eee51b;min-width:0;min-height:0}
+#guide .order-catalog{display:flex;flex-direction:column;gap:7px;padding:10px 11px}
+#guide .order-editor{padding:10px 13px;overflow:auto;scrollbar-width:thin;scrollbar-color:#667b7c #10232a}
+#guide .order-create h2{color:var(--cream);font:400 20px/1.1 var(--serif);overflow-wrap:anywhere}
+#guide .order-search{display:flex;align-items:center;gap:6px;border:1px solid #8a7958;background:#0c1e25;border-radius:4px;padding:0 6px}
+#guide .order-search:focus-within{border-color:var(--gold)}
+#guide .order-search>span{font-size:21px;color:var(--gold)}
+#guide .desk .order-search input{border:0;background:transparent;padding:4px 0;font-size:12px}
+#guide .order-results{overflow:auto;scrollbar-width:thin;min-height:0;flex:1}
+#guide .order-hit{width:100%;display:flex;gap:5px;align-items:center;justify-content:space-between;text-align:left;padding:7px 8px;border-block-end:1px solid var(--line);border-left:2px solid transparent}
+#guide .order-hit[aria-pressed=true]{border-left-color:var(--gold);background:linear-gradient(100deg,#67523499,#36393577)}
+#guide .order-hit:hover{background:#3a4d50}
+#guide .order-hit strong,#guide .order-hit small{display:block;overflow-wrap:anywhere}
+#guide .order-hit i{color:var(--gold);font:20px/1 var(--serif)}
+#guide .order-quiet,#guide .order-intro p,#guide .order-caption{color:var(--faint);font-size:12px}
+#guide .order-quiet{padding:4px}
+#guide .order-pager,#guide .order-marketline{display:flex;align-items:center;justify-content:space-between;gap:7px}
+#guide .order-pager button{border:1px solid #6f766a;border-radius:3px;padding:1px 10px}
+#guide .order-intro{display:grid;align-content:center;justify-items:center;gap:6px;min-height:100%;text-align:center;padding:7px 10%}
+#guide .order-emblem{width:76px;height:53px;background:var(--brand) center/32px auto no-repeat,var(--aureole) center/contain no-repeat;opacity:.8}
+#guide .order-intro>small,#guide .order-itemhead>small,#guide .order-ceremony>div>small{font:600 9px/1.4 var(--sans);letter-spacing:.14em;color:#d4be92}
+#guide .order-itemhead h2{margin:2px 0 7px}
+#guide .order-types{display:flex;gap:4px;border:1px solid #465e60;background:#0e2027;border-radius:4px;padding:2px;margin-bottom:6px}
+#guide .order-types button{flex:1;padding:3px 4px;color:#c6d0cb;font-weight:600;min-height:25px;border:1px solid transparent;border-radius:2px}
+#guide .order-types [aria-pressed=true]{background:linear-gradient(100deg,#494434,#373b31);border-color:#a88b5d;color:var(--cream)}
+#guide .order-types button:hover{color:var(--gold)}
+#guide .order-terms,#guide .order-variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+#guide .order-variants{margin-bottom:4px}
+#guide .order-terms label,#guide .order-variants label,#guide .order-lot{display:grid;gap:2px;font:12px/1.25 var(--sans);color:#e1dccb}
+#guide .desk .order-create input[type=number],#guide .desk .order-create select{width:100%;padding:3px 7px;min-height:26px;font:600 13px/1.2 var(--sans);color:var(--paper);background:#10232b}
+#guide .order-marketline{margin:5px 0;font-size:11px;color:var(--faint);border-top:1px solid var(--line);padding-top:4px}
+#guide .order-fresh,#guide .desk .order-stock{color:var(--jade)}
+#guide .order-stock{font:12px var(--sans);padding-bottom:5px}
+#guide .desk .order-link{color:var(--gold);font-size:12px;padding:1px 2px;text-decoration:underline;text-underline-offset:2px}
+#guide .desk .order-cue{display:flex;align-items:center;gap:5px;flex-wrap:wrap;width:100%;margin-top:5px;font:12px var(--sans);text-align:left;color:#cbd5cb;min-height:22px}
+#guide .order-cue b{color:var(--gold);font-size:11px;border-bottom:1px dotted #a98d65}
+#guide .order-lot-toggle{display:block;margin-top:3px}
+#guide .order-lot{grid-template-columns:auto 55px;align-items:center;justify-content:start;padding-top:5px}
+#guide .order-command{padding:7px 0 1px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+#guide .order-command .order-primary{min-height:32px;flex:none}
+#guide .order-hint{min-width:0;display:grid;gap:1px;max-height:58px;overflow:auto;scrollbar-width:thin;font:12px/1.25 var(--sans);color:var(--faint)}
+#guide .order-hint strong{font:600 14px var(--sans);color:var(--cream)}
+#guide .order-warning,#guide .order-warning h2{color:#f9c491}
+#guide .order-secondary{padding:6px 12px;border:1px solid #677777;border-radius:3px;color:var(--paper)}
+#guide .order-ceremony{display:flex;align-items:safe center;justify-content:safe center;gap:20px;padding:16px 6%;overflow:auto;scrollbar-width:thin;background:var(--grain-tile),linear-gradient(118deg,#2c3d3d,#172a2e 59%,#202c2d)}
+#guide .order-seal{flex:0 0 70px;height:75px;background:var(--aureole) center/contain no-repeat;display:grid;place-items:center}
+#guide .order-seal svg{stroke:#d9b677;fill:none;width:30px}
+#guide .order-receipt{min-width:0;max-width:480px;overflow-wrap:anywhere}
+#guide .order-ceremony h2{font-size:25px;margin:4px 0 10px}
+#guide .receipt-summary{white-space:pre-line;line-height:1.55;border-block:1px solid var(--line);padding:7px 0;margin:0 0 8px}
+#guide .receipt-name{color:var(--cream);font-weight:600}
+@container archive (width < 620px){
+ #guide .desk .regalia{width:43px}#guide .desk .identity small{font-size:8px}
+ #guide .desk .archive{font-size:21px}#guide .desk .tools{gap:4px}
+ #guide .order-workspace{grid-template-columns:minmax(0,.77fr) minmax(0,1.35fr);gap:5px}
+ #guide .order-catalog,#guide .order-editor{padding:7px}
+ #guide .order-create h2{font-size:17px}
+ #guide .order-ceremony{gap:10px}
+}
+@container archive (width < 490px){
+ #guide .desk header .identity small,#guide .desk .archive:after,#guide .desk .close kbd{display:none}
+ #guide .desk .regalia{width:28px}#guide .desk .tools .desk-new{padding:4px}
+ #guide .order-workspace{grid-template-columns:minmax(0,.69fr) minmax(0,1.31fr)}
+ #guide .order-command{gap:4px}#guide .order-command .order-primary{padding:4px 7px;font-size:12px}
+}
