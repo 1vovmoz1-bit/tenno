@@ -15,6 +15,11 @@ if(!process.versions.electron){
   return;
 }
 const {app,BrowserWindow,session,ipcMain}=require('electron');
+// This hidden renderer verifies keyboard/DOM behavior, not GPU pixels.
+// Windows CI may have no working Viz capture surface. Keep native input but
+// make scrolling instantaneous so it doesn't depend on a compositor animation.
+app.disableHardwareAcceleration();
+app.commandLine.appendSwitch('disable-smooth-scrolling');
 app.whenReady().then(async()=>{
   session.defaultSession.webRequest.onBeforeRequest(({url},done)=>done({cancel:!url.startsWith('file:')}));
   const win=new BrowserWindow({width:700,height:350,frame:false,show:false,skipTaskbar:true,
@@ -26,7 +31,7 @@ app.whenReady().then(async()=>{
   const waitUntil=async(check)=>{
     for(let i=0;i<80;i++){
       if(await check())return;
-      await wc.capturePage();await new Promise(r=>setTimeout(r,25));
+      await new Promise(r=>setTimeout(r,25));
     }
     throw Error('Timed out waiting for guide state');
   };

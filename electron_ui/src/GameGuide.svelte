@@ -9,7 +9,7 @@
   let query=$state(''), category=$state('all'), items=$state.raw([]), position=$state(0);
   let missing=$state([]), revision='';
   let status=$state('Читаю локальный справочник…'), loading=$state(false), retry=$state(false);
-  let expanded=$state(false), search, details, list, disposed=false;
+  let expanded=$state(false), search, details=$state(), list, disposed=false;
   let activeElement=$state();
   const labels=new Map(categories);
   let results=$derived(searchCatalog(items,query,category));
