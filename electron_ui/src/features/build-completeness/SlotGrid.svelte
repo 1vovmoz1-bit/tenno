@@ -5,22 +5,13 @@
   import {polarities,socketAt} from './model.mjs';
   import RankPips from './RankPips.svelte';
 
-  let {gear, part, catalog, position, labels, mismatch, onmoddrop, onselect}=$props();
+  let {gear, part, catalog, position, labels, mismatch, inspect, onmoddrop, onselect}=$props();
   const equipment=$derived(catalog.get(gear.id));
   // Keep the catalog indices even when Jade has two auras or an import has stale slots.
   const sockets=$derived((equipment?.sockets ?? []).map((_,i)=>8+i));
   const upper=$derived(sockets.filter(i=>['aura','stance'].includes(socketAt(equipment,i))));
   const side=$derived(sockets.filter(i=>['normal','exilus'].includes(socketAt(equipment,i))));
   const extras=$derived(gear.slots.map((_,i)=>i).filter(i=>i>=8 && !upper.includes(i) && !side.includes(i)));
-  const metals={common:'Обычный',uncommon:'Необычный',rare:'Редкий',legendary:'Легендарный'};
-  function stateText(row,rarity) {
-    if(row.status==='unknown')return metals[rarity] ?? '';
-    if(row.status==='upgrade')return '↑ Прокачать';
-    if(row.stale)return 'Цена устарела';
-    if(row.status==='missing')return row.platinum==null?'Нет в запасе':'Нет · '+row.platinum+' пл.';
-    if(row.status==='ready')return '✓ Готово';
-    return labels[row.status];
-  }
 </script>
 
 {#snippet artwork(item)}
@@ -51,7 +42,8 @@
   <button class="slot" class:vacant={!slot?.id} class:strip={area==='upper'} class:extra={area==='extra'}
     data-rarity={rarity}
     data-state={issue?'missing':row?.status} aria-pressed={i===position}
-    title={info} aria-label={label+' · '+info} onclick={()=>onselect(i)}
+    use:inspect={{key:slot?.id && [gear.id,slot.id,slot.rank].join('|'),read:()=>({mod,rank:slot?.rank,slot,row})}}
+    title={!slot?.id?info:undefined} aria-label={label+' · '+info} onclick={()=>onselect(i)}
     draggable={!!slot?.id} ondragstart={event=>event.dataTransfer.setData('application/x-tenno-slot',String(i))}
     ondragover={event=>event.preventDefault()} ondrop={event=>onmoddrop(event,i)}>
     {#if area==='extra'}
@@ -68,7 +60,7 @@
       <span class="banner">
         <span class="heading">
           <span>{label}</span>
-          <span class="socket-polarity" title={'Полярность слота · '+polarity}>{symbol}</span>
+          <span class="socket-polarity" title={!slot?.id?'Полярность слота · '+polarity:undefined}>{symbol}</span>
           {#if slot?.id}<span class="target">{rankText}</span>{/if}
         </span>
         {#if slot?.id}
@@ -82,7 +74,7 @@
       <span class="mount" aria-hidden="true">
         <span class="socket-number">{String(i+1).padStart(2,'0')}</span>
         <span class="bridge"></span>
-        <span class="socket-polarity" title={'Полярность слота · '+polarity}>{symbol}</span>
+        <span class="socket-polarity" title={!slot?.id?'Полярность слота · '+polarity:undefined}>{symbol}</span>
       </span>
       {#if slot?.id}
         <span class="mod-face">
@@ -90,12 +82,12 @@
             {@render artwork(mod ?? slot)}
             <span class="copy">
               <span class="slot-name" class:long={title.length>12}>{title}</span>
-              <span class="slot-state">{row.invalidReason ? 'Исправить' : issue || stateText(row,rarity)}</span>
+              {#if issue}<span class="slot-state">Исправить</span>{/if}
             </span>
           </span>
           <span class="rim" aria-hidden="true"></span>
           <span class="rank">{rankText}</span>
-          {#if mod}<span class="cost" title="Эффективная ёмкость в слоте и полярность мода">{row.drain ?? '?'} {modPolarity(mod)?.glyph ?? '?'}</span>{/if}
+          {#if mod}<span class="cost">{row.drain ?? '?'} {modPolarity(mod)?.glyph ?? '?'}</span>{/if}
           <span class="pips"><RankPips rank={slot.rank} limit={mod?.max_rank}/></span>
         </span>
       {:else}
