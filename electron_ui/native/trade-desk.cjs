@@ -34,16 +34,46 @@ function createDesk({BrowserWindow,engine,screen,dev,onError,blocked,beforeShow,
 }
 
 function registerDesk(ipc,desk,engine,clipboard){
+  // This window may only consume its own most recent successful preview.
+  // A concurrent/failed preview, a second click or a reopened desk cannot reuse it.
+  const reviews=new WeakMap();
+  const object=(value,keys)=>{
+    if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))
+      throw new Error('Некорректные параметры торгового стола.');
+    return value;
+  };
   const handle=(name,action)=>ipc.handle('desk-'+name,(event,...args)=>{
     if(!desk.owns(event.sender))throw new Error('Нет доступа');
     return action(...args);
   });
   handle('view',(id,order_id,manual)=>engine.request('desk_view',{id,order_id,manual}));
+  handle('search',args=>{
+    const {query='',category='all',offset=0,limit=8}=object(args,['query','category','offset','limit']);
+    if(category!=='all'||!Number.isInteger(limit)||limit<1||limit>12)
+      throw new Error('Некорректная страница поиска торгового стола.');
+    return engine.request('market_search',{query,category,offset,limit});
+  });
+  handle('book',args=>{
+    const fields=['item_id','rank','charges','subtype','amber_stars','cyan_stars','force','include_stock'];
+    return engine.request('market_book',{include_stock:false,...object(args,fields)});
+  });
   handle('refresh',async()=>{await engine.request('orders');return true;});
-  handle('preview',args=>engine.request('desk_preview',args));
+  handle('preview',async args=>{
+    const owner=desk.win.webContents,receipt={};
+    reviews.set(owner,receipt);
+    const review=await engine.request('desk_preview',args);
+    if(reviews.get(owner)!==receipt||!desk.owns(owner))throw new Error('Предпросмотр уже закрыт.');
+    if(typeof review?.ticket!=='string'||!review.ticket)throw new Error('Не получено подтверждение параметров.');
+    receipt.ticket=review.ticket;
+    return review;
+  });
   handle('confirm',async ticket=>{
-    const {message,mutation_confirmed,uncertain}=await engine.request('market_confirm',{ticket,confirmed:true});
-    return {message,mutation_confirmed,uncertain};
+    const owner=desk.win.webContents;
+    if(typeof ticket!=='string'||!ticket||reviews.get(owner)?.ticket!==ticket)
+      throw new Error('Сначала проверь параметры в этом окне.');
+    reviews.delete(owner);
+    const {message,mutation_confirmed,uncertain,order_id}=await engine.request('market_confirm',{ticket,confirmed:true});
+    return {message,mutation_confirmed,uncertain,...(mutation_confirmed&&order_id?{order_id}:{})};
   });
   handle('status',(id,status)=>engine.request('desk_status',{id,status}));
   handle('copy',text=>{

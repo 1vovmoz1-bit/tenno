@@ -61,7 +61,7 @@ from relic_contents import get_relic_contents, requiem_market_entry
 from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
 from order_market import PublicOrderMarket, price_guidance
 from market_catalog import MarketCatalog, subtype_label
-from market_orders import MarketOrders
+from market_orders import MarketOrders, VARIANTS
 
 MAX_INBOUND = 160_000
 SEND_LOCK = threading.Lock()
@@ -1389,6 +1389,15 @@ class Engine:
         return result
 
     def desk_preview(self, args):
+        if args.get('action') == 'create':
+            # A new listing has no existing order or inquiry to reconcile. The
+            # canonical creation path still rechecks variant, stock and duplicate
+            # under both locks before issuing a ticket and again before posting.
+            allowed = {'action', 'type', 'item_id', 'visible', 'platinum', 'quantity', 'per_trade',
+                       *(field for field, _, _, _ in VARIANTS)}
+            if args.keys() - allowed or args.get('visible') is not True:
+                raise ValueError('Новый ордер стола должен быть видимым и выбран из каталога WFM.')
+            return self.market_orders.preview(args)
         if args.get('action') not in ('close', 'update', 'delete'):
             raise ValueError('Действие недоступно.')
         return self.market_orders.preview({**args, 'desk': True})

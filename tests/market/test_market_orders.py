@@ -165,6 +165,66 @@ class MarketOrdersTests(unittest.TestCase):
     def confirm(self, preview):
         return self.engine.dispatch('market_confirm', {'ticket': preview['ticket'], 'confirmed': True})
 
+    def desk_create(self, side='buy', **changes):
+        request = dict(action='create', type=side, item_id='part', visible=True, platinum=12, quantity=3)
+        return self.engine.dispatch('desk_preview', request | changes)
+
+    def test_desk_creation_uses_exact_variant_and_lot_and_returns_verified_id(self):
+        self.details.update(bulk=True, max_rank=5, max_charges=3, subtypes=['radiant'])
+        review = self.desk_create(rank=0, charges=2, subtype='radiant', per_trade=3)
+        self.assertIn('BUY', review['summary'])
+        self.assertEqual(self.market.writes, [])
+        result = self.confirm(review)
+        self.assert_confirmed(result)
+        self.assertEqual(result['order_id'], next(iter(self.market.orders)))
+        self.assertEqual(self.market.writes, [('POST', '/order', dict(
+            type='buy', itemId='part', platinum=12, quantity=3, visible=True,
+            rank=0, charges=2, subtype='radiant', perTrade=3))])
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        with self.assertRaisesRegex(ValueError, 'уже есть'):
+            self.desk_create(rank=0, charges=2, subtype='radiant', per_trade=3)
+        self.assertEqual(len(self.market.writes), 1)
+
+    def test_desk_create_does_not_accept_existing_order_or_inventory_shortcuts(self):
+        for extra in ({'key': 'inv'}, {'expected': {}}, {'exchange': 'trade'}, {'id': 'mine'},
+                      {'visible': False}, {'desk': False}, {'perTrade': 1}, {'rank': 1}, {'type': 'other'}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                self.desk_create(**extra)
+        self.assertEqual(self.market.writes, [])
+
+    def test_desk_create_rechecks_login_and_reserved_sell_stock(self):
+        self.assertIs(self.engine.dispatch('desk_view', {})['connected'], True)
+        with self.assertRaises(ValueError):
+            self.desk_create('sell')
+        item = self.inventory(5)
+        review = self.desk_create('sell')
+        self.reserve(item.key, manual=4)
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        review = self.desk_create('buy')
+        self.engine.trade.disconnect()
+        self.assertIs(self.engine.dispatch('desk_view', {})['connected'], False)
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        with self.assertRaises(MarketAuthError):
+            self.desk_create()
+        self.assertEqual(self.market.writes, [])
+
+    def test_desk_uncertain_create_can_be_read_back_without_another_post(self):
+        review = self.desk_create()
+        self.market.fault = 'fail subsequent GET'
+        result = self.confirm(review)
+        self.assertTrue(result['uncertain'])
+        self.assertFalse(result.get('order_id'))
+        self.market.fault = ''
+        self.engine.dispatch('orders', {})
+        own = self.engine.dispatch('desk_view', {})
+        self.assertEqual([o['id'] for o in own['orders']], list(self.market.orders))
+        with self.assertRaises(ValueError):
+            self.confirm(review)
+        self.assertEqual(len(self.market.writes), 1)
+
     def assert_confirmed(self, result):
         self.assertIs(result['mutation_confirmed'], True)
         self.assertIs(result['uncertain'], False)
