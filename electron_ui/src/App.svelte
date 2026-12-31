@@ -8,6 +8,8 @@
   import {makeInventoryPager,withQuote} from './inventory-page.mjs';
   import {inventoryEmptyText,orderSummary} from './inventory-messages.mjs';
   import {inventoryValuation,overviewMetrics} from './inventory-analytics.mjs';
+  import {homeStep,homeQuoteLabel,homeOrdersText} from './home-status.mjs';
+  import './home-status.css';
   import SalesPlanner from './SalesPlanner.svelte';
   import {variantText} from './market-terminal.mjs';
   import {tradeName, tradeMatches, publicationResult} from './trade-labels.mjs';
@@ -50,7 +52,8 @@
     notice('Резервы для крафта сохранены');
   }
   let workspaceElement;
-  let state=$state({connected:false,inventory_count:0,verified:false,cached_inventory:false,catalog_count:0,orders_count:0,username:'',auto:false});
+  let statusReadFailed=$state(false);
+  let state=$state({connected:null,inventory_count:0,verified:false,cached_inventory:false,catalog_count:0,orders_count:0,username:'',auto:false});
   let health=$state({state:'Ожидание EE.log',exists:false,lines:0,wfm:0,incoming:0});
   let inventoryRows=$state.raw([]);
   let orders=$state([]),events=$state([]),inquiries=$state([]),history=$state([]);
@@ -98,7 +101,7 @@
   let clockNow=$state(Math.floor(Date.now()/1000));
   let unsubs=[];
   let overviewOrdersLoaded=$state(false);
-  let staleOrdersWarning=$state('');
+  let staleOrdersWarning=$state(''),homeOrdersFailed=$state(false);
   let confirmedOrder=$state.raw(null), orderDialog=$state(null);
   const tradeMode=$derived(route);
   let importedRivens=$state.raw([]);
@@ -147,6 +150,8 @@
   let inventoryStats=$state.raw(inventoryValuation([]));
   const metrics=$derived(overviewMetrics(state,inventoryStats,overviewOrdersLoaded && !staleOrdersWarning ? orders : null));
   const knownOrders=$derived(metrics.active!==null);
+  const wfmLoginLabel=$derived(state.connected?'Вход в WFM выполнен':state.connected===false?'WFM: без входа':statusReadFailed?'WFM: нет данных':'Проверяем вход…');
+  const nextHomeStep=$derived(homeStep(state,statusReadFailed));
   const activeOrders=$derived(knownOrders ? orders.filter(o=>o.visible!==false) : []);
 
   const isDesktop=()=>typeof window!=='undefined' && !!window.tenno;
@@ -581,12 +586,13 @@
   async function fetchOrders(){
     info='';
     const x=await request('orders',{},'Загружаю объявления WFM');
-    if(!x){
+    if(!Array.isArray(x?.orders)){
+      homeOrdersFailed=Boolean(x)||Boolean(error);
       if(overviewOrdersLoaded)staleOrdersWarning='Не удалось обновить ордера. Показан предыдущий список.';
       return;
     }
-    staleOrdersWarning='';
-    orders=x.orders||[];
+    homeOrdersFailed=false;staleOrdersWarning='';
+    orders=x.orders;
     overviewOrdersLoaded=true;
     state={...state,...x.state};
     selectedOrder=orders.find(o=>o.id===selectedOrder?.id)||null;
@@ -1005,7 +1011,7 @@
     unsubs.push(window.tenno.onNotice(x=>notice(x,true)));
     window.tenno.health().then(x=>health={...health,...x}).catch(()=>{});
     fetchWorld(true);
-    request('status',{},'Подключение').then(async x=>{if(x){state={...state,...x};applyScanner(x.relic_auto);}if(state.connected&&['overview','orders'].includes(route))await fetchOrders();});
+    request('status',{},'Подключение').then(async x=>{statusReadFailed=!x;if(x){state={...state,...x};applyScanner(x.relic_auto);}if(state.connected&&['overview','orders'].includes(route))await fetchOrders();});
     return ()=>{valuationRequest++;clearTimeout(valuationTimer);clearTimeout(expiryTimer);pager.stop();detailGeneration++;dismissStockToast();wheelListener.destroy();clearInterval(secondTicker);clearInterval(worldTicker);clearInterval(inventoryPriceTicker);for(const unsub of unsubs)unsub();};
   });
 </script>
@@ -1135,7 +1141,7 @@
       <div class="tt-notice-body">{error||busy||info}{#if error}<button onclick={()=>error=''} aria-label="Скрыть ошибку">×</button>{/if}</div>
     </details>
   {/if}
-  <div class="tt-title-account"><span class:online={state.connected} class="tt-account-status">{state.connected?'WFM онлайн':'WFM офлайн'}</span><strong>{state.username||'Гость'}</strong>
+  <div class="tt-title-account"><span class:online={state.connected} class="tt-account-status">{wfmLoginLabel}</span><strong>{state.username||'Гость'}</strong>
     {#if !state.connected}<button onclick={login}>Войти в WFM</button>{:else}<button onclick={logout}>Выйти</button>{/if}
   </div>
 </div>
@@ -1189,9 +1195,9 @@
           <span class="stat-copy"><span class="stat-label">Активные ордера</span><strong>{metrics.active ?? '—'}</strong><small>Warframe Market <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
-        <button class="command-stat stat-inquiries" onclick={()=>choosePage('valuation')} title="Открыть аналитику инвентаря">
+        <button class="command-stat stat-inquiries" onclick={()=>choosePage('valuation')} title={metrics.priced===null?'Открыть аналитику инвентаря':`Покрытие ценами WFM: ${metrics.priced} из ${inventoryStats.totalItems}. Открыть оценку.`}>
           <span class="stat-icon-wrap" aria-hidden="true"><img src="./wukong/ui/stat-inquiries.svg" alt=""/></span>
-          <span class="stat-copy"><span class="stat-label">С ценой WFM</span><strong>{metrics.priced ?? '—'}</strong><small>Предметов с ценой WFM <span aria-hidden="true">↗</span></small></span>
+          <span class="stat-copy"><span class="stat-label">{homeQuoteLabel(metrics,inventoryStats)}</span><strong>{metrics.priced ?? '—'}</strong><small>Предметов с ценой WFM <span aria-hidden="true">↗</span></small></span>
           <span class="stat-glimmer" aria-hidden="true"></span>
         </button>
       </div>
@@ -1207,8 +1213,13 @@
     {#if page==='Обзор'}
       <div class="command-columns">
         <div class="command-primary-column">
+          <section class="tt-home-step" data-tone={nextHomeStep.tone} aria-label="Инвентарь: состояние и следующий шаг">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="./wukong/archive/navigation.svg#tt-inventory"/></svg>
+            <div><h2>{nextHomeStep.title}</h2><p>{nextHomeStep.detail}</p></div>
+            {#if nextHomeStep.route}<button onclick={()=>choosePage(nextHomeStep.route)}>{nextHomeStep.action} <span aria-hidden="true">→</span></button>{/if}
+          </section>
           <section class="command-panel order-preview"><div class="command-panel-title"><h2><span class="section-icon">▣</span> Активные ордера <span class="count-pill">{metrics.active ?? '—'}</span></h2><button class="text-link" onclick={()=>choosePage('orders')}>Все ордера →</button></div>
-            <div class="overview-table-scroll"><table class="overview-table"><thead><tr><th>ПРЕДМЕТ</th><th>ТИП</th><th>КОЛ-ВО</th><th>ЦЕНА</th><th>СТАТУС</th><th></th></tr></thead><tbody>
+            <div class="overview-table-scroll"><table class="overview-table"><thead class:tt-empty-order-head={!activeOrders.length}><tr><th>ПРЕДМЕТ</th><th>ТИП</th><th>КОЛ-ВО</th><th>ЦЕНА</th><th>СТАТУС</th><th></th></tr></thead><tbody>
               {#each activeOrders.slice(0,5) as o (o.id)}
                 <tr class:overview-order-active={overviewOrderOpen&&selectedOrder?.id===o.id}
                     class="overview-order-row" role="button" tabindex="0"
@@ -1222,8 +1233,8 @@
                     ondblclick={e=>{e.stopPropagation();showOverviewOrder(o);}}
                     ><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M5 3h8v8"/></svg></button></td>
                 </tr>
-              {:else}<tr><td colspan="6" class="overview-empty">{!state.connected?'Войди в WFM, чтобы просмотреть ордера':knownOrders?'Активных ордеров пока нет':'Нажми «Обновить», чтобы получить ордера'}</td></tr>{/each}
-            </tbody></table></div><div class="panel-bottom"><span>{overviewOrderOpen?'Нажми на строку для смены предмета':'Двойной щелчок — открыть ордер'}</span><button onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить</button></div>
+              {:else}<tr><td colspan="6" class="overview-empty">{homeOrdersText(state.connected,knownOrders,staleOrdersWarning,busyCommand==='orders',homeOrdersFailed)}</td></tr>{/each}
+            </tbody></table></div><div class="panel-bottom"><span>{activeOrders.length?(overviewOrderOpen?'Нажми на строку для смены предмета':'Двойной щелчок — открыть ордер'):state.connected?'Источник: личные ордера WFM':'Для просмотра публичных цен вход не нужен'}</span><button onclick={fetchOrders} disabled={!!busy||!state.connected}>↻ Обновить</button></div>
           </section>
           <section class="command-panel activity-preview"><div class="command-panel-title"><h2><span class="section-icon">◉</span> Последняя активность</h2><span class="subtle-label">Текущий запуск</span></div><div class="activity-list">
             {#each feed.slice(0,5) as ev}<div class="activity-entry"><span class:error={ev.error} class="activity-marker">{ev.error?'!':'✓'}</span><span class="activity-time">{ev.when}</span><span class:error={ev.error} class="activity-message">{ev.message}</span></div>
@@ -1804,7 +1815,7 @@
             <HotkeySettings rows={shortcutRows} {showWorldOverlay} onOcr={key=>ocrKey=key}/>
           </section>
         {:else if route==='trade-settings'}
-          <section class="tt-trade-settings"><header><h2>{@render engraving('M12 2l9 4-1 9-8 7-8-7-1-9ZM8 12l3 3 5-6')}Торговля и безопасность</h2><span class:linked={state.connected}>{state.connected?'WFM онлайн':'WFM офлайн'}</span></header>
+          <section class="tt-trade-settings"><header><h2>{@render engraving('M12 2l9 4-1 9-8 7-8-7-1-9ZM8 12l3 3 5-6')}Торговля и безопасность</h2><span class:linked={state.connected}>{wfmLoginLabel}</span></header>
             <div class="tt-pref-row"><span class="pref-seal">{@render engraving('M2 12Q12 -3 22 12Q12 27 2 12ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0')}</span><div><label for="market-status">Статус на Warframe Market</label><p>Видимость для других участников рынка.</p></div>
               <select id="market-status" value={marketStatus} onchange={e=>setMarketStatus(e.currentTarget.value)}><option value="unknown">Неизвестен</option><option value="ingame">В игре</option><option value="online">Онлайн</option><option value="invisible">Невидимый</option></select></div>
             <div class="tt-pref-row"><span class="pref-seal">{@render engraving('M3 8h16l-5-5M21 16H5l5 5M8 12l3 3 5-6')}</span><div><label for="archive-trade-auto">Предлагать закрытие после обмена</label><p>При точном совпадении приложение подставит количество и запросит подтверждение. После перезапуска функция выключена.</p></div>
