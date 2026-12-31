@@ -46,6 +46,7 @@ from trade_desk import TradeDesk, check_request
 from activity import ChatLogTail, native_toast
 from features.sessions_events.book import SessionBook
 from features.sessions_events import loot_bridge
+from features.sessions_events.stock_changes import StockChanges
 from features.goal_engine.ledger import GoalLedger
 from world_events import fetch_worldstate
 from worldstate_diagnostics import log_world, log_world_start
@@ -134,6 +135,7 @@ class Engine:
         self.costs = CostBasis()
         self.goal_ledger = GoalLedger(CACHE_DIR / 'goal_cash_v2.json')
         self.sessions = SessionBook(CACHE_DIR / 'sessions_v1.json', self.journal, self.costs)
+        self.stock_changes = StockChanges(CACHE_DIR / 'loot_stock_v1.sqlite')
         self.catalog = []
         self.market_by_id = {}
         self.market_by_slug = {}
@@ -598,6 +600,11 @@ class Engine:
 
     def sessions_events(self, args):
         action = args.get('action')
+        if action in ('stock_page', 'stock_tag'):
+            return self.stock_changes.page(args, self.metadata)
+        if action == 'stock_reset':
+            with self._sales_lock, self.lock:
+                return self.stock_changes.reset(args, self.snapshot, self.metadata)
         if action == 'loot_search':
             return loot_bridge.search(self, args)
         if action == 'manual':
@@ -816,8 +823,11 @@ class Engine:
                 self.items, self.snapshot, self._restored_inventory, self._sales_dirty = previous
                 raise
             self._clear_plan()
-        # Both helper sync and file import replace stock. The desk re-reads its selected request.
-        send({'event': 'inventory_changed'})
+            observer = getattr(self, 'stock_changes', None)
+            if observer is not None:
+                observer.accept(snapshot)
+        # One existing event; unrelated stock/reserve invalidations do not update this ledger.
+        send({'event': 'inventory_changed', 'observations': True})
         return result
 
     def price(self, args):

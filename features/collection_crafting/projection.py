@@ -1,19 +1,11 @@
 """Join the existing encyclopedia, locale and inventory by exact game asset ID."""
 from collections import defaultdict
 
+from catalog_equipment import COLLECTION_SECTIONS as _SECTIONS, collection_quantity
 from catalog_sources_ru import PARTS
 from item_database import cached_ingredient_art, catalog_image_key
 from item_metadata import _is_blueprint, _normalized_ref
 from .adapter import collection_items, _recipe
-
-
-_SECTIONS = {
-    'Warframes': 'Suits', 'Primary': 'LongGuns', 'Secondary': 'Pistols',
-    'Melee': 'Melee', 'Arch-Gun': 'SpaceGuns', 'Arch-Melee': 'SpaceMelee',
-    'Archwing': 'SpaceSuits', 'SentinelWeapons': 'SentinelWeapons',
-    'Recipes': 'Recipes', 'Components': 'MiscItems', 'Resources': 'MiscItems',
-    'Fish': 'MiscItems', 'Ores': 'MiscItems', 'Gems': 'MiscItems',
-}
 
 
 def sales_keys(snapshot, refs):
@@ -113,7 +105,7 @@ def _catalog(rows, metadata, cache_only, cancelled=None):
     return indexed
 
 
-def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=None):
+def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=None, farm_trade_flags=False):
     from item_database import load_database
 
     stale = []
@@ -129,11 +121,13 @@ def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=No
     quantities = {}
     if snapshot:
         for key, row in catalog.items():
-            section = _SECTIONS.get(row['category'])
-            # Missing sections and old snapshots do not establish zero stock.
-            default = 0 if section in snapshot.collection_sections else None
-            quantities[row['ref']] = snapshot.collection_quantities.get(key, default)
+            quantities[row['ref']] = collection_quantity(snapshot, row['category'], key)
     items = collection_items(catalog.values(), snapshot, quantities=quantities)
+    if farm_trade_flags:
+        # Positive evidence only. A missing flag never proves non-tradability.
+        for item in items:
+            if catalog[_normalized_ref(item['id'])].get('tradable') is True:
+                item['tradable'] = True
     return {
         'items': items, 'failed': failed, 'stale': sorted(stale),
         'progress_known': bool(snapshot and snapshot.progress_known),

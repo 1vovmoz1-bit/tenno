@@ -134,11 +134,13 @@ def _sales(stock, token, warnings):
                 item = stock.items[part['key']]
                 if not item.game_ref.startswith('/Lotus/'):
                     break
-                parts.append(dict(id=item.game_ref, **localized_names(item), quantity=part['required']))
+                parts.append(dict(id=item.game_ref, stockKey=item.key, rank=item.rank, charges=item.charges,
+                                  **localized_names(item), quantity=part['required']))
                 stamps.append(item.price_checked)
             else:
                 if len({_normalized_ref(p['id']) for p in parts}) == len(parts):
                     result.append(dict(**localized_names(group), choice=group['choice'], parts=parts,
+                                       marketId=stock.set_items[group['slug']].market_id,
                                        price=group['price'] if group['choice']=='set' else group['parts_price'],
                                        stale=False, expires=min(stamps)+MAX_PRICE_AGE))
             continue
@@ -148,7 +150,7 @@ def _sales(stock, token, warnings):
         row = stock.rows[draft.item_key]
         if not item.game_ref.startswith('/Lotus/'):
             continue
-        result.append(dict(id=item.game_ref, **localized_names(item), rank=item.rank,
+        result.append(dict(id=item.game_ref, stockKey=item.key, charges=item.charges, **localized_names(item), rank=item.rank,
                            quantity=1 if item.bulk else row['available'], price=draft.platinum,
                            stale=False, expires=draft.based_on_time + MAX_PRICE_AGE))
     if any(row['available'] and row['price'] is None for row in stock.rows.values()):
@@ -173,7 +175,7 @@ def _availability(rows, owned, kind, verified):
 
 
 def _paths(sources):
-    routes, relics = {}, {}
+    routes, relics, conditional = {}, {}, {}
     for source in sources:
         fields = [source.get('detail') or source.get('relic'), source.get('location'), source.get('mode')]
         if source.get('rotation'):
@@ -185,9 +187,19 @@ def _paths(sources):
             fields.append('Сейчас недоступно')
         if source.get('kind') == 'relic' and source.get('available') is not True:
             fields.append('Проверь запас и активный разрыв')
-        group = relics if source.get('kind') == 'relic' and source.get('available') is True else routes
-        group[' · '.join(dict.fromkeys(filter(None, fields)))] = None
-    return list(routes)[:5], list(relics)[:5]
+        kind = source.get('kind')
+        waiting = (source.get('available') is False or source.get('hint') or source.get('chance') == 0
+                   or source.get('phase') or (kind == 'relic' and source.get('available') is not True))
+        if source.get('phase'):
+            fields.append('Проверь текущую фазу в маршруте')
+        summary = ' · '.join(dict.fromkeys(filter(None, fields)))
+        if not summary:
+            continue
+        if waiting:
+            conditional[(('relic' if kind == 'relic' else 'farm'), summary)] = None
+        else:
+            (relics if kind == 'relic' else routes)[summary] = None
+    return list(routes)[:5], list(relics)[:5], [dict(mode=k, detail=v) for k, v in list(conditional)[:4]]
 
 
 def _needed(catalog, roots):
@@ -299,7 +311,7 @@ def snapshot(bridge, args, *, projections=None):
         stale = bool(quote.get('stale'))
         mastery_status = None if issue else (record.get('mastery') or {}).get('status')
         origins = path.get('sources') or record.get('sources') or ()
-        sources, relics = _paths(origins)
+        sources, relics, conditional = _paths(origins)
         deadlines.extend(s['expires'] for s in origins if s.get('kind') == 'relic' and s.get('available') is True
                          and type(s.get('expires')) in (int, float))
         items.append(dict(id=record['id'], kind=kind, **localized_names(record), owned=owned,
@@ -307,7 +319,7 @@ def snapshot(bridge, args, *, projections=None):
                           masteryable=masteryable,
                           mastered={'mastered': True, 'unmastered': False}.get(mastery_status),
                           recipe=record.get('recipe') if key in needed else None,
-                          sources=sources, relics=relics, price=None if stale else quote.get('unit'),
+                          sources=sources, relics=relics, conditional=conditional, marketId=gear.get(key, {}).get('market_id') or path.get('market_id'), price=None if stale else quote.get('unit'),
                           stale=stale, expires=quote.get('expires'), stacks=gear.get(key, {}).get('stacks')))
     with bridge.lock:
         if (inventory is not bridge.snapshot or catalog is not bridge.catalog

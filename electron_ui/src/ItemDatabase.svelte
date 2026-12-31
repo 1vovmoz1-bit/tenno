@@ -1,5 +1,6 @@
 <script>
   import RelicSources from './RelicSources.svelte';
+  import CatalogCombat from './CatalogCombat.svelte';
   import {onMount} from 'svelte';
   import {sanitizeModCardText as cleanText} from './mod-card-theme.mjs';
   import {categories as types, catalogImage as safeImage} from './catalog-search.mjs';
@@ -8,7 +9,7 @@
   let count=$state(0);
   let masteredCount=$state(0);
   let ownedCount=$state(0);
-  let failed=$state([]);
+  let failed=$state([]),stale=$state([]);
   let loading=$state(false);
   let error=$state('');
   let progressKnown=$state(false);
@@ -31,7 +32,6 @@
     Gems: 'M5 18 14 8H34L43 18 24 41Z M5 18H43 M14 8 17 18 24 41 31 18 34 8 M17 18 24 8 31 18',
   };
   const labels=new Map(types);
-  const number=new Intl.NumberFormat('ru-RU',{maximumFractionDigits:2});
   const title=row=>row.name_ru || row.search_alias || row.name;
   let selectedRef=$state(null);
   let selected=$state.raw(null);
@@ -91,7 +91,7 @@
       }
       if(!result?.ok || !data?.revision)throw new Error(result?.error||'Не удалось прочитать справочник');
       revision=data.revision;
-      failed=data.failed||[];
+      failed=data.failed||[];stale=data.stale||[];
       progressKnown=data.progress_known===true;
       synced=data.synced||'';
       count=data.count;
@@ -185,20 +185,13 @@
         </span><span><small>{labels.get(selected.category)||selected.category}</small>
           <h2>{title(selected)}</h2>
           {#if selected.masteryReq!=null}<b class="db-mr" title="Требуемый ранг мастерства">МР {selected.masteryReq}</b>{/if}</span></div>
-        {#if !selected.guide_source && (selected.mastered!=null || selected.owned!=null)}
+        {#if !selected.guide_source}
           <div class="db-detail-progress">
-            {#if selected.mastered!=null}<span>{selected.mastered?'✦ Освоено':'Ещё не освоено'}</span>{/if}
-            {#if selected.owned!=null}<span>{selected.owned?'✓ В наличии':'Нет в инвентаре'}</span>{/if}
+            <span>{selected.mastered==null?'Мастерство неизвестно':selected.mastered?'✦ Освоено':'Ещё не освоено'}</span>
+            <span>{selected.owned==null?'Наличие неизвестно':selected.owned?'✓ В наличии':'Нет в арсенале'}</span>
           </div>
         {/if}
-        {#if selected.criticalChance!=null || selected.criticalMultiplier!=null || selected.statusChance!=null}
-          <div class="db-section db-weapon-stats">
-            {#if selected.criticalChance!=null}<span>Крит. шанс <strong>{number.format(selected.criticalChance*100)}%</strong></span>{/if}
-            {#if selected.criticalMultiplier!=null}<span>Крит. множитель <strong>×{number.format(selected.criticalMultiplier)}</strong></span>{/if}
-            {#if selected.statusChance!=null}<span>Шанс статуса <strong>{number.format(selected.statusChance*100)}%</strong></span>{/if}
-          </div>
-        {/if}
-        {#if description}<div class="db-section"><small>ОПИСАНИЕ</small><p>{description}</p></div>{/if}
+        <CatalogCombat item={selected} stale={stale.includes(selected.category)}/>
         {#if selected.guide_source}
           <div class="db-section">
             <small>ГДЕ И КАК ДОБЫТЬ</small><strong>{selected.zone}</strong>
@@ -234,10 +227,18 @@
             <button onclick={()=>window.tenno.closeGameInfo()}>Скрыть</button>
           </div>
         {/if}
+        {#if description}<details class="db-description"><summary>Описание предмета</summary><p>{description}</p></details>{/if}
         <div class="db-links"><a href={selected.wiki} target="_blank" rel="noreferrer">WIKI ↗</a>{#if selected.guide_source}<a href={selected.guide_source} target="_blank" rel="noreferrer">СПОСОБ ДОБЫЧИ ↗</a>{/if}{#if selected.market}<a href={selected.market} target="_blank" rel="noreferrer">WFM ↗</a>{:else}<span title="Для этого предмета нет подтверждённой карточки торговли на WFM">WFM недоступен</span>{/if}</div>
       {:else if selectedRef}<div class="db-empty">Загружаю сведения о предмете…</div>
-      {:else}<div class="db-empty"><span>◇</span><strong>Выбери предмет</strong><p>Описание, получение и ссылки появятся здесь.</p></div>{/if}
+      {:else}<div class="db-empty"><span>◇</span><strong>Выбери предмет</strong><p>Здесь появятся характеристики и способы получения.</p></div>{/if}
     </aside>
     {/key}
   </div>
 </div>
+
+<style>
+  .db-description{padding-top:8px;color:#cbd9d6;font:13px/1.45 var(--tt-ui,'Segoe UI',sans-serif)}
+  .db-description summary{cursor:pointer;color:#dbc299;font-weight:600}
+  .db-description summary:focus-visible{outline:2px solid #e6ca8f;outline-offset:2px}
+  .db-description p{margin:4px 0 0}
+</style>

@@ -57,6 +57,8 @@ def _quotes(items, catalog, cache, now, relics):
             continue
         market_id, slug = next(iter(candidates.items()))
         item = by_name[name][0]
+        # Preserve the exact WFM identity used by this quote for read-only navigation.
+        item['market_id'] = market_id
         cached = (relics.get('prices') or {}).get(slug)
         if cached and not cached.get('future'):
             amount, checked = cached.get('platinum'), cached.get('checked')
@@ -113,6 +115,8 @@ def project_routes(collection, *, rows=(), world=None, relics=None, catalog=(), 
             count = None
         item = dict(id=ref, **labels, category=entry['category'], owned=count, price=None,
                     image=catalog_image_key(entry.get('image') or row.get('image') or row.get('imageName')))
+        if entry.get('tradable') is True or row.get('tradable') is True:
+            item['tradable'] = True
         if entry.get('recipe'):
             item['recipe'] = entry['recipe']
         item['sources'] = farm_sources(item, row, cycles)
@@ -138,7 +142,7 @@ def project_routes(collection, *, rows=(), world=None, relics=None, catalog=(), 
     openings = relic_sources(items, relics, world.get('fissures'), now=now)
     for item in items:
         live = openings.get(item['id'], ())
-        if live:
+        if live and item['category'] != 'Fish':
             names = {s['relic'] for s in live}
             item['sources'] = [s for s in item['sources'] if not s.get('hint') or s['location'] not in names]
             item['sources'].extend(live)
@@ -154,7 +158,7 @@ def project_routes(collection, *, rows=(), world=None, relics=None, catalog=(), 
 
 def farm_snapshot(engine, *, world=None, rows=None, now=None):
     """Call on demand with the last already-loaded Engine.world result."""
-    collection = collection_snapshot(engine, local_only=True)
+    collection = collection_snapshot(engine, local_only=True, farm_trade_flags=True)
     if rows is None:
         rows = _cached_category(CACHE_DIR / 'Components.json') or []
     with engine.lock:

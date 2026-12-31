@@ -5,7 +5,7 @@
   import { farmWorldKey } from './planner.mjs';
 
   import { addBuildGoals, indexIds, resolveId, resolveTargets } from '../build-completeness/model.mjs';
-  let { inventoryRevision, world, initialId = '' } = $props();
+  let { inventoryRevision, world, initialId = '', initialMethod = '' } = $props();
   let data = $state.raw(null), warning = $state(''), error = $state(''), busy = $state(false);
   let refresh = $state(0), serial = 0, pending = false, running = false, active = false;
   const ids = $derived(indexIds(data?.items ?? []));
@@ -36,7 +36,7 @@
           } while (cursor);
           if (active && id === serial) {
             const routes = JSON.parse(chunks.join(''));
-            try { await addBuildGoals(routes, wishes.values); }
+            try { await addBuildGoals(routes, initialId ? [...wishes.values,{id:initialId}] : wishes.values); }
             catch { routes.warnings.push('Не удалось загрузить данные о целях из билдов.'); }
             if (!active || id !== serial) continue;
             data = routes;
@@ -72,7 +72,12 @@
   {#if error}
     <p role="alert">{error} <button onclick={() => refresh++}>Повторить</button></p>
   {:else if data}
-    <FarmRoutes {data} initialId={resolveId(initialId, ids)} initialTargets={resolveTargets(wishes.values, ids)} ontargets={wishes.save}/>
+    {@const requested = resolveId(initialId, ids)}
+    {#if initialMethod && requested && !data.items.some(row=>row.id===requested)}
+      <p role="status">Источник предмета цели отсутствует в текущем каталоге. Другой предмет не выбран.</p>
+    {:else}
+      <FarmRoutes {data} {initialMethod} initialId={requested} initialTargets={resolveTargets(wishes.values, ids)} ontargets={wishes.save}/>
+    {/if}
   {:else if busy}
     <p role="status">Собираю маршруты из локального кэша…</p>
   {/if}

@@ -233,6 +233,8 @@ def build_snapshot(engine, *, selected=None, farm=False):
             image=catalog_image_key(row.get('image') or row.get('imageName')),
             stacks=stacks, stacks_complete=complete,
             prices=[] if farm else _prices(engine.price_cache, market, ref, mod, limit, now))
+        if wanted is not None and entry['prices']:
+            entry['market_id'] = market['id']  # same verified variant source as these prices
         if mod and type(row.get('baseDrain')) is int and -100 <= row['baseDrain'] < 0:
             entry['base_drain'] = row['baseDrain']
         row['uniqueName'] = ref

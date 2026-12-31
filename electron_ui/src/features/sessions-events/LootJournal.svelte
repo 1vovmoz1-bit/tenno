@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import StockChanges from './StockChanges.svelte';
   import { call } from '../planning-bridge.mjs';
 
   let { clockNow, onSessions } = $props();
@@ -216,6 +217,8 @@
         </div>
       {/if}
     </div>
+
+    <StockChanges />
 
     {#if !session}
       <section class="panel empty"><h3>Первая запись</h3><p>Начните сессию. После открытия реликвии подтвердите выбранную награду или добавьте добычу вручную.</p></section>

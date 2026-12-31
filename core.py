@@ -120,6 +120,7 @@ class Snapshot:
     void_traces: int | None = None
     # Read-only session data, excluded from trade items, fingerprint and disk cache.
     rivens: list[dict] = field(default_factory=list, repr=False, compare=False)
+    loot_suit_proofs: tuple[bytes, ...] = field(default=(), repr=False, compare=False)
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:

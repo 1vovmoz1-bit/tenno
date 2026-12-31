@@ -56,8 +56,8 @@ def gathering(item, cycles):
     zone, phase = guide['zone'], guide['phase']
     details = [guide['habitat']]
     if fish:
-        if guide['bait'] != 'Не требуется':
-            details.append(_BAIT.get(guide['bait'], guide['bait']))
+        details.append('Без специальной наживки' if guide['bait'] == 'Не требуется' else
+                       _BAIT.get(guide['bait'], guide['bait']))
     else:
         details.append('Редкость — ' + guide['rarity'].lower())
     equipment = guide['equipment']
@@ -124,6 +124,8 @@ def farm_sources(item, row, cycles):
                 continue
         location = drop.get('location')
         if isinstance(location, str) and _RELIC.match(location):
+            if item['category'] == 'Fish':
+                continue
             # A compact entry establishes only a lead, not stock, refinement,
             # or a live fissure. Never schedule an opening on that evidence.
             match = re.fullmatch(r'(Lith|Meso|Neo|Axi|Requiem) (\w+) Relic(?: \((\w+)\))?', location)

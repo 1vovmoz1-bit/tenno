@@ -4,17 +4,15 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
-from item_database import catalog_image_key, with_progress
+from catalog_equipment import EQUIPMENT_SECTIONS, mastery_evidence
+from item_database import catalog_image_key
 from item_metadata import _normalized_ref
 
 if TYPE_CHECKING:
     from core import Snapshot
 
 
-_MASTERY_CATEGORIES = {
-    'Warframes', 'Primary', 'Secondary', 'Melee', 'Arch-Gun',
-    'Arch-Melee', 'Archwing', 'SentinelWeapons',
-}
+_MASTERY_CATEGORIES = EQUIPMENT_SECTIONS.keys()
 
 
 def _kind(row):
@@ -68,13 +66,10 @@ def _recipe(raw):
 
 
 def _mastery(row, kind, normalized_ref, snapshot):
-    if (kind == 'item' and row['category'] in _MASTERY_CATEGORIES and snapshot
-            and snapshot.progress_known and normalized_ref in snapshot.progress_xp):
-        # Reuse the encyclopedia's rank thresholds, including maxLevel 40.
-        progress, _ = with_progress((row,), snapshot)
-        if _quantity(progress[0]['xp']) is not None:
-            status = 'mastered' if progress[0]['mastered'] else 'unmastered'
-            return {'status': status, 'source': 'XPInfo'}
+    if kind == 'item':
+        mastered, _ = mastery_evidence(row, snapshot, normalized_ref)
+        if mastered is not None:
+            return {'status': 'mastered' if mastered else 'unmastered', 'source': 'XPInfo'}
     return {'status': 'unknown', 'source': None}
 
 

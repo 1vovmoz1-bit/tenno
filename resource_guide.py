@@ -55,7 +55,7 @@ C;Пещеры;Фэсс и Вом;Vome Residue;Duroid,Chondricord
 C;Пещеры;Вом;Processed Vome Residue;Myxostomata
 D;Водоёмы Дувири;Рыбалка Дувири;;Haav,Inaak,Namaes,Seonn,Xiran
 '''
-FISH_ALIASES = {'murkray': 'Мюркрей', 'norg': 'Норг', 'glappid': 'Глаппид'}
+FISH_ALIASES = {'murkray': 'Мюркрей', 'norg': 'Норг', 'glappid': 'Глаппид', 'amniophysi': 'Амниофиз'}
 for line in FISH_GROUPS.strip().splitlines():
     zone, habitat, phase, bait, names = line.split(';')
     for name in names.split(','):

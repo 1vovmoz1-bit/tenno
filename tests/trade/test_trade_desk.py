@@ -55,7 +55,7 @@ class DeskTests(TestCase):
                     send.side_effect = lambda event: seen.append(available())
                     with patch('electron_bridge.' + loader, return_value=snapshot):
                         self.engine.dispatch(command, args)
-                    send.assert_called_once_with({'event': 'inventory_changed'})
+                    send.assert_called_once_with({'event': 'inventory_changed', 'observations': True})
                     self.assertEqual(seen, [1])
                     send.reset_mock()
                     with patch('electron_bridge.' + loader, side_effect=ValueError):

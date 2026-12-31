@@ -62,6 +62,19 @@ class Routes(unittest.TestCase):
         self.assertNotIn('Norg Bait', source['detail'])
         self.assertTrue(source['url'].endswith('/Fishing'))
 
+    def test_amniophysi_has_positive_trade_evidence_but_no_relic_or_invented_price(self):
+        row = dict(ref='/Lotus/Part', tradable=True, drops=[{'location':'Lith C3 Relic (Radiant)'}])
+        relics = {'tables': [{'id':'Lith C3', 'state':'Radiant',
+                              'rewards':[{'id':'/Lotus/Part','name_en':'Amniophysi','chance':5}]}]}
+        result = project(item('Amniophysi','Fish'), rows=[row], relics=relics)
+        self.assertIs(result['tradable'], True)
+        self.assertIsNone(result['price'])
+        source, = result['sources']
+        self.assertEqual((source['kind'], source['phase'], source['chance']), ('farm','',None))
+        self.assertIn('Пещеры',source['detail'])
+        self.assertIn('Фэсс и Вом',source['conditions'])
+        self.assertNotIn('tradable', project(item('Amniophysi','Fish')))
+
     def test_price_from_verified_seller_only_not_bids_batches_or_sets(self):
         with TemporaryDirectory() as folder:
             cache = InventoryPriceCache(Path(folder) / 'unused', now=lambda: 5000)

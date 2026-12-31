@@ -19,6 +19,7 @@ from typing import Callable
 
 from core import Snapshot, snapshot_from_root, possible_inventory_preview, verified_inventory_shape
 from riven_instances import extract_rivens
+from features.sessions_events.stock_changes import suit_proofs
 
 MAX_JSON_BYTES = 64 * 1024 * 1024
 HELPER_FILENAME = 'warframe-api-helper.exe'
@@ -83,11 +84,11 @@ def load_inventory_file(path: str | os.PathLike, *, require_verified: bool = Fal
         raise InventorySourceError('Файл inventory.json не содержит корректный JSON.') from exc
     root = _extract_root(decoded)
     complete = verified_inventory_shape(root) is not None
-    if require_verified:
-        if not complete:
-            raise InventorySourceError('Неполный снимок helper. Инвентарь не обновлён.')
-        # Only a complete, well-formed helper export may replace the last
-        # verified stock. Individual Upgrades legitimately have no ItemCount.
+    if require_verified and not complete:
+        raise InventorySourceError('Неполный снимок helper. Инвентарь не обновлён.')
+    if complete:
+        # A manual import must meet the same row contract as a helper sync before
+        # replacing the last verified stock. Individual Upgrades need no ItemCount.
         for section in ('MiscItems', 'Recipes', 'RawUpgrades', 'Upgrades'):
             for row in root[section]:
                 ref = row.get('ItemType')
@@ -104,6 +105,7 @@ def load_inventory_file(path: str | os.PathLike, *, require_verified: bool = Fal
     sn.verified_for_trading = complete
     if complete:
         sn.rivens = extract_rivens(root)
+        sn.loot_suit_proofs = suit_proofs(root)
     return sn
 
 

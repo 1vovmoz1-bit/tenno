@@ -16,7 +16,7 @@
   import MarketHistory from './MarketHistory.svelte';
   import {orderIssue, quoteIsFresh, variantFields, variantText} from './market-terminal.mjs';
 
-  let {state: session, busy = '', historyMode = false, onresult} = $props();
+  let {state: session, busy = '', historyMode = false, initialTarget = null, onresult} = $props();
   const pageSize = 32;
   const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2});
   const date = new Intl.DateTimeFormat('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
@@ -195,7 +195,14 @@
   }
 
   onMount(() => {
-    mounted = true; accountSeen = account; searchPage();
+    mounted = true; accountSeen = account;
+    if (initialTarget && !historyMode) {
+      // Only select the exact book. Do not copy a price/quantity into an order or start a preview.
+      selected={item_id:initialTarget.id,name:initialTarget.name};
+      variant=Number.isInteger(initialTarget.rank) ? {rank:initialTarget.rank} : {};
+      query=initialTarget.name;
+    }
+    searchPage();
     return () => { mounted = false; searchGeneration++; bookGeneration++; revision++; clearTimeout(debounce); };
   });
   $effect(() => {

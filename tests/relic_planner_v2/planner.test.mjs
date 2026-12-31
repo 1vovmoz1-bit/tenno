@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {createRelicPlanner, matchesRelic, planRelics as planAt, relicName} from '../../electron_ui/src/features/relic-planner-v2/planner.mjs';
 import {patchRelicPrice, relicFeed} from '../../electron_ui/src/features/relic-planner-v2/prices.mjs';
 
+import {advise, chooseOption, filterStock, gradeEffect, groupStock, rewardFocus} from '../../electron_ui/src/features/relic-planner-v2/decisions.mjs';
+import {selectedSource} from '../../electron_ui/src/features/relic-planner-v2/selected-source.mjs';
+
 const now = 1_750_000_000;
 const planRelics = (data, squad) => planAt(data, squad, now);
 
@@ -463,4 +466,55 @@ test('one squad opening never mixes Requiem with the four Omnia-compatible tiers
   assert.equal(mixed.rankings.wanted.length,0);
   assert.match(mixed.issues.join(' '), /Реквием/);
   assert.equal(planRelics({...snapshot,inventory:[{...eterna,quantity:1}]},[ordinary]).options.length,0);
+});
+
+test('inventory groups do not count simulated upgrades as copies; allied holes keep owning selection and suppress advice', () => {
+  const data=snapshot();
+  data.inventory=[{id:'Lith A1',state:'Intact',quantity:2},{id:'Lith A1',state:'Radiant',quantity:3}];
+  const solo=planRelics(data), broken=planRelics(data,[undefined]);
+  const cards=groupStock(solo,broken,'platinum');
+  assert.equal(cards.length,1); assert.equal(cards[0].quantity,5); assert.equal(cards[0].best,null);
+  assert.equal(filterStock(cards,'Лит A1','all').length,1);
+  const own=chooseOption(cards[0],'Intact','Radiant');
+  assert.equal(own.quantity,2); assert.equal(own.cost,100);
+  assert.equal(advise({row:own,goal:'platinum',complete:false,sameFamily:true,size:2}).title,'Укажи реликвии союзников');
+});
+
+test('missing and stale quotes never make a best opening or best-priced reward', () => {
+  const data=snapshot();
+  data.prices={};
+  const solo=planRelics(data), card=groupStock(solo,solo,'platinum')[0];
+  const row=chooseOption(card);
+  assert.equal(card.best,null);
+  assert.equal(rewardFocus(row.table,'platinum'),null);
+  const answer=advise({row,scored:row,goal:'platinum',size:1,complete:true,sameFamily:true});
+  assert.match(answer.why,/без свежих цен/);
+  const unknown=planRelics({...data,tables:[]}).options[0];
+  assert.match(advise({row:unknown,complete:true,sameFamily:true}).title,/Загрузи список/);
+  for(const [id,p] of Object.entries(snapshot().prices)) data.prices[id]={...p,stale:true};
+  const old=planRelics(data);
+  assert.equal(groupStock(old,old,'platinum')[0].best,null);
+  assert.equal(rewardFocus(old.options[0].table,'platinum'),null);
+});
+
+test('refinement example requires the same relic and exactly matched rewards', () => {
+  const before={id:'Lith Z1',state:'Intact',rewards:[{id:'drop:part',name:'Деталь',chance:2}]};
+  const after={...before,state:'Radiant',rewards:[{id:'drop:part',name:'Деталь',chance:10}]};
+  assert.deepEqual(gradeEffect(before,after),{name:'Деталь',from:2,to:10,gain:8});
+  assert.equal(gradeEffect(before,{...after,id:'Lith Z2'}),null);
+  assert.equal(gradeEffect(before,{...after,rewards:after.rewards.concat(after.rewards)}),null);
+});
+
+test('explicit missing selection reads one WFCD table; rapid changes coalesce, prices require their own action', async () => {
+  const reads=[],prices=[],states=[];
+  let release;
+  const source=selectedSource({async readTable(id){reads.push(id);if(reads.length===1) await new Promise(r=>release=r);},
+    async readPrices(id){prices.push(id);},report:state=>states.push(state)});
+  const first=source.select('Lith Z1','table');
+  source.select('Lith Z1','table');source.select('Lith Z2','table');source.select('Axi A1','table');
+  release();await first;
+  assert.deepEqual(reads,['Lith Z1','Axi A1']); assert.deepEqual(prices,[]);
+  assert.deepEqual(states.at(-1),{id:'Axi A1',busy:false,error:''});
+  await source.select('Axi A1','prices');assert.deepEqual(prices,['Axi A1']);
+  source.close();source.select('Lith Z3','table');assert.equal(reads.length,2);
 });

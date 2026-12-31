@@ -119,3 +119,61 @@
   #tenno-archive .ux-cost-copy {padding:6px;gap:5px}
   #tenno-archive .ux-analytics-layout .ux-summary-card {padding:9px}
 }
+
+
+/* Reading hierarchy: chapter names are engraved; working surfaces read like an instrument.
+   Only shared desktop furniture and panel headings participate; cards, HUDs and statuses do not. */
+#tenno-archive {
+  --tt-chapter-face: Cambria, Georgia, "Liberation Serif", serif;
+  --tt-panel-ink: #f0e2c6;
+  --tt-secondary-ink: #b7c8c8;
+}
+#tenno-archive .workspace .pagehead > h1,
+#tenno-archive .hero-copy > h1 {
+  font-family: var(--tt-chapter-face);
+  font-kerning: normal;
+  letter-spacing: -.018em;
+}
+#tenno-archive .workspace :is(.command-panel-title, .panelhead, .ux-section-head) h2,
+#tenno-archive .workspace :is(.journal .panel > header, .tt-goals .queue, .rp .tools) > :is(h2,h3) {
+  font-family: var(--tt-ui);
+  font-size: clamp(16px, 1.28vw, 20px);
+  font-weight: 640;
+  line-height: 1.28;
+  letter-spacing: -.012em;
+  color: var(--tt-panel-ink);
+}
+#tenno-archive .sidebar nav button[aria-current="page"],
+#tenno-archive .workspace .pagehead nav button[aria-current="page"] {
+  font-family: var(--tt-ui);
+  font-weight: 680;
+}
+#tenno-archive .workspace .pagehead nav button:not([aria-current]) {
+  font-family: var(--tt-ui);
+  font-weight: 520;
+  color: var(--tt-secondary-ink);
+}
+#tenno-archive .command-panel-title .subtle-label,
+#tenno-archive .command-stat .stat-label {
+  font-weight: 540;
+  color: var(--tt-secondary-ink);
+}
+#tenno-archive .command-panel-title .count-pill,
+#tenno-archive .ux-section-head .ux-counter {
+  font: 620 12px/1.35 var(--tt-ui);
+  letter-spacing: 0;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+#tenno-archive .command-stat .stat-copy strong {
+  font-weight: 640;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -.025em;
+}
+#tenno-archive .command-panel-title .text-link {
+  font: 600 12px/1.45 var(--tt-ui);
+  color: var(--tt-jade);
+}
+#tenno-archive .command-panel-title .text-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: .22em;
+}

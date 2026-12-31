@@ -1,5 +1,6 @@
 // Include the feature's offline planner contract in npm test / CHECK_WINDOWS.cmd.
 import '../../tests/farm_routes/planner.test.mjs';
+import '../../tests/farm_routes/preview-paths.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { farmWorldKey, planFarm } from './features/farm-routes/planner.mjs';

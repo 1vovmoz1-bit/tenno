@@ -3,7 +3,7 @@
   import { catalogImage } from '../../catalog-search.mjs';
   import { planCrafts } from './planner.mjs';
 
-  let { adapter, initialTargets = [], ontargets, onreserve } = $props();
+  let { adapter, initialTarget = null, initialTargets = [], ontargets, onreserve } = $props();
   const modes = { craft: 'Крафт', mastery: 'Мастерство' };
   const labels = { mastered: 'Освоено', unmastered: 'Не освоено', unknown: 'Неизвестно' };
   const number = new Intl.NumberFormat('ru-RU');
@@ -55,7 +55,8 @@
   $effect(() => {
     data = {items: [], writable: false};
     targets = initialTargets.map(({id, quantity}) => ({id, quantity}));
-    reset();
+    reset(initialTarget?.id ?? '');
+    if (initialTarget?.id) mode=initialTarget.mode;
     load(adapter);
     return () => { request++; };
   });
@@ -101,7 +102,9 @@
     const source = crafting ? item.blueprint : item;
     return !stock || (stock === 'owned' ? source?.owned === true : source?.owned === false);
   }));
-  const selected = $derived(byId.get((filtered.find(i => i.id === selectedId) ?? filtered[0])?.id));
+  const targetMissing = $derived(!!initialTarget?.id && selectedId===initialTarget.id && !query && !stock && !status &&
+    mode===initialTarget.mode && !filtered.some(row=>row.id===selectedId));
+  const selected = $derived(targetMissing ? undefined : byId.get((filtered.find(i => i.id === selectedId) ?? filtered[0])?.id));
   const manual = $derived(selected?.mastery.source === 'manual' ? selected.mastery.status : '');
   const single = $derived(selected?.recipe ? planCrafts(items, [{id: selected.id, quantity: 1}]) : null);
   const plan = $derived(planCrafts(items, targets));
@@ -230,6 +233,7 @@
   {:else if !items.length}
     <p class="notice">В коллекции пока нет данных.</p>
   {:else}
+    {#if targetMissing}<p role="status" class="notice">Предмет цели не найден в этой версии коллекции. Другой предмет не выбран.</p>{/if}
     <div class="panes">
       <section class="library" aria-label="Коллекция">
         <div class="line">
