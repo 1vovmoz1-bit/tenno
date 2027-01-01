@@ -294,3 +294,32 @@ html, body, #app, #guide { width:100%; height:100%; margin:0; }
 #guide .show-rewards{margin-top:12px;padding:8px 14px;border:1px solid #ad9862;color:var(--gold);background:#204143}
 #guide .artwell[data-cat="Relics"]{min-height:74px}
 #guide .artwell[data-cat="Relics"] .specimen img{height:94%}
+
+/* Soft archive surfaces; this stylesheet belongs only to the standalone guide.
+   Keep the same grid, keyboard focus, scroll regions and native hit-targets. */
+#guide{--surface:0 7px 20px -9px #020c11b8,inset 0 1px #e2ecd50b}
+#guide main{border-color:transparent;border-radius:14px;box-shadow:none}
+#guide header:after{content:none}
+#guide .close{border-radius:9px}
+#guide .close:hover{background:#789e931a}
+#guide kbd{border-color:#b6d2c721;border-radius:5px;background:#192e35;box-shadow:none}
+#guide .search,#guide .picker{border-color:transparent;border-radius:9px;box-shadow:none}
+#guide .search{background:#0c2027d9}
+#guide .search:focus-within{border-color:#e7bd77;box-shadow:none}
+#guide .picker{background:#253a3f}
+#guide .columns:after{content:none}
+#guide .matches,#guide .dossier{border-color:transparent;border-radius:12px;box-shadow:var(--surface)}
+#guide .matches{background:var(--stone)}
+#guide .section-title{background:#b6d2c70a;border-bottom-color:#b6d2c721}
+#guide #matches button{border-radius:8px}
+#guide #matches button.current{background:linear-gradient(100deg,#2c5a51ec,#1b3d3ee6);box-shadow:inset 3px 0 #d9bc82}
+#guide #matches button.current .mark{background:var(--jade);border-color:transparent;box-shadow:none}
+#guide .dossier:after,#guide .artwell:after{content:none}
+#guide .dossier:focus-within{border-color:#d6b77d}
+#guide .dossier.absent{background:var(--stone)}
+#guide .artwell{box-shadow:none}
+#guide .description,#guide nav{border-top-color:#b6d2c721}
+#guide nav a{border-radius:6px}
+#guide footer{background:none}
+#guide footer:after{background:none}
+#guide footer button,#guide .show-rewards{border-color:#b6d2c721;border-radius:8px;background:#204143}
