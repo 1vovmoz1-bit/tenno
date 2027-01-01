@@ -87,7 +87,7 @@ class MarketWhisper:
 WFM_MARKER = '(warframe.market)'
 FROM_PATTERN = re.compile(r'@From\s+\[?([A-Za-z0-9_.#-]{2,40})\]?[\ue000-\uf8ff]*\s*(?:\[[^\]\n]{1,24}\]\s*)?:', re.I)
 IRC_FROM = re.compile(r'\bIRC\s+in:\s*\[?([A-Za-z0-9_.#-]{2,40})\]?\s*:', re.I)
-OUTBOUND = re.compile(r'\bIRC\s+out:|@To\s', re.I)
+OUTBOUND = re.compile(r'\bIRC\s+out:|@To\s|ChatRedux::AddTab:', re.I)
 TRADE_DETAILS = re.compile(
     r'\b(?:want\s+to|хочу)\s+(buy|sell|купить|продать)\s*:?\s*(.+?)\s+'
     r'(?:for|за)\s+(\d{1,7})\s+(?:platinum|платин[ыуа]?)\b'
@@ -134,7 +134,7 @@ def parse_wfm_whisper(line: str) -> MarketWhisper | None:
     if WFM_MARKER not in lowered or OUTBOUND.search(line):
         return None
     match = FROM_PATTERN.search(line) or IRC_FROM.search(line)
-    if match is None:
+    if match is None or len(re.findall(r'@From\s|\bIRC\s+in:', line, re.I)) != 1:
         return None
     sender = match.group(1)
     if not VALID_USER.fullmatch(sender) or sender.casefold() in EXCLUDE:
@@ -191,7 +191,7 @@ class ChatLogTail:
     @staticmethod
     def _log_entry_start(text: str) -> bool:
         """New log entries must not inherit a previous sender."""
-        return bool(re.match(r'^\s*(?:\d{2,}(?:\.\d+)?\s+|\[\d{2}:\d{2}:\d{2}|\bIRC\s+(?:out|in):|@(?:From|To)\b)',text,re.I))
+        return bool(re.match(r'^\s*(?:\d+(?:\.\d+)?\s+|\[\d{2}:\d{2}:\d{2}|\bIRC\s+(?:out|in):|@(?:From|To)\b)',text,re.I))
 
     def _find_whisper(self, line: str) -> MarketWhisper | None:
         if OUTBOUND.search(line):
@@ -243,11 +243,14 @@ class ChatLogTail:
         *rows, self.partial = data.split(b'\n')
         self.partial = self.partial[-10000:]
         if not enabled:
+            self._reset()
             return [], []
+        return self.feed_rows(rows, identity, self.position - len(data))
+
+    def feed_rows(self, rows, identity, offset):
         current = self.now()
         alerts = []
         trades = []
-        offset = self.position - len(data)
         for row in rows:
             offset += len(row) + 1
             line = row.decode('utf-8', errors='replace').strip('\r')

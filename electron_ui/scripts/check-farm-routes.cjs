@@ -26,6 +26,7 @@ let unexpected, relicLanding=false, routeRequests=0;
 ipcMain.handle('api-call', (_, command, args)=>{
   let data;
   if (command==='status') data={connected:false};
+  else if (command==='game_settings') { assert.deepEqual(args,{}); data={linked:false,missions:true,advice:true}; }
   else if (command==='world') data={cycles:[],fissures:[]};
   else if (command==='inventory') {
     // Only the compact portfolio aggregate is expected outside Inventory.

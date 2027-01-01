@@ -24,6 +24,7 @@ protocol.registerSchemesAsPrivileged([{scheme:'tenno-image',privileges:{standard
 let mainWindow, overlay, overlayTimer, relicOverlay, relicOverlayTimer, relicOverlayState, gameInfoOverlay, gameInfoTimer, loginWindow, authSession, loginTimer, lastMarketState;
 let legacyProbePromise=null, nativeLoginPromise=null, nativeController=null, nativeGeneration=0, nativeConnected=false;
 let relicHotkeyBusy=false;
+let gameInfoGeneration=0,gameInfoPendingAuto=false;
 let tradeAudio,tradeSoundActive=false;
 const tradeDelivery=createTradeDelivery();
 let worldOverlayWindow=null,worldOverlayTimer=null,worldFocusTimer=null,worldOverlayBusy=false;
@@ -95,7 +96,11 @@ async function loginViaLegacyWebView2(){
 let logHealth={state:'Ожидание EE.log'};
 const engine=new PythonEngine({binary:app.isPackaged?path.join(process.resourcesPath,'tenno_engine','tenno_engine.exe'):null});
 const readGuide=createGuideReader(engine);
-function emit(channel,payload){if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,payload);}
+function emit(channel,payload){
+  if(channel==='backend'&&payload?.event==='auth_success'){
+    desk.initialInquiry=null;desk.close();hideTradeOverlay();
+  }
+  if(mainWindow&&!mainWindow.isDestroyed())mainWindow.webContents.send(channel,payload);}
 async function activeGameBounds(){
   try{
     const client=await engine.request('game_bounds',{},1000);
@@ -119,6 +124,7 @@ function overlayMessage(payload){
       frame:false,resizable:false,skipTaskbar:true,alwaysOnTop:true,focusable:false,
       webPreferences:{sandbox:true,nodeIntegration:false,contextIsolation:true,preload:path.join(__dirname,'overlay-preload.cjs')}});
     overlay=win;
+    if(!payload.test)win.inquiryId=payload.id;
     win.setIgnoreMouseEvents(true,{forward:true});
     win.setAlwaysOnTop(true,'screen-saver');
     win.webContents.once('did-finish-load',()=>{
@@ -146,17 +152,30 @@ function overlayMessage(payload){
   }catch(err){hideTradeOverlay();emit('health',{state:'Ошибка баннера: '+err.message});}
 }
 function hideGameInfoOverlay(){
+  gameInfoGeneration++;
+  gameInfoPendingAuto=false;
   if(gameInfoTimer){clearTimeout(gameInfoTimer);gameInfoTimer=null;}
   const win=gameInfoOverlay;gameInfoOverlay=null;
   if(win&&!win.isDestroyed())win.close();
 }
-function showGameInfoOverlay(input){
+async function showGameInfoOverlay(input,{automatic=false}={}){
   if(desk.win||desk.opening)return {ok:false,error:'Открыт торговый стол'};
   const safe=gameInfoPayload(input);
-  if(!safe)return {ok:false,error:'Недопустимые данные справки или ордера'};
+  // Renderer requests are resource previews only. Automatic tips require a
+  // backend event and the verified foreground client, never the mouse monitor.
+  if(!safe||(automatic?safe.kind!=='selection':safe.kind!=='resource'))
+    return {ok:false,error:'Недопустимые данные справки'};
+  const blocked=()=>automatic&&(relicOverlay||desk.win||desk.opening||guide.win||guide.opening||worldOverlayWindow);
+  if(blocked()||(automatic&&gameInfoOverlay&&!gameInfoOverlay.gameTip))return {ok:false};
+  hideGameInfoOverlay();
+  const generation=gameInfoGeneration;
+  gameInfoPendingAuto=automatic;
   try{
-    hideGameInfoOverlay();
-    const bounds=screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const bounds=automatic?await activeGameBounds():screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    if(generation!==gameInfoGeneration)return {ok:false};
+    if(!bounds||bounds.width<=48||bounds.height<=48||blocked()){
+      hideGameInfoOverlay();return {ok:false};
+    }
     const width=Math.min(470,bounds.width-24),height=Math.min(280,bounds.height-24);
     const win=new BrowserWindow({
       x:bounds.x+bounds.width-width-20,y:bounds.y+Math.min(90,Math.max(0,bounds.height-height)),width,height,
@@ -166,20 +185,32 @@ function showGameInfoOverlay(input){
         preload:path.join(__dirname,'overlay-preload.cjs')}
     });
     gameInfoOverlay=win;
+    gameInfoPendingAuto=false;
+    win.gameTip=automatic;
     win.setIgnoreMouseEvents(true,{forward:true});
     win.setAlwaysOnTop(true,'screen-saver');
     win.webContents.once('did-finish-load',()=>{
       if(gameInfoOverlay===win&&!win.isDestroyed())win.webContents.send('game-info',{
         ...safe,currencyIcons:currencyIconUrls(__dirname,app.isPackaged)});
     });
-    win.once('ready-to-show',()=>{if(gameInfoOverlay===win&&!win.isDestroyed())win.showInactive();});
+    win.once('ready-to-show',async()=>{
+      const current=automatic?await activeGameBounds():bounds;
+      if(generation!==gameInfoGeneration||gameInfoOverlay!==win||win.isDestroyed())return;
+      if(!current||blocked()||Object.keys(bounds).some(k=>bounds[k]!==current[k])){
+        hideGameInfoOverlay();return;
+      }
+      win.showInactive();
+      gameInfoTimer=setTimeout(()=>{if(gameInfoOverlay===win)hideGameInfoOverlay();},5000);
+    });
     void win.loadFile(path.join(__dirname,'game-info-overlay.html')).catch(err=>{
       emit('notice','Не удалось открыть оверлей: '+err.message);
       if(gameInfoOverlay===win)hideGameInfoOverlay();
     });
-    gameInfoTimer=setTimeout(()=>{if(gameInfoOverlay===win)hideGameInfoOverlay();},5000);
     return {ok:true};
-  }catch(err){return {ok:false,error:String(err.message||err).slice(0,120)};}
+  }catch(err){
+    if(generation===gameInfoGeneration)hideGameInfoOverlay();
+    return {ok:false,error:String(err.message||err).slice(0,120)};
+  }
 }
 function hideWorldOverlay(){
   if(worldOverlayTimer){clearTimeout(worldOverlayTimer);worldOverlayTimer=null;}
@@ -280,7 +311,7 @@ const desk=createDesk({BrowserWindow,engine,screen,position:positionFor('desk'),
 });
 function toggleDesk(){
   if(desk.win)void desk.dismiss();
-  else void desk.toggle();
+  else void desk.openInquiry(overlay?.inquiryId);
 }
 function toggleGuide(){
   if(!desk.win && !desk.opening)void guide.toggle();
@@ -609,7 +640,7 @@ async function marketLogin(useElectron=false){
 
 }
 async function logoutMarket(){
-  // Prevent an earlier WebView2 verification from re-connecting after logout.
+  desk.initialInquiry=null;desk.close();hideTradeOverlay();  // Prevent an earlier WebView2 verification from re-connecting after logout.
   nativeGeneration++;
   if(nativeController)nativeController.abort();
   nativeConnected=false;
@@ -766,6 +797,28 @@ app.whenReady().then(()=>{
     }catch{return {ok:false,error:'Не удалось открыть папку с журналом'};}
   });
 
+  ipcMain.handle('riven-image',async(event,pair)=>{
+    if(event.sender!==mainWindow?.webContents||typeof pair!=='boolean')return {ok:false,error:'Нет доступа'};
+    try{
+      const choice=await dialog.showOpenDialog(mainWindow,{title:'Выбрать снимок карточки Разлома (PNG до 8 МБ)',
+        properties:['openFile'],filters:[{name:'PNG',extensions:['png']}]});
+      if(choice.canceled||!choice.filePaths.length)return {cancelled:true};
+      if(event.sender!==mainWindow?.webContents)return {ok:false,error:'Нет доступа'};
+      return {ok:true,data:await engine.request('riven_ocr_file',{path:choice.filePaths[0],pair},20000)};
+    }catch(error){return {ok:false,error:String(error.message||error).slice(0,200)};}
+  });
+  ipcMain.handle('game-source',async(event,enabled)=>{
+    if(event.sender!==mainWindow?.webContents||typeof enabled!=='boolean')return {ok:false};
+    const args={};
+    if(enabled){
+      const choice=await dialog.showOpenDialog(mainWindow,{title:'Следить за изменениями снимка до выхода из Tenno Trade',
+        properties:['openFile'],filters:[{name:'Инвентарь',extensions:['json']}]});
+      if(choice.canceled||!choice.filePaths.length)return {cancelled:true};
+      args.path=choice.filePaths[0];
+    }
+    try{return {ok:true,data:await engine.request('game_source',args)};}
+    catch{return {ok:false,error:'Не удалось подключить источник инвентаря'};}
+  });
   ipcMain.handle('choose-inventory',async()=>{
     const result=await dialog.showOpenDialog(mainWindow,{title:'Импорт инвентаря',properties:['openFile'],filters:[{name:'JSON инвентарь',extensions:['json']}]});
     if(result.canceled||!result.filePaths.length)return {cancelled:true};
@@ -775,6 +828,16 @@ app.whenReady().then(()=>{
   ipcMain.handle('login-market',()=>marketLogin());
   ipcMain.handle('logout-market',logoutMarket);
   engine.on('event',event=>{
+    if(event.event==='game_tip_closed'){
+      if(gameInfoPendingAuto||gameInfoOverlay?.gameTip)hideGameInfoOverlay();
+      return;
+    }
+    if(event.event==='game_advice'){
+      void showGameInfoOverlay(event.value,{automatic:true});
+      return;
+    }
+    // Automatic Riven capture is unavailable until a positive visual guard exists.
+    if(event.event==='riven_comparison')return;
     if(event.event==='log_health'){
       const h=event.value;
       logHealth={...h,file:h.path,wfm:h.market,incoming:h.detected};
@@ -785,7 +848,7 @@ app.whenReady().then(()=>{
       if(!alertTrade({...event.value,timestamp:new Date(event.value.stamp*1000).toISOString()}))return;
     }
     if(['wfm_whisper','game_trade','orders_changed','inventory_changed'].includes(event.event)
-       && desk.win && !desk.win.isDestroyed())desk.win.webContents.send('desk-change',event.event);
+       && desk.win && !desk.win.isDestroyed())desk.win.webContents.send('desk-change',event.event,event.event==='wfm_whisper'?event.value.id:null);
     if(event.event==='wfm_whisper')return;
     // Invalidate only. The backend payload can contain private inventory data.
     if(['public_cache','relic_tables_changed','relic_catalog_ready'].includes(event.event)
@@ -820,6 +883,7 @@ app.whenReady().then(()=>{
   engine.on('status',info=>{
     desk.close();
     hideRelicOverlay();
+    if(gameInfoPendingAuto||gameInfoOverlay?.gameTip)hideGameInfoOverlay();
     diag.append('backend_status',{result:'unavailable'});
     emit('notice',info);
   });

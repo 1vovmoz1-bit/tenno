@@ -19,6 +19,13 @@ import time
 
 TRADE_SUCCESS = 'the trade was successful'
 DIALOG = 'Dialog::CreateOkCancel'
+# Success must be the actual message, not a quoted substring.
+_LOG_PREFIX = re.compile(r'^\s*\d+(?:\.\d+)?\s+(?:Script|Game|Sys|Net|Engine|Input) \[Info\]:\s*')
+def is_trade_success(line):
+    text = _LOG_PREFIX.sub('', line.strip()).strip()
+    return text.casefold() in (TRADE_SUCCESS, TRADE_SUCCESS + '.', TRADE_SUCCESS + '!')
+
+
 MAX_DIALOG = 40000
 VALID_NICK = re.compile(r'^[A-Za-z0-9_.#-]{2,40}$')
 RANK_SUFFIX = re.compile(r'\s*\((?:R|Rank\s*)(\d{1,2})\)\s*$', re.I)
@@ -66,7 +73,7 @@ class TradeExchange:
 
 
 PLATINUM = re.compile(r'\bplatinum\s*x\s*(\d{1,7})\b', re.I)
-INLINE_QTY = re.compile(r'\s+x\s+(\d{1,4})\s*$', re.I)
+INLINE_QTY = re.compile(r'\s+[x×]\s*(\d{1,4})\s*$', re.I)
 
 
 def _items(section: str) -> tuple[tuple[str, int], ...]:
@@ -132,17 +139,32 @@ class TradeDetector:
         self.seen.clear()
 
     def feed(self, line: str, *, source_position: tuple | None = None) -> TradeExchange | None:
+        lowered = line.casefold()
+        start = lowered.rfind(DIALOG.casefold())
+        success = is_trade_success(line)
+        if start < 0 and not self.dialog:
+            return None
         now = self.clock()
-        if DIALOG.casefold() in line.casefold():
-            self.dialog = line[line.casefold().rfind(DIALOG.casefold()):] + '\n'
+        # A player can quote the exact success or dialog text in chat.
+        if re.search(r'@(?:From|To)\s|\bIRC\s+(?:out|in):|ChatRedux::|\bChat\s*(?:\[|\]|:)', line, re.I):
+            return None
+        if re.search(r'\btrade (?:was |has been )?(?:cancell?ed|failed|declined|aborted)\b', line, re.I):
+            self.dialog = ''
+            return None
+        if start >= 0:
+            # Even a new unrelated Dialog::CreateOkCancel ends the old offer.
+            self.dialog = line[start:] + '\n'
             self.began_at = now
         elif self.dialog and now-self.began_at < 180:
+            # A new timestamped log entry is not a continuation of an offer.
+            if not success and _LOG_PREFIX.match(line):
+                return None
             self.dialog += line + '\n'
             if len(self.dialog) > MAX_DIALOG:
                 self.dialog = ''
         else:
             self.dialog = ''
-        if TRADE_SUCCESS not in line.casefold():
+        if not success:
             return None
         # Success alone contains no item details. Never create an inferred sale.
         completed = self.dialog if self.dialog and now-self.began_at < 180 else ''
@@ -178,6 +200,8 @@ def compatible_order(trade: TradeExchange, order: dict, item_names: list[str]) -
     """
     if trade.side not in ('sell', 'buy') or order.get('type') != trade.side:
         return None
+    if (trade.side == 'sell' and trade.received) or (trade.side == 'buy' and trade.offered):
+        return None  # Additional items on the platinum side make the price ambiguous.
     rows = trade.items
     if len(rows) != 1:
         return None
@@ -190,11 +214,11 @@ def compatible_order(trade: TradeExchange, order: dict, item_names: list[str]) -
     if any(order.get(key) is not None for key in ('charges', 'subtype', 'amberStars', 'cyanStars')):
         return None
     available, price = order.get('quantity'), order.get('platinum')
-    bundle = order.get('perTrade') or 1
+    bundle = 1 if order.get('perTrade') is None else order['perTrade']
     plat = trade.received_platinum if trade.side == 'sell' else trade.offered_platinum
     if (type(qty) is not int or type(available) is not int or type(price) is not int
             or type(bundle) is not int or qty < 1 or qty > available
-            or bundle < 1 or qty % bundle or price * (qty // bundle) != plat):
+            or not 1 <= bundle <= 6 or qty % bundle or price * (qty // bundle) != plat):
         return None
     return qty
 

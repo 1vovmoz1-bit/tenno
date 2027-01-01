@@ -158,3 +158,13 @@ test('desk only exposes scoped review then a ticket, never a caller-selected com
     {command:'market_confirm',args:{ticket:'one-use',confirmed:true}}
   ]);
 });
+
+test('hotkey opens the displayed inquiry once, then respects explicit choices',async()=>{
+  const {desk,handlers,calls}=fixture();
+  await desk.openInquiry('displayed');
+  const event={sender:desk.win.webContents};
+  await handlers['desk-view'](event,null,'',false);
+  await handlers['desk-view'](event,'other','',false);
+  await handlers['desk-view'](event,null,'',true);
+  assert.deepEqual(calls.slice(2).map(c=>c.args.id),['displayed','other',null]);
+});

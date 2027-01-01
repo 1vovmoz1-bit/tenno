@@ -33,6 +33,9 @@ SLOT_COUNT = 4
 # Each Tesseract child loads both language models and owns its OCR buffers.
 # Four independent slots used to launch four children even on a nearly full
 # machine. Keep that fast path only with substantial available RAM/CPU.
+# Slot readers already run in parallel. Avoid nested OpenMP pools in each
+# Tesseract process and respect an explicit host/CI override.
+os.environ.setdefault('OMP_THREAD_LIMIT', '1')
 _OCR_GIB = 1024 ** 3
 _ocr_capacity = threading.Condition()
 _ocr_active = 0

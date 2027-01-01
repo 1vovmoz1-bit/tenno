@@ -305,7 +305,7 @@ class RelicAutoMonitor:
                  screen_fallback_getter=lambda: True,
                  capture=None, capture_region=None, recognize=None, screen_guard=reward_timer_visible,
                  scene_guard=relic_selection_menu_visible, now=time.monotonic,
-                 structured_events=False):
+                 structured_events=False, event_driven=False):
         self.events = events
         self.catalog_getter = catalog_getter
         self.roi_getter = roi_getter
@@ -328,6 +328,9 @@ class RelicAutoMonitor:
         self._selection_menu_visible = False
         self._visual_refusal = 'reward_geometry_missing'
         self.now = now
+        self.event_driven = event_driven
+        self._signal_epoch = 0
+        self._signal_at = None
         self.tail = RewardLogTail(log_path, now=now)
         self._stop = threading.Event()
         self._thread = None
@@ -360,7 +363,10 @@ class RelicAutoMonitor:
         # A Tesseract subprocess may still be finishing. Invalidate its opening
         # synchronously; its completion can no longer publish to the queue.
         self._stop.set()
-        self._close_reward('monitor_stopped')
+        with self._state_lock:
+            self._signal_epoch += 1
+            self._signal_at = None
+            self._close_reward('monitor_stopped')
 
     def _mark_reward(self):
         self._reward_active = True
@@ -601,6 +607,13 @@ class RelicAutoMonitor:
                 with self._state_lock:
                     if self._stop.is_set():
                         return False
+                    if self.event_driven and origin == 'log':
+                        # A slow catalog read, capture or scene guard may outlive
+                        # the original EE hint. Never start a new overlay then.
+                        signal_at = frame.info.get('game_signal_at')
+                        if (frame.info.get('game_epoch') != self._signal_epoch
+                                or signal_at is None or not 0 <= self.now()-signal_at <= 2.8):
+                            return False
                     self._mark_reward()
                     self._caption_seen = True
                     self._opening = opening
@@ -713,11 +726,28 @@ class RelicAutoMonitor:
             self._visual_refusal = 'client_capture_failed'
         return None
 
+    def game_signal(self, opened):
+        with self._state_lock:
+            self._signal_epoch += 1
+            self._signal_at = self.now() if opened else None
+            self.tail.last_signal_type = 'got' if opened else None
+            if not opened:
+                self._close_reward('screen_closed')
+
     def _run(self):
-        self.tail.check()  # Attach at EOF.
+        if not self.event_driven:
+            self.tail.check()  # Attach at EOF.
         signal_seen = None
         while not self._stop.wait(.30):
-            if self.tail.check():
+            if self.event_driven:
+                with self._state_lock:
+                    if self._signal_at is not None:
+                        signal_seen, self._signal_at = self._signal_at, None
+                        epoch = self._signal_epoch
+                    if signal_seen is None or epoch != self._signal_epoch or self.now()-signal_seen > 2.8:
+                        signal_seen = None
+                        continue
+            elif self.tail.check():
                 signal_seen = self.now()
             if not self.foreground():
                 signal_seen = None
@@ -738,6 +768,12 @@ class RelicAutoMonitor:
             first_frame = self.now()
             frame = self._visual_reward_frame()
             if frame is not None:
+                if self.event_driven:
+                    if epoch != self._signal_epoch or not 0 <= self.now()-signal_seen <= 2.8:
+                        signal_seen = None
+                        continue
+                    frame.info['game_epoch'] = epoch
+                    frame.info['game_signal_at'] = signal_seen
                 origin = 'log' if signal_seen is not None else 'screen'
                 if signal_seen is not None:
                     frame.info['signal_ms'] = round((self.now()-signal_seen)*1000)

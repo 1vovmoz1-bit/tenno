@@ -3,7 +3,7 @@
   import { call } from '../planning-bridge.mjs';
   import EventSettings from './EventSettings.svelte';
 
-  let { clockNow, world } = $props();
+  let { clockNow, world, gameSettings=null } = $props();
   const number = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
   const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
   const time = new Intl.DateTimeFormat('ru-RU', { timeStyle: 'short' });
@@ -207,6 +207,19 @@
       </section>
     </div>
 
+    {#if gameSettings?.active || gameSettings?.history?.length}
+      <section class="history">
+        <header><h2>Миссии Warframe</h2><small>{gameSettings.active?'В миссии':'По данным EE.log'}</small></header>
+        {#each gameSettings.history as m}
+          <div class="event">
+            <time>{stamp(m.observed)}</time>
+            <span>{m.arbitration?'Арбитраж · ':''}{({MT_DEFENSE:'Оборона',MT_SURVIVAL:'Выживание',MT_EXTERMINATION:'Зачистка',MT_CAPTURE:'Захват',MT_RESCUE:'Спасение',MT_SPY:'Шпионаж',MT_EXCAVATE:'Раскопки',MT_INTEL:'Шпионаж',MT_MOBILE_DEFENSE:'Мобильная оборона',MT_INTERCEPTION:'Перехват'})[m.mode]||'Миссия'}</span>
+            <span>{m.outcome}</span><strong>{duration(m.duration)}</strong>
+          </div>
+        {/each}
+        <small>Длительность между отметками журнала. Изменения остатков без источника не включены в добычу миссии.</small>
+      </section>
+    {/if}
     <section class="history">
       <header><h2>История сессий</h2><small>Завершено · {format(data.history.length)}</small></header>
       {#if data.history.length}

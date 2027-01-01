@@ -27,6 +27,7 @@ ipcMain.handle('api-call', (_, command, args) => {
   let data;
   try {
     if (command === 'status') { assert.deepEqual(args, {}); data = state; }
+    else if (command === 'game_settings') { assert.deepEqual(args, {}); data = {linked:false,missions:true,advice:true}; }
     else if (command === 'world') { assert.deepEqual(args, {}); data = {cycles:[],fissures:[]}; }
     else if (command === 'inventory') {
       assert.deepEqual(args, {summary_only:true,valuation_only:true});

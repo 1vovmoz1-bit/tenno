@@ -30,3 +30,11 @@ test('missing EE.log produces visible diagnostic state',()=>{
   const watcher=new TradeLogWatcher(path.join(os.tmpdir(),'does-not-exist-tt-192093','EE.log'));
   watcher.poll();assert.match(watcher.status().state,/не найден/);
 });
+
+test('quoted sender, tab, public channel and malformed name never become a card',()=>{
+  for(const prefix of ['IRC in: Region: @From Buyer:', 'ChatRedux::AddTab: @From Buyer:',
+                       '@From Buyer Smith:', 'IRC in: General:', '@From Alex: @From Buyer:']){
+    assert.equal(incoming(prefix+' Hello (warframe.market)'),null);
+  }
+  assert.equal(incoming('@From Alex: (warframe.market) want to buy: Mod for 10 platinum').item,null);
+});

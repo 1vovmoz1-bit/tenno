@@ -107,6 +107,17 @@
   const tradeMode=$derived(route);
   import {restore as restoreRivens,persist as persistRivens,syncRivens} from './features/rivens-contracts/explorer.mjs';
   const restoredRivens=restoreRivens();
+  let gameSettings=$state.raw(null), gameSaving=$state(false);
+  async function configureGame(change={},file=false){
+    if(gameSaving)return;
+    gameSaving=true;
+    try{
+      const answer=file?await window.tenno.gameSource(!gameSettings.linked):await window.tenno.call('game_settings',change);
+      if(answer?.ok)gameSettings=answer.data;
+      else if(!answer?.cancelled)notice(answer?.error||'Не удалось прочитать игровые настройки',true);
+    }catch{notice('Нет связи с игровым журналом',true);}
+    finally{gameSaving=false;}
+  }
   const rivenSession=$state(restoredRivens.session);
   let rivenSaveError=$state(restoredRivens.error);
   $effect(()=>{
@@ -479,7 +490,7 @@
       selected=null;itemCardOpen=false;publishConfirmation=null;notice(e.message,true);
     }finally{if(id===detailGeneration)pendingDetailKey=null;}
   }
-  function applyInventory(payload){
+  function applyInventory(payload,changed=null){
     if(!payload)return;
     if(Array.isArray(payload.rivens)&&!payload.preview_ignored&&payload.state?.verified===true)
       syncRivens(rivenSession,payload.rivens);
@@ -488,7 +499,11 @@
     inventoryPriceErrors={};modDescriptionStatus={};
     inventoryRevision++;
     if(selected){
-      selected={...selected,sell:null,buy:null,price_checked:null,description:undefined,stats:undefined,ru_description_ready:false,publish_eligible:false,publish_block_reason:'Проверяем предмет после обновления…'};
+      const changedItem=!changed||changed.includes(selected.key);
+      // A different stack or a reservation may change the selected sale limit
+      // even when its own item row is identical. Revalidate only this detail.
+      selected={...selected,...(changedItem?{sell:null,buy:null,price_checked:null,description:undefined,stats:undefined,ru_description_ready:false}:{}),
+        publish_eligible:false,publish_block_reason:'Проверяем предмет после обновления…'};
       void loadSelectedDetail(selected);
     }
   }
@@ -616,7 +631,7 @@
     busy='Завершаю сессию WFM';busyCommand='logout';
     try{
       const x=await window.tenno.logout();syncRivens(rivenSession,[]);clearStats();
-      publishConfirmation=null;staleOrdersWarning='';closeSuggestion=null;state=x;orders=[];overviewOrdersLoaded=false;selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
+      publishConfirmation=null;staleOrdersWarning='';closeSuggestion=null;lastExchange=null;inquiries=[];state=x;orders=[];overviewOrdersLoaded=false;selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
     }catch(e){notice(e.message,true);}finally{busy='';busyCommand='';}
   }
   async function fetchOrders(){
@@ -780,6 +795,23 @@
   async function reviewExchange(){
     const match=closeSuggestion;
     if(!match||busy)return;
+    const evidence=match.evidence;
+    const expected=evidence?.quick_order;
+    if(expected){
+      if(staleOrdersWarning){notice(staleOrdersWarning,true);return;}
+      if(!match.ticket){
+        const review=await request('market_preview',{action:'close',id:match.id,desk:true,
+          expected:$state.snapshot(expected),quantity:match.quantity,exchange:evidence.exchange,
+          actual_total:evidence.price},'Сверяю обмен с WFM');
+        if(closeSuggestion===match&&review?.ticket)closeSuggestion={...match,ticket:review.ticket,summary:review.summary};
+        return;
+      }
+      closeSuggestion=null;
+      const result=await request('market_confirm',{ticket:match.ticket,confirmed:true},'Сверяю результат с WFM');
+      if(result)applyMarketResult(result);
+      else staleOrdersWarning=error||'Обнови список ордеров и проверь обмены на WFM.';
+      return;
+    }
     closeSuggestion=null;
     const generation=await choosePage('orders');
     if(generation!==navigationRevision||route!=='orders')return;
@@ -789,7 +821,7 @@
     quantity=match.quantity;
     await orderAction('close',match.evidence);
   }
-  async function autoSwitch(){const x=await request('auto',{enabled:!state.auto},'Настраиваю автоучёт');if(x){state={...state,...x};notice(`Автоучёт: ${state.auto?'включён':'выключен'}`);}}
+  async function autoSwitch(){const x=await request('auto',{enabled:!state.auto},'Настраиваю автоучёт');if(x){state={...state,...x};if(!state.auto)closeSuggestion=null;notice(`Автоучёт: ${state.auto?'включён':'выключен'}`);}}
   let historyOffset=$state(0), historyTotal=$state(0), statsRevision=0;
   function clearStats(){
     statsRevision++;
@@ -965,14 +997,35 @@
       if(!x.test)inquiries=[x,...inquiries].slice(0,80);
       if(x.banner!==false)notice(x.test?'Тестовое уведомление и звук':'Обращение WFM от '+x.sender);
     }));
+    void configureGame();
     unsubs.push(window.tenno.onBackend(x=>{
+      if(x.event==='game_history')gameSettings=x.value;
+      if(x.event==='game_source_unlinked'){
+        if(gameSettings)gameSettings={...gameSettings,linked:false};
+        closeSuggestion=null;lastExchange=null;publishConfirmation=null;
+      }
+      if(x.event==='game_inventory'){
+        applyInventory(x.value,x.changed);
+        closePlanner();
+        notice('Инвентарь обновлён по событию игры');
+      }
+      if(x.event==='inventory_changed' && x.observations && !x.automatic && gameSettings?.linked)
+        gameSettings={...gameSettings,linked:false};
       if(['ready','valuation_changed','inventory_changed'].includes(x.event))queueValuation();
       if(page==='Цели' && ['price','relic_prices'].includes(x.event))
         window.dispatchEvent(new Event('goals-price'));
       if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache','relic_tables_changed'].includes(x.event))
         window.dispatchEvent(new Event('goals-refresh'));
-      if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
-      if(x.event==='inventory_changed' && selected && !(x.observations && ['sync_helper','import_inventory'].includes(busyCommand))){
+      if(x.event==='ready'){
+        const identityChanged=(Object.hasOwn(x.value??{},'username')&&state.username&&state.username!==x.value.username)||
+          (state.connected===true&&x.value?.connected===false);
+        if(identityChanged){
+          syncRivens(rivenSession,[]);clearStats();
+          closeSuggestion=null;lastExchange=null;publishConfirmation=null;inquiries=[];
+        }
+        state={...state,...x.value};applyScanner(x.value?.relic_auto);
+      }
+      if(x.event==='inventory_changed' && !x.automatic && selected && !(x.observations && ['sync_helper','import_inventory'].includes(busyCommand))){
         publishConfirmation=null;
         selected={...selected,publish_eligible:false,publish_block_reason:'Проверяем остаток…'};
         void loadSelectedDetail(selected);
@@ -1010,7 +1063,11 @@
         if(x.value?.source!=='ru')notice(x.value?.source==='wfm'?'Справочник WFM готов (локальный кэш)':'Данные WFCD готовы (локальный кэш)');
       }
       if(x.event==='public_cache_error')notice(x.value?.message||'Данные справочника пока недоступны',true);
-      if(x.event==='auth_success'){syncRivens(rivenSession,[]);clearStats();notice(x.value);if(route==='deals')void fetchStats();}
+      if(x.event==='auth_success'){
+        syncRivens(rivenSession,[]);clearStats();
+        closeSuggestion=null;lastExchange=null;publishConfirmation=null;inquiries=[];
+        notice(x.value);if(route==='deals')void fetchStats();
+      }
       if(x.event==='price'){patchInventoryQuote(x.value);if(inventoryPriceErrors[x.value.key])delete inventoryPriceErrors[x.value.key];}
       if(x.event==='price_failed' && (selected?.key===x.value.key||inventoryRows.some(row=>row.key===x.value.key)))
         inventoryPriceErrors[x.value.key]=x.value?.message||'Не удалось получить цену WFM';
@@ -1053,9 +1110,14 @@
         const status={ingame:'В игре',online:'Онлайн',invisible:'Невидимый',unknown:'Неизвестен'};
         notice('Статус WFM · '+(Object.hasOwn(status,x.value.detail)?status[x.value.detail]:x.value.detail));
       }
-      if(x.event==='order_close_suggested' && lastExchange?.order_id===x.value.id)
+      if(x.event==='order_close_suggested' && !lastExchange?.quick_order && lastExchange?.order_id===x.value.id)
         closeSuggestion={...x.value,evidence:lastExchange};
-      if(x.event==='game_trade'){lastExchange=x.value;notice('Подтверждён игровой обмен: '+x.value.name);if(route==='deals')fetchStats();}
+      if(x.event==='game_trade'){
+        lastExchange=x.value;
+        const {quick_order,order_id,quantity,name}=x.value;
+        closeSuggestion=quick_order&&quick_order.id===order_id?
+          {id:order_id,quantity,name,evidence:x.value}:null;
+        notice('Подтверждён игровой обмен: '+x.value.name);if(route==='deals')fetchStats();}
       if(x.event==='sessions_changed' && x.value==='loot_pending' && route!=='loot')
         notice('Подтверди награду в разделе «Фарм → Добыча»');
       if(x.event==='calendar_alert')notice(x.value);
@@ -1258,9 +1320,14 @@
       </header>
     {/if}
     {#if closeSuggestion}
+      {@const trade=closeSuggestion.evidence}
+      {@const listing=trade.quick_order}
       <div class="exchange-suggestion" role="status">
-        <span>Игровой обмен · {closeSuggestion.name} · {closeSuggestion.quantity} шт.</span>
-        <button onclick={reviewExchange} disabled={!!busy}>Проверить закрытие на WFM</button>
+        <span title={closeSuggestion.summary}>{trade.player} · {closeSuggestion.name} · {closeSuggestion.quantity} шт. · {trade.price} пл.
+          {#if listing}· {listing.type==='sell'?'Продажа':'Покупка'} · Остаток {listing.quantity} → {listing.quantity-closeSuggestion.quantity}{/if}</span>
+        <button onclick={reviewExchange} disabled={!!busy||publishing}>
+          {closeSuggestion.ticket?'Подтвердить':listing?.quantity>closeSuggestion.quantity?'Уменьшить на WFM':'Закрыть на WFM'}
+        </button>
         <button aria-label="Скрыть предложение закрытия" onclick={()=>closeSuggestion=null}>×</button>
       </div>
     {/if}
@@ -1778,7 +1845,7 @@
       {#await import('./features/sessions-events/SessionsScreen.svelte')}
         <p role="status">Загружаю сессии…</p>
       {:then screen}
-        <screen.default {clockNow} {world}/>
+        <screen.default {clockNow} {world} {gameSettings}/>
       {:catch}
         <p role="alert">Не удалось открыть сессии и события. Перезапусти приложение.</p>
       {/await}
@@ -1868,6 +1935,20 @@
               <button class="primary" onclick={toggleRelic} disabled={!!busy}>{relicAuto?'Отключить авто OCR':'Включить авто OCR в игре'}</button>
               <small class="muted" aria-live="polite">{relicAutoError || (savedRelicRoi===null?'Проверяем настройки…':relicAuto?'Автосканирование включено':'Автосканирование выключено')}</small>
             </div>
+            {#if gameSettings}
+              <h2>События Warframe · EE.log</h2>
+              <div class="toolbar" style="flex-wrap:wrap">
+                {#each [['missions','История миссий'],['advice','Советы по реликвиям']] as option}
+                  <button disabled={gameSaving} aria-pressed={gameSettings[option[0]]} class:primary={gameSettings[option[0]]}
+                    onclick={()=>configureGame({[option[0]]:!gameSettings[option[0]]})}>{option[1]} · {gameSettings[option[0]]?'вкл':'выкл'}</button>
+                {/each}
+                <small>Авто-OCR Разлома и перекрутов недоступен до проверки реальных игровых кадров. Ручной PNG и текст доступны в разделе модов Разлома.</small>
+              </div>
+              <div class="toolbar"><button onclick={()=>configureGame({},true)} disabled={gameSaving}>
+                {gameSettings.linked?'Отключить автоимпорт':'Подключить JSON'}</button>
+                <small class="muted">После входа, миссии или обмена принимаем только более свежий снимок из выбранного файла. До выхода или ручной синхронизации.</small>
+              </div>
+            {/if}
             {#await import('./RelicRoiSettings.svelte')}
               <p role="status">Загружаю режим распознавания…</p>
             {:then screen}

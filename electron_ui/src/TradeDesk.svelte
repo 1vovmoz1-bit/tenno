@@ -80,7 +80,7 @@
   let choices=$derived(data.orders.filter(o=>browse?
     [o.name_en,o.name_ru,o.display_name,o.id,o.market_slug,variant(o)].join(' ').toLowerCase().includes(search.trim().toLowerCase()):
     data.candidates.includes(o.id)));
-  let revision=0,pending='',loading=$state(false);
+  let revision=0,pending='',pendingId=null,loading=$state(false);
   const error=e=>String(e.message||e).split('Error: ').at(-1);
   function elapsed(stamp){
     const sec=Math.max(0,Math.floor(now/1000-stamp));
@@ -93,7 +93,7 @@
       const next=await api.view(id,oid,manual);
       if(token!==revision)return;
       editing=false;data=next;
-      browse=!current&&!order;
+      browse=!current&&!order&&!id;
       search='';
       qty=current?.exchanged||current?.quantity||lot;
       total=current?.actual_total??expected;
@@ -101,10 +101,10 @@
     }catch(e){if(token===revision)note=error(e);}
     finally{if(token===revision)loading=false;}
   }
-  function changed(event){
+  function changed(event,id){
     if(creating){if(event==='wfm_whisper')draftWhispers++;composer?.changed(event);return;}
-    if(busy){if(!pending||event==='wfm_whisper')pending=event;return;}
-    if(event==='wfm_whisper')void load();
+    if(busy){if(!pending||event==='wfm_whisper'){pending=event;pendingId=id;}return;}
+    if(event==='wfm_whisper')void load(id);
     else if(event==='game_trade'&&current)void load(data.id);
     else void load(data.id,data.selected,!current);
   }
@@ -115,8 +115,8 @@
     finally{
       busy=false;
       if(pending){
-        const msg=note,ev=pending;pending='';
-        await load(ev==='wfm_whisper'?null:data.id,ev==='wfm_whisper'?'':data.selected,ev!=='wfm_whisper'&&!current);
+        const msg=note,ev=pending,id=pendingId;pending='';pendingId=null;
+        await load(ev==='wfm_whisper'?id:data.id,ev==='wfm_whisper'?'':data.selected,ev!=='wfm_whisper'&&!current);
         note=msg;
       }
     }
@@ -300,12 +300,14 @@
         <h2>Сделка</h2>
         {#if current?.exchange}<p class="verified">EE.log · {qty} шт. за {total} пл.</p>
           {#if current.quantity && current.quantity!==qty}<small class="result">В обращении {current.quantity} шт.</small>{/if}{/if}
+        {#if !current?.exchange_order_id}
         <label>Количество<input type="number" min="1" step={lot} bind:value={qty} disabled={!!current?.exchange} oninput={e=>total=Number(e.currentTarget.value)/lot*order.platinum}/></label>
         <label>Итого за обмен, пл.<input type="number" min="1" bind:value={total} disabled={!!current?.exchange}/></label>
+        {/if}
         <div class="line balance"><span>Остаток</span><strong>{order.quantity} → {qty>0&&qty<=order.quantity?order.quantity-qty:'—'}</strong></div>
         {#if total!==expected}<small class="result">На WFM · {expected||'—'} пл.</small>{/if}
         <button class="primary" disabled={!Number.isInteger(total)||total<1||!Number.isInteger(qty)||qty<1||qty>order.quantity||qty%lot!==0} onclick={()=>preview('close')}>
-          {order.type==='sell'?'Продано':'Куплено'}</button>
+          {current?.exchange_order_id?(qty===order.quantity?'Закрыть на WFM':'Уменьшить на WFM'):order.type==='sell'?'Продано':'Куплено'}</button>
         <h3>Без сделки</h3>
         {/if}
         <button onclick={()=>{editing=!editing;editPrice=order.platinum;qty=editing?order.quantity:current?.exchanged||current?.quantity||lot;total=current?.actual_total??expected;}}>{editing?'К сделке':'Цена и количество'}</button>

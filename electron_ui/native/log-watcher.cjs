@@ -6,7 +6,7 @@ const path = require('node:path');
 const {EventEmitter} = require('node:events');
 
 const EE_LOG = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(),'AppData','Local'), 'Warframe', 'EE.log');
-const FROM = /@From\s+\[?([A-Za-z0-9_.#-]{2,40})\]?[^\r\n:]{0,28}:/i;
+const FROM = /@From\s+\[?([A-Za-z0-9_.#-]{2,40})\]?[\ue000-\uf8ff]*\s*(?:\[[^\]\n]{1,24}\]\s*)?:/i;
 const TRADE = /\bwant\s+to\s+(?:buy|sell)\s*:?\s*(.+?)\s+for\s+(\d{1,7})\s+platinum\b/i;
 const TRADE_RU = /(?:хочу\s+купить|хочу\s+продать)\s*:\s*(.+?)\s+за\s+(\d{1,7})\s+платин(?:ы|у)?/i;
 const IRC_FROM = /\bIRC\s+in:\s*\[?([A-Za-z0-9_.#-]{2,40})\]?\s*:/i;
@@ -14,12 +14,14 @@ const MARKER = '(warframe.market)';
 const ENTRY = /^\s*(?:\d{2,}(?:\.\d+)?\s+|\[\d{2}:\d{2}:\d{2}|IRC\s+(?:out|in):|@(?:From|To)\b)/i;
 
 function incoming(line) {
-  if (!line.toLowerCase().includes(MARKER) || /\bIRC\s+out:|@To\s/i.test(line)) return null;
+  if (!line.toLowerCase().includes(MARKER) || /\bIRC\s+out:|@To\s|ChatRedux::AddTab:/i.test(line)) return null;
+  if (line.match(/@From\s|\bIRC\s+in:/gi)?.length !== 1) return null;
   const from = FROM.exec(line) || IRC_FROM.exec(line);
-  if (!from || /^(?:region|clan|squad|trade)$/i.test(from[1])) return null;
+  if (!from || /^(?:region|recruiting|trade|clan|alliance|squad|general|friends|private|global|council|relay)$/i.test(from[1])) return null;
   const body = line.slice(from.index + from[0].length);
   if (!body.toLowerCase().includes(MARKER)) return null;
-  const detail = TRADE.exec(body) || TRADE_RU.exec(body);
+  const offer = body.slice(0,body.toLowerCase().indexOf(MARKER));
+  const detail = TRADE.exec(offer) || TRADE_RU.exec(offer);
   return {sender:from[1], item:detail ? detail[1].replace(/^[\s"'\[]+|[\s"'\]]+$/g,'').slice(0,140):null,
           price:detail ? Number(detail[2]):null, timestamp:new Date().toISOString()};
 }
@@ -67,7 +69,7 @@ class TradeLogWatcher extends EventEmitter {
     const rows=data.split('\n');this.partial=rows.pop().slice(-10000);
     for(const raw of rows){
       const line=raw.replace(/\r$/,'');this.counts.lines++;
-      if (/\bIRC\s+out:|@To\s/i.test(line)){this.pending='';continue;}
+      if (/\bIRC\s+out:|@To\s|ChatRedux::AddTab:/i.test(line)){this.pending='';continue;}
       if(FROM.test(line)||IRC_FROM.test(line))this.pending=line.trim().slice(0,1400);
       else if(this.pending && !ENTRY.test(line))this.pending=(this.pending+' '+line.trim()).slice(0,1400);
       else this.pending='';

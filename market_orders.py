@@ -334,6 +334,8 @@ class MarketOrders:
             # from an incomplete whisper. New terms cannot erase an explicit rank.
             _, rank = name_with_rank(entry.get('name') if entry else '')
             if (not entry or entry.get('wfm_close_attempt')
+                    or (row['type'] == 'sell' and entry.get('received'))
+                    or (row['type'] == 'buy' and entry.get('offered'))
                     or (rank is not None and not trade_rank_matches(rank, row.get('rank')))
                     or entry.get('quantity') != qty or entry.get('direction') != row['type']
                     or entry.get('price') != change.actual_total

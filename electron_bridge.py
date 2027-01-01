@@ -44,7 +44,9 @@ from market_history import MarketHistory
 from trade_analytics import CostBasis, personal_report, closed_order_week
 from trade_center import TradeJournal, compatible_order, name_with_rank, canonical_item
 from trade_desk import TradeDesk, check_request
-from activity import ChatLogTail, native_toast
+from activity import native_toast
+from game_events import GameLog
+from game_runtime import GameRuntime
 from features.sessions_events.book import SessionBook
 from features.sessions_events import loot_bridge
 from features.sessions_events.stock_changes import StockChanges
@@ -64,7 +66,7 @@ from relic_contents import get_relic_contents, requiem_market_entry
 from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
 from order_market import PublicOrderMarket, price_guidance
 from market_catalog import MarketCatalog, subtype_label
-from market_orders import MarketOrders, VARIANTS
+from market_orders import MarketOrders, VARIANTS, ORDER_FIELDS
 
 MAX_INBOUND = 160_000
 SEND_LOCK = threading.Lock()
@@ -182,7 +184,8 @@ class Engine:
         self._sales_changed_at = last_sale_time(self._sale_path)
         self._prime_sets = PrimeSetCatalog(CACHE_DIR / 'prime_sets_v1.json')
         self._inspected_set = None
-        self.tail = ChatLogTail()
+        self.tail = GameLog(CACHE_DIR / 'game_events_v1.json')
+        self.game = GameRuntime(self, send)
         self.relic_events = queue.Queue()
         self._init_relic_settings()
         self.relic_prices = RelicPriceCache(on_update=self._on_relic_price)
@@ -591,23 +594,24 @@ class Engine:
         # current renderer re-queries its current filters after a bulk change.
         return self._inventory_changed() if args.get('invalidate_only') is True else self.inventory()
 
-    def _bind_catalog(self):
+    def _bind_catalog(self, items=None):
+        items = self.items if items is None else items
         # Inventory replacements and catalog/metadata bindings change the
         # identity of rewards. Price-only updates never invalidate the tables.
         self._relic_revision += 1
         self._relic_rewards = frozenset()
-        if getattr(self, '_public_cache_started', False) and self.items and not self.metadata:
+        if getattr(self, '_public_cache_started', False) and items and not self.metadata:
             self._ensure_metadata_warm()
-        if not self.items:
+        if not items:
             return
         if self.metadata:
-            apply_item_metadata(self.items, self.metadata)
+            apply_item_metadata(items, self.metadata)
         if self.catalog:
-            attach_catalog(self.items, self.catalog, metadata=self.metadata)
-            for item in self.items:
+            attach_catalog(items, self.catalog, metadata=self.metadata)
+            for item in items:
                 self.price_cache.apply(item)
         elif self.metadata:
-            for item in self.items:
+            for item in items:
                 apply_names(item, self.metadata.get(_normalized_ref(item.game_ref)))
 
     def sessions_events(self, args):
@@ -836,6 +840,9 @@ class Engine:
         with self._sales_lock, self.lock:
             if scope_epoch is not None and scope_epoch != self._history_epoch:
                 raise ValueError('Аккаунт изменился во время получения инвентаря. Синхронизируй его заново.')
+            # A completed manual sync takes precedence over any linked-file worker.
+            if source != 'events' and hasattr(self, 'game'):
+                self.game.detach()
             observer = getattr(self, 'stock_changes', None)
             if (not snapshot.verified_for_trading and self.snapshot
                     and (self.snapshot.verified_for_trading or self._restored_inventory)):
@@ -856,6 +863,9 @@ class Engine:
             self._restored_inventory = False
             self._sales_dirty = dirty
             try:
+                # Every snapshot is freshly parsed: never substitute old objects
+                # solely because their quantities match. Public catalog caches
+                # are already loaded; only changed rows are emitted by the runtime.
                 self._bind_catalog()
                 result = self._inventory_result(args)
                 result['rivens'] = display_rivens(snapshot.rivens, self.metadata) if snapshot.verified_for_trading else []
@@ -870,7 +880,7 @@ class Engine:
             if observer is not None:
                 observer.accept(snapshot)
         # One existing event; unrelated stock/reserve invalidations do not update this ledger.
-        send({'event': 'inventory_changed', 'observations': True})
+        send({'event': 'inventory_changed', 'observations': True, **({'automatic':True} if source == 'events' else {})})
         return result
 
     def price(self, args):
@@ -1100,6 +1110,8 @@ class Engine:
                 self._history_scope, self._goal_income = scope, None
                 self.stock_changes = StockChanges(directory / 'loot_stock_v1.sqlite')
                 self._history_epoch += 1
+                if hasattr(self, 'game'):
+                    self.game.detach()
                 if scope:
                     if getattr(self, '_last_wfm_scope', scope) != scope:
                         # Keep files intact, but never offer A's active stock to B.
@@ -1568,7 +1580,7 @@ class Engine:
         self._relic_source = _RelicEvents(self.relic_events, getattr(self, 'sessions', None))
         return RelicAutoMonitor(self._relic_source, catalog_getter=lambda: self.catalog,
                                 roi_getter=lambda: self.relic_roi,
-                                screen_fallback_getter=lambda: True, structured_events=True)
+                                screen_fallback_getter=lambda: False, structured_events=True, event_driven=True)
 
     def _stop_relic_monitor(self):
         self._relic_source = None
@@ -1777,9 +1789,28 @@ class Engine:
     def _watch_game(self):
         health = None
         calendar_error = False
-        while not self.stopping.wait(1.2):
+        last_calendar = float('-inf')
+        while not self.stopping.wait(.35 if isinstance(self.tail, GameLog) else 1.2):
             try:
-                whispers, trades = self.tail.poll()
+                if isinstance(self.tail, GameLog):
+                    whispers, trades = [], []
+                    epoch = self._history_epoch
+                    with self.tail.lock:
+                        for event in self.tail.read_events(commit=False):
+                            try:
+                                with self._sales_lock:
+                                    if epoch != self._history_epoch:
+                                        # Never attach buffered events to another
+                                        # WFM account (or issue a stale overlay).
+                                        self.game.invalidate_inventory()
+                                        continue
+                                    self.game.handle(event)
+                            except Exception:
+                                send({'event':'notice','value':'Ошибка обработки игрового события.'})
+                        self.tail.ack()
+                    self.game.tick()
+                else:
+                    whispers, trades = self.tail.poll()
                 current = self.tail.status()
                 if current != health:
                     health = current
@@ -1797,6 +1828,9 @@ class Engine:
             except Exception as exc:
                 send({'event':'notice','value':'Ошибка обработки EE.log: '+str(exc)[:170]})
 
+            if time.monotonic() - last_calendar < 1.2:
+                continue
+            last_calendar = time.monotonic()
             # The existing tail loop owns reminders even when the screen is closed.
             # Keep failures independent of EE.log and never block it on a toast.
             try:
@@ -1852,7 +1886,9 @@ class Engine:
         primary = trade.event_id or f'{trade.token}:{trade.seen_at!r}'
         # Link only one compatible request. A whisper never authorizes a write.
         already_closed = False
-        if len(trade.items) == 1 and trade.side in ('sell', 'buy'):
+        pure = ((trade.side == 'sell' and not trade.received) or
+                (trade.side == 'buy' and not trade.offered))
+        if len(trade.items) == 1 and pure:
             item, rank = name_with_rank(name)
             names = {item}
             # A different negotiated price must not break RU/EN item matching.
@@ -1886,6 +1922,10 @@ class Engine:
                     self.desk.record_exchange(request, primary, oid, rank, trade.items[0][1], amount)
         send({'event':'game_trade','value':{'exchange':primary,'player':trade.player,'name':name,
               'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,
+              'offered':list(trade.offered),'received':list(trade.received),
+              'offered_platinum':trade.offered_platinum,'received_platinum':trade.received_platinum,
+              'quick_order':({k:candidates[0][0].get(k) for k in ORDER_FIELDS}
+                             if oid and self.auto and self.trade.connected and not already_closed else None),
               'order_id':oid,'sell_block_reason':POST_TRADE_BLOCK if trade.offered else ''}})
         if already_closed or len(candidates)!=1 or not self.auto or not self.trade.connected:
             return
@@ -1900,7 +1940,20 @@ class Engine:
         # A matched game log supplies a suggestion, never a write authorization.
         send({'event':'order_close_suggested','value':{'id':str(o['id']),'quantity':qty,'name':name}})
 
+    def riven_ocr(self, args):
+        from riven_ocr import scan
+        return scan(args, metadata=self.metadata)
+
     def dispatch(self, command, args):
+        if command == 'riven_ocr_file':
+            from riven_ocr import scan_file
+            return scan_file(args, metadata=self.metadata)
+        if command == 'relic_notes':
+            return self.tail.relic_notes(args)
+        if command == 'game_settings':
+            return self.game.settings(args)
+        if command == 'game_source':
+            return self.game.select(args.get('path'))
         funcs={'game_bounds':lambda a:warframe_client_bounds(),
                'status':lambda a:self.state(), 'inventory':self.inventory,
                'catalog_sync':self.sync_catalog,'metadata_sync':self.metadata_refresh,'item_database':self.item_database,
@@ -1925,7 +1978,7 @@ class Engine:
                'world':self.world,'desk_view':lambda a:self.desk.view(a),'desk_status':lambda a:self.desk.update(a),
                'auto':self.set_auto,
                'wfm_status':self.wfm_status,'relic_scan':self.relic_scan,
-               'relic_roi':self.relic_roi_set,'relic_auto':self.relic_auto}
+               'relic_roi':self.relic_roi_set,'relic_auto':self.relic_auto,'riven_ocr':self.riven_ocr}
         if command not in funcs: raise ValueError('Неизвестная команда')
         return funcs[command](args)
 
