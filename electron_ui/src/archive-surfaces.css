@@ -125,3 +125,143 @@
 @media (max-height:750px),(max-width:1180px) {
   #tenno-archive {--surface-corner:11px;--surface-small:8px}
 }
+
+/* Secondary workspaces: same quiet material and corner radii as the archive
+   overview. Named surfaces only, rather than a blanket rule for every panel. */
+#tenno-archive .workspace :is(.tt-valuation-spread .tt-reading-panel,
+  .tt-settings .tt-reading-panel,.tt-settings .tt-trade-settings,.tt-settings .tt-pref-hero,
+  .db-page .db-details,.collection .panes > section,
+  .tt-goals .queue,.tt-goals .overview,.tt-goals .plan,
+  .sessions-screen .session,.sessions-screen .session-calendar,.sessions-screen .history,
+  .journal .panel,.rivens .rail,.rivens .details,.rivens .peers,.rivens .empty-state) {
+  border-color:transparent;border-radius:var(--surface-corner);
+  box-shadow:var(--surface-shadow);
+}
+#tenno-archive .workspace :is(.tt-valuation-spread .tt-reading-panel,
+  .tt-settings .tt-reading-panel,.tt-settings .tt-trade-settings,
+  .db-page .db-details,.collection .panes > .library,
+  .tt-goals .queue,.tt-goals .overview,.sessions-screen .session,
+  .journal .panel,.rivens .rail,.rivens .details) {
+  background:var(--surface-raised);
+}
+#tenno-archive .workspace :is(.collection .panes > .details,.collection .panes > .plan,
+  .tt-goals .plan,.sessions-screen .history,.sessions-screen .session-calendar,
+  .rivens .peers,.rivens .empty-state) {background:var(--surface-quiet)}
+#tenno-archive .tt-settings .tt-pref-hero::before,
+#tenno-archive .tt-settings .tt-pref-hero::after {content:none}
+
+/* Financial status retains its jade/red accent, but the metric strip is a
+   continuous band rather than metal frames inside metal frames. */
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats {
+  background:var(--surface-raised);border-color:transparent;border-radius:var(--surface-corner);
+  box-shadow:var(--surface-shadow);
+}
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats > div {
+  border-color:transparent;border-radius:var(--surface-small);
+}
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats > div::before,
+#tenno-archive[data-wukong-scene="Аналитика"] .ux-page .ux-mini-stats > div::after {content:none}
+#tenno-archive .workspace :is(.ux-analytics-layout .ux-summary-card,.ux-profit-view > div,.ux-market-grid .ux-market-item,
+  .ux-finance-diagnostics) {
+  border-color:transparent;border-radius:var(--surface-small);
+  background:var(--surface-quiet);box-shadow:none;
+}
+#tenno-archive .workspace .ux-profit-view > div.loss {background:linear-gradient(125deg,#51312cbb,#2a2425)}
+#tenno-archive .workspace .ux-analysis-callout {
+  border-color:transparent;border-left-color:#b5965a;border-radius:var(--surface-small);
+}
+
+/* Catalog and collection. Metal/color in the illustration still identifies
+   Prime or other categories. Selection remains explicitly marked. */
+#tenno-archive .workspace .db-count-strip {
+  border-color:transparent;border-radius:var(--surface-small);background:var(--surface-quiet);box-shadow:none;
+}
+#tenno-archive .workspace .db-tile {
+  border-radius:var(--surface-small);border-color:transparent;box-shadow:0 2px 6px #03101646;
+}
+#tenno-archive .workspace .db-tile::after {content:none}
+#tenno-archive .workspace .db-tile:hover {border-color:var(--metal)}
+#tenno-archive .workspace .db-tile.db-active {border-color:#76ecd0;box-shadow:0 0 0 1px #50baac inset,0 0 12px #42c2b433}
+#tenno-archive .db-details .db-detail-top {
+  border-radius:var(--surface-small) var(--surface-small) 0 0;
+  border-top-color:transparent;border-bottom-color:var(--surface-rule);
+}
+#tenno-archive .db-page .db-toolbar :is(input,select),
+#tenno-archive .collection :is(.search,.filters select,.stepper) {
+  border-radius:var(--surface-small);border-color:#a4bfbc38;
+}
+#tenno-archive .collection .tree .piece {border-radius:var(--surface-small)}
+#tenno-archive .collection .tree .piece:not(.ready):not(.missing):not(.uncertain) {
+  border-color:transparent;box-shadow:0 2px 5px #07121664;
+}
+#tenno-archive .collection .tree .piece::after {border-radius:100%}
+#tenno-archive .collection .gold {border-radius:var(--surface-small);clip-path:none}
+#tenno-archive .collection .gold::after {content:none}
+
+/* Planning, sessions and inventory journal. Progress, warnings and selected
+   records intentionally keep their accent; section edges become invisible. */
+#tenno-archive .tt-goals .next-step {
+  border-radius:var(--surface-small);border-top-color:transparent;
+  border-right-color:transparent;border-bottom-color:transparent;box-shadow:none;
+}
+#tenno-archive .tt-goals .queue li {border-bottom-color:var(--surface-rule)}
+#tenno-archive .tt-goals .queue li.chosen {
+  box-shadow:inset 3px 0 var(--tt-gold);border-bottom-color:var(--surface-rule);
+}
+#tenno-archive .tt-goals .queue li:first-child {border-radius:var(--surface-small) var(--surface-small) 0 0}
+#tenno-archive .workspace :is(.tt-goals,.sessions-screen,.journal,.collection,.tt-settings)
+  :is(input:not([type="checkbox"]),select) {
+  border-radius:var(--surface-small);border-color:#a4bfbc55;
+}
+#tenno-archive .workspace :is(.tt-goals,.sessions-screen,.journal,.tt-settings)
+  button:not([aria-pressed]):not(.tt-action-link):not(.choose):not(.mini):not(.danger) {
+  border-radius:var(--surface-small);
+}
+#tenno-archive .workspace :is(.tt-goals,.sessions-screen,.tt-settings,.journal,.farm-routes)
+  button:is(.primary,.recalculate,.gold) {
+  border-radius:var(--surface-small);clip-path:none;
+}
+#tenno-archive .journal .slots > div,#tenno-archive .journal .best > div {
+  border-radius:var(--surface-small);border-color:transparent;
+}
+#tenno-archive .journal .slots > .chosen {border-color:var(--tt-jade)}
+#tenno-archive .journal .changes {
+  border-radius:var(--surface-small);border-top-color:transparent;
+  border-bottom-color:transparent;border-right-color:transparent;
+}
+#tenno-archive .tt-settings .tt-pref-row {
+  border-top-color:var(--surface-rule);box-shadow:none;
+}
+#tenno-archive .tt-settings .tt-pref-row :is(input:not([type="checkbox"]),select) {box-shadow:none}
+#tenno-archive .tt-settings .roi-settings .mode-card {
+  border-radius:var(--surface-small);border-top-color:transparent;
+  border-right-color:transparent;border-bottom-color:transparent;
+}
+#tenno-archive .tt-settings .roi-settings .mode-badge {border-radius:var(--surface-small)}
+#tenno-archive .tt-settings .pref-seal {border-radius:var(--surface-small);background:var(--surface-well);box-shadow:none;border-color:#a3b8ae2d}
+#tenno-archive .workspace .tt-relic-page .relic-grid {
+  border-color:transparent;border-radius:var(--surface-small);box-shadow:none;
+}
+#tenno-archive .rp .instruction {
+  border-radius:var(--surface-small);border-top-color:transparent;
+  border-right-color:transparent;border-bottom-color:transparent;
+}
+#tenno-archive .rivens .list button {border-radius:var(--surface-small)}
+
+/* Main-window dialogs may be siblings of the archive. Style only dialog
+   containers and planner controls, never the nested mod/riven artwork. */
+body:has(#tenno-archive) {
+  --dialog-radius:14px;
+  --dialog-shadow:0 20px 55px #000b,inset 0 1px #e2ecd50b;
+}
+body:has(#tenno-archive) dialog:is(.sp,.order-review,.reprice-review,.library,.prompt,[aria-label="Обмен JSON"],
+  [aria-label="Проверка резерва"],[aria-label="Настройки снаряжения"],[aria-labelledby="craft-confirm-title"],
+  [aria-labelledby="riven-edit-heading"]),
+body:has(#tenno-archive) dialog.tenno-item-dialog-backdrop > .tt-item-dialog {
+  border-color:#a4bfbc26;border-radius:var(--dialog-radius);
+  box-shadow:var(--dialog-shadow);
+}
+body:has(#tenno-archive) .sp .sp-row:not(.current) {border-color:transparent;border-radius:9px}
+body:has(#tenno-archive) .sp :is(.sp-row.current,.sp-search,.sp-stock,.sp-verdict,.sp-comparison > div) {border-radius:9px}
+body:has(#tenno-archive) .sp .sp-stock {border-color:transparent}
+body:has(#tenno-archive) .sp :is(.sp-search,.sp-comparison > div) {border-color:#a4bfbc38}
