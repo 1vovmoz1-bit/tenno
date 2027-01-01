@@ -99,8 +99,12 @@
         const reply=await api.confirm(result.ticket);
         if(!mounted)return;
         const verified=reply?.mutation_confirmed===true && reply.uncertain===false;
-        if(verified)onpending(false);
-        outcome={verified,request,id:verified && typeof reply.order_id==='string'?reply.order_id:'',text:verified?'':(reply?.message||'WFM не подтвердил публикацию.')};
+        const resultInfo={verified,request,id:verified && typeof reply.order_id==='string'?reply.order_id:'',text:verified?'':(reply?.message||'WFM не подтвердил публикацию.')};
+        if(!verified){outcome=resultInfo;return;}
+        // No success receipt: go straight to the matching private order. A failed
+        // read must never fall back to the publication button or resend the POST.
+        try{await onorders(resultInfo);}
+        catch(e){if(mounted)outcome={...resultInfo,text:plainError(e)};}
       }catch(e){
         if(mounted)outcome={verified:false,request,text:plainError(e)};
       }
@@ -120,7 +124,7 @@
   }
   async function showOrders(){
     if(!outcome||working)return;working='reconcile';onlock(true);feedback='';
-    try{await onorders(outcome);}
+    try{await onorders(outcome,true);}
     catch(e){if(mounted)feedback=plainError(e);}
     finally{if(mounted){working='';onlock(false);}}
   }
@@ -142,15 +146,15 @@
  {#if outcome}
   <div class="order-ceremony">
    <div class="order-seal" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 2 29 16 16 30 3 16Z M8 16h16 M16 8v16"/></svg></div>
-    <div class="order-receipt" class:order-warning={!outcome.verified}><small>WARFRAME MARKET</small>
-     <h2 tabindex="-1" bind:this={pageTitle}>{outcome.verified?'Ордер опубликован':'Публикация не подтверждена'}</h2>
+    <div class="order-receipt order-warning"><small>WARFRAME MARKET</small>
+     <h2 tabindex="-1" bind:this={pageTitle}>{outcome.verified?'Не удалось открыть ордер':'Публикация не подтверждена'}</h2>
      <p class="receipt-name">{titleOf(item)}</p><p>{outcome.request.type==='sell'?'Продажа':'Покупка'} · {quantity} шт. · {amount} пл. всего</p>
-     {#if !outcome.verified}<p>{outcome.text}</p><p>Проверь свои ордера перед новой попыткой. Запрос не повторялся.</p>{/if}
+     <p>{outcome.text}</p><p>{outcome.verified?'WFM подтвердил создание. Обнови список, не отправляя ордер повторно.':'Проверь свои ордера перед новой попыткой. Запрос не повторялся.'}</p>
     </div>
   </div>
   <div class="order-command">
     <span class="order-hint" role="status">{feedback}</span><button class="order-primary" disabled={!!working} onclick={showOrders}>
-    {working?'Проверяем…':outcome.verified?'К моим ордерам':'Сверить мои ордера'}</button>
+    {working?'Проверяем…':'Сверить мои ордера'}</button>
   </div>
  {:else}
   <div class="order-workspace" inert={!!working} aria-busy={!!working}>

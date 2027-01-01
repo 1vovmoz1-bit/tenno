@@ -29,7 +29,9 @@
   let search=$state(''),browse=$state(false),qty=$state(1),total=$state(),review=$state.raw(null);
   let editing=$state(false),creating=$state(false),draftLock=$state(false),draftWhispers=$state(0),composer=$state(null),createButton=$state(null);
   const recoveryKey='tenno.desk.create.pending.v1';
-  let needsCheck=$state(false);
+  let needsCheck=$state(false),toastVisible=$state(false),orderHeading=$state(null),toastTimer;
+  function clearToast(){clearTimeout(toastTimer);toastVisible=false;}
+  function showToast(){clearToast();toastVisible=true;toastTimer=setTimeout(clearToast,2400);}
   function pendingCreate(value){
     if(value)localStorage.setItem(recoveryKey,'1');
     else{try{localStorage.removeItem(recoveryKey);}catch{}}
@@ -47,7 +49,7 @@
   }
   function newOrder(){
     if(busy||loading||draftLock||needsCheck)return;
-    review=null;editing=false;note='';draftWhispers=0;creating=true;
+    clearToast();review=null;editing=false;note='';draftWhispers=0;creating=true;
   }
   async function leaveDraft(){
     const incoming=draftWhispers;
@@ -55,19 +57,24 @@
     await load(incoming?null:data.id,incoming?'':data.selected,!incoming&&!current);
     await tick();createButton?.focus();
   }
-  async function openOrderList(outcome){
-    // Confirm already reconciled a verified create. An uncertain result gets only a manual private GET.
-    if(!outcome.verified)await api.refresh();
-    let next=await api.view(null,outcome.verified?outcome.id:'',true);
-    if(!Array.isArray(next?.orders)||next.connected!==true)throw Error('Не удалось сверить ордера. Войди в WFM в основном приложении.');
-    if(!outcome.verified)pendingCreate(false);
-    if(outcome.verified&&!outcome.id){
-      const id=exactOrder(next.orders,outcome.request);
-      if(id)next=await api.view(null,id,true);
+  async function openOrderList(outcome,manualRefresh=false){
+    // Confirm already reconciled the write. Only a separate, explicit list check fetches again.
+    if(manualRefresh)await api.refresh();
+    const read=async id=>{
+      const view=await api.view(null,id,true);
+      if(!Array.isArray(view?.orders)||view.connected!==true)throw Error('Не удалось сверить ордера. Войди в WFM в основном приложении.');
+      return view;
+    };
+    let id=outcome.verified?outcome.id:'',next=await read(id);
+    if(outcome.verified){
+      if(!id){id=exactOrder(next.orders,outcome.request);if(id)next=await read(id);}
+      if(!id||next.selected!==id||!next.orders.some(o=>o.id===id&&o.visible===true))
+        throw Error('В списке пока нет однозначно подтверждённого видимого ордера.');
     }
-    revision++;data=next;review=null;editing=false;search='';browse=!next.selected;
+    pendingCreate(false);revision++;data=next;review=null;editing=false;search='';browse=!next.selected;
     qty=order?.perTrade||1;total=expected;creating=false;draftLock=false;draftWhispers=0;
-    note=outcome.verified?'WFM подтвердил публикацию.':'Ордера обновлены. Сверь список: запрос не повторялся.';
+    note=outcome.verified?'':'Ордера обновлены. Сверь список: запрос не повторялся.';
+    if(outcome.verified){showToast();await tick();orderHeading?.focus({preventScroll:true});}
   }
   let lot=$derived(order?.perTrade||1),expected=$derived(order && qty/lot*order.platinum);
   let choices=$derived(data.orders.filter(o=>browse?
@@ -152,7 +159,7 @@
     try{needsCheck=localStorage.getItem(recoveryKey)==='1';}catch{}
     const off=api.onChange(changed),timer=setInterval(()=>now=Date.now(),1000);
     void load();
-    return ()=>{off();clearInterval(timer);};
+    return ()=>{off();clearInterval(timer);clearToast();};
   });
 </script>
 <svelte:window onkeydown={e=>{if(e.key==='Escape'){e.preventDefault();if(creating)composer?.back();else if(settings)toggle();else if(review)review=null;else api.close();}}}/>
@@ -223,7 +230,7 @@
       {#if !order && current?.closed}
         <h2>{current.item}</h2><p class="verified">Ордер закрыт</p>
       {:else if order}
-        <h2 title={name(order)}>{name(order)}</h2>
+        <h2 tabindex="-1" bind:this={orderHeading} title={name(order)}>{name(order)}</h2>
         <div class="meta">{side(order)} · {order.platinum??'—'} пл. за {lot} шт. {variant(order)?' · '+variant(order):''}{order.visible===false?' · Скрыт':''}</div>
         <dl>
           <div><dt>В ордере</dt><dd>{order.quantity}</dd></div>
@@ -301,7 +308,7 @@
     </section>
    </div>
   {/if}
-  <footer><span role="status" title={note}>{creating?(draftWhispers?'Новые обращения: '+draftWhispers+' · сохранены в очереди':'Торговый стол · Ctrl+Shift+T'):needsCheck?(note||'Публикация не подтверждена. Сверь свои ордера перед новой попыткой.'):busy?'Проверяю…':note||'Команды копируются в буфер. Отправка вручную.'}</span>
+  <footer><span role="status" aria-live="polite" aria-atomic="true" title={note}>{#if toastVisible&&!creating&&!needsCheck&&!busy&&!note}<span class="desk-toast"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8 3 3 7-7"/></svg>Готово</span>{:else}{creating?(draftWhispers?'Новые обращения: '+draftWhispers+' · сохранены в очереди':'Торговый стол · Ctrl+Shift+T'):needsCheck?(note||'Публикация не подтверждена. Сверь свои ордера перед новой попыткой.'):busy?'Проверяю…':note||'Команды копируются в буфер. Отправка вручную.'}{/if}</span>
     {#if !settings && !creating}<button disabled={busy} onclick={()=>run(refreshed)}>{needsCheck?'Сверить ордера':'Обновить WFM'}</button>{/if}
   </footer>
  </main>

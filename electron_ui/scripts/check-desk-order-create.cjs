@@ -32,8 +32,9 @@ const engine={async request(command,args={}){
         summary:(args.type==='sell'?'Продажа':'Покупка')+' · Поток Прайм\nРанг '+args.rank+'\n'+args.quantity+' шт. · '+args.platinum+' пл. за 1 шт. · всего '+args.quantity*args.platinum+' пл. · виден'};
     case 'market_confirm':
       assert.equal(args.confirmed,true);if(confirmGate)await confirmGate;else await wait(100);
+      if(nextResult==='rejected')throw Error('WFM отклонил публикацию.');
       if(nextResult==='unknown')return {uncertain:true,mutation_confirmed:false,message:'Не удалось получить подтверждение WFM.'};
-      orders=[{id:'confirmed',itemId:draft.item_id,type:draft.type,platinum:draft.platinum,quantity:draft.quantity,rank:draft.rank,visible:true,name_ru:items[0].name}];
+      orders=[{id:'confirmed',itemId:draft.item_id,type:draft.type,platinum:draft.platinum,quantity:draft.quantity,rank:draft.rank,visible:nextResult!=='hidden',name_ru:items[0].name}];
       return {uncertain:false,mutation_confirmed:true,order_id:'confirmed',message:'WFM подтвердил изменение.'};
     case 'orders':if(refreshFail)throw Error('429');return true;
     default:throw Error('Unexpected fixture command '+command);
@@ -42,7 +43,7 @@ const engine={async request(command,args={}){
 const count=c=>calls.filter(v=>v.command===c).length;
 app.whenReady().then(async()=>{
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']},(_,done)=>done({cancel:true}));
-  win=new BrowserWindow({width:728,height:426,useContentSize:true,frame:false,show:false,paintWhenInitiallyHidden:true,
+  win=new BrowserWindow({width:728,height:426,useContentSize:true,frame:false,backgroundColor:'#0e1b23',show:false,paintWhenInitiallyHidden:true,
     webPreferences:{preload:path.join(native,'desk-preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false,offscreen:true}});
   const desk={win,owns:s=>s===win.webContents,dismiss:()=>{throw Error('Unexpected window dismissal');}};
   registerDesk(ipcMain,desk,engine,{writeText(){throw Error('Unexpected clipboard use');}});
@@ -146,17 +147,34 @@ app.whenReady().then(async()=>{
   assert.equal(await js(pending),'1');assert.equal(count('market_confirm'),1);
   await js("{const e=document.querySelector('.order-primary');e.click();e.click();window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));}");
   assert.equal(count('desk_preview'),before+1);assert.equal(count('market_confirm'),1);confirmGate=null;finishConfirm();
-  await until("document.body.innerText.includes('Ордер опубликован')");assert.equal(await js(pending),null);
+  await until("document.querySelector('.desk-toast')?.textContent.includes('Готово') && !!document.querySelector('.deal .primary')");assert.equal(await js(pending),null);
+  const toast=await js("(()=>{const e=document.querySelector('.desk-toast'),s=getComputedStyle(e),b=e.getBoundingClientRect();return [e.closest('[aria-live]')?.getAttribute('aria-live'),s.pointerEvents,s.borderTopWidth,s.boxShadow,b.width,b.height,b.bottom<=innerHeight];})()");
+  assert.deepEqual(toast.slice(0,4),['polite','none','0px','none']);assert.ok(toast[4]<110&&toast[5]<=28&&toast[6],JSON.stringify(toast));
+  assert.equal(await js("document.querySelector('.sheet h2[tabindex]')?.textContent"),items[0].name);
+  assert.equal(await js("document.activeElement?.textContent"),items[0].name);
+  assert.doesNotMatch(await text(),/Ордер опубликован|WFM подтвердил публикацию|К моим ордерам/);
   assert.doesNotMatch(await text(),/Всё верно/);
-  assert.equal(count('market_confirm'),1);await screenshot('03-desk-success-728x426');await click('.order-primary');
+  assert.equal(count('market_confirm'),1);await screenshot('03-desk-success-728x426');
+  await until("!document.querySelector('.desk-toast')");await screenshot('04-desk-order-728x426');
   await until("!!document.querySelector('.deal .primary')");assert.ok(calls.some(c=>c.command==='desk_view'&&c.args.order_id==='confirmed'&&c.args.manual===true));
+  const panelStyles=await js("['main.desk','.matches','.columns>.sheet','.deal'].map(k=>{const s=getComputedStyle(document.querySelector(k));return [parseFloat(s.borderTopLeftRadius),s.borderTopColor]})");
+  assert.ok(panelStyles.every(([r,c])=>r>=8&&r<=12&&c==='rgba(0, 0, 0, 0)'),JSON.stringify(panelStyles));
   available=null;await newDraft();await terms('buy');assert.equal(await js(el('.order-primary')+'.disabled'),false);
   nextResult='unknown';await click('.order-primary');await until("document.body.innerText.includes('Публикация не подтверждена')");
-  assert.equal(count('market_confirm'),2);refreshFail=true;await click('.order-primary');await until("document.body.innerText.includes('Подожди')");assert.equal(count('market_confirm'),2);
+  assert.equal(await js(el('.desk-toast')),null);assert.equal(count('market_confirm'),2);refreshFail=true;await click('.order-primary');await until("document.body.innerText.includes('Подожди')");assert.equal(count('market_confirm'),2);
   await win.reload();await until("document.body.innerText.includes('Сверь свои ордера')");assert.ok(await js(el('.desk-new')+'.disabled'));
   refreshFail=false;await click('footer button');await until("!document.querySelector('.desk-new').disabled");assert.equal(count('market_confirm'),2);
+  await newDraft();await terms('buy');nextResult='hidden';await click('.order-primary');
+  await until("document.body.innerText.includes('Не удалось открыть ордер')");assert.equal(await js(pending),'1');
+  assert.equal(await js(el('.desk-toast')),null);assert.equal(count('market_confirm'),3);
+  orders[0].visible=true;const getCount=count('orders');await click('.order-primary');
+  await until("!!document.querySelector('.desk-toast')");assert.equal(count('orders'),getCount+1);assert.equal(count('market_confirm'),3);
+  await newDraft();await terms('buy');nextResult='rejected';await click('.order-primary');
+  await until("document.body.innerText.includes('WFM отклонил публикацию.')");assert.equal(await js(el('.desk-toast')),null);
+  assert.equal(count('market_confirm'),4);await click('.order-primary');await until("!!document.querySelector('.desk-new')");
+  assert.equal(await js(pending),null);assert.equal(count('market_confirm'),4);
   connected=false;await win.reload();await newDraft();await terms('buy');assert.ok(await js(el('.order-primary')+'.disabled'));assert.match(await text(),/Войди в WFM/);
-  console.log('PASS production Windows desk: search race + keyboard, BUYS without stock, exact SELL rank/capacity, deliberate price, totals, layouts 728×426 and 560×345, one-click publication with internal preview, freeze, cancelled/blurred/reloaded preflight, ticket/quote expiry, whisper, invalidation, 429/unknown stock, no duplicate confirm, confirmed order selection, no uncertain retry + reopen/reconcile, disconnect. Offline fixture only.');
-  fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({pass:true,checks:count('desk_preview'),confirmRequests:count('market_confirm'),network:'blocked',screenshots:4}));
+  console.log('PASS production Windows desk: search race + keyboard, BUYS without stock, exact SELL rank/capacity, deliberate price, totals, layouts 728×426 and 560×345, one-click publication with internal preview, freeze, cancelled/blurred/reloaded preflight, ticket/quote expiry, whisper, invalidation, 429/unknown stock, no duplicate confirm, borderless timed toast + focused exact order, soft panels, verified but hidden order recovery, rejected confirmation, no uncertain retry + reopen/reconcile, disconnect. Offline fixture only.');
+  fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({pass:true,checks:count('desk_preview'),confirmRequests:count('market_confirm'),network:'blocked',screenshots:5}));
   app.exit(0);
 }).catch(e=>{fs.writeFileSync(path.join(output,'result.json'),JSON.stringify({pass:false,error:e.stack}));console.error(e);app.exit(1);});
