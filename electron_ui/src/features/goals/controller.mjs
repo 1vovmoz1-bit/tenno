@@ -5,6 +5,8 @@ import {createCollectionAdapter} from '../collection-crafting/adapter.mjs';
 import {ids,plan,sessionAction} from './engine.mjs';
 
 const key='tenno.goals.v1';
+const positive=n=>Number.isSafeInteger(n) && n>0 && n<=999999999;
+const currencies=['platinum','credits','endo'];
 const validBudget=n=>n===null || (Number.isSafeInteger(n) && n>=0);
 function preferences(raw) {
   if (raw===null) return {order:[...ids],paused:{},budget:null,buildId:'',masteryId:''};
@@ -12,6 +14,9 @@ function preferences(raw) {
     const p=JSON.parse(raw);
     if (Array.isArray(p.order) && p.order.length===ids.length && ids.every(id=>p.order.includes(id))
         && typeof p.masteryId==='string' && typeof p.buildId==='string' && validBudget(p.budget)
+        && (p.targetId===undefined || typeof p.targetId==='string')
+        && (p.amount===undefined || positive(p.amount)) && (p.quantity===undefined || positive(p.quantity))
+        && (p.currency===undefined || currencies.includes(p.currency))
         && p.paused && Object.keys(p.paused).every(id=>ids.includes(id))) return p;
   } catch { /* Keep the original value untouched. */ }
   throw new Error('Не удалось прочитать цели. Исходные данные сохранены.');
@@ -53,12 +58,22 @@ export function controller(storage,request) {
       const {id,done,total,unit}=goal;
       if (goal.paused) delete prefs.paused[id];
       else prefs.paused[id]={done,total,unit};
-      if (id==='money') moneyAction=goal.paused?'resume':'pause';
+      if (id==='money' && (!prefs.currency || prefs.currency==='platinum')) moneyAction=goal.paused?'resume':'pause';
     }
     if ('budget' in change) {
       if (!validBudget(change.budget)) throw new Error('Укажи целый неотрицательный лимит.');
       prefs.budget=change.budget;
     }
+    for (const key of ['amount','quantity']) if (key in change) {
+      if (!positive(change[key])) throw new Error('Введи целое число от 1 до 999 999 999.');
+      prefs[key]=change[key];
+    }
+    if ('currency' in change) {
+      if (!currencies.includes(change.currency)) throw new Error('Выбери валюту.');
+      prefs.currency=change.currency;
+    }
+    if (change.targetId) prefs.targetId=change.targetId;
+    if (prefs.targetId) args.targetId=prefs.targetId;
     let saved=[],libraryIssue=false;
     try { saved=openLibrary(storage).list(); }
     catch { libraryIssue=true; }
@@ -84,7 +99,7 @@ export function controller(storage,request) {
     const local=JSON.stringify([prefs,saved,libraryIssue,storage.getItem('tenno.collection.mastery.v1.desktop')]);
     const nextSignature=reply.versions && JSON.stringify([local,reply.versions,reply.finance,
       reply.warnings,reply.buyCommitment,reply.verified,reply.ordersExpire,reply.sourceExpires,reply.synced,
-      reply.defaultMasteryId,reply.wispId,reply.buildInvalid]);
+      reply.defaultMasteryId,reply.wispId,reply.buildInvalid,reply.balances]);
     if (!Object.keys(change).length && nextSignature && signature===nextSignature && last.expires>Date.now()/1000
         && storage.getItem(key)===raw) {
       if (base.hourly!==reply.hourly) {

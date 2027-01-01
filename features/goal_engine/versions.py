@@ -106,7 +106,7 @@ def read(engine, args, directory):
     mastery, selected = sources._targets(args)
     keys = _inputs(engine, directory)
     keys['build'] += (frozenset(selected),)
-    keys['plan'] = mastery, tuple(keys.values())
+    keys['plan'] = mastery, args.get('targetId'), tuple(keys.values())
     previous = getattr(engine, '_goal_cache', None) if known is not None else None
     current = Projections(keys)
     if previous:

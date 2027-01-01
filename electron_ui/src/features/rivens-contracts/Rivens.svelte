@@ -2,12 +2,23 @@
   import {onMount} from 'svelte';
   import ModDuoCard from '../../ModDuoCard.svelte';
   import {modFramePresentation,modPolarity,modUnverifiedRankTicks} from '../../mod-card-theme.mjs';
-  import {states,polarityName,propertyLine,instance,sample,ageLabel,shortId} from './rivens.mjs';
+  import {states,polarityName,propertyLine,instance,shortId} from './rivens.mjs';
   import RivenEditor from './RivenEditor.svelte';
 
-  let {session, imported, onImport, busy}=$props();
+  import ExplorerPeers from './ExplorerPeers.svelte';
+  import {comparable,sameBase,counts,rollDiff,pastedRoll} from './explorer.mjs';
+
+  let {session, storageError, onImport, busy}=$props();
+  let paste=$state(''),pasteError=$state('');
+  function insert(){
+    try{
+      const row=pastedRoll(paste,crypto.randomUUID());
+      session.manual.unshift(row);session.selected=row.key;
+      session.query='';paste='';pasteError='';
+    }catch(e){pasteError=e.message;}
+  }
   let editing=$state(''), now=$state(Date.now());
-  let rows=$derived([...session.manual,...imported.map(row=>session.edits[row.key] ?? instance(row))]);
+  let rows=$derived([...session.manual,...session.imported.map(row=>session.edits[row.key] ?? instance(row))]);
   let item=$derived(rows.find(row=>row.key===session.selected) ?? rows[0]);
   let fromImport=$derived(item?.key.startsWith('import-'));
   $effect(()=>{
@@ -15,10 +26,11 @@
   });
   let title=$derived(item?.weapon || item?.family || 'Мод Разлома');
   let revealed=$derived(item?.riven_state==='unveiled');
-  let comparable=$derived(revealed && item.weapon && item.attributes.length);
+  const shown=$derived(rows.filter(r=>[r.weapon,r.family,...r.attributes.map(a=>a.name)].join(' ').toLowerCase().includes(session.query.trim().toLowerCase())));
+  const changes=$derived(rollDiff(session.previous,item));
   let lines=$derived(item?.attributes.length ? item.attributes.map(propertyLine) :
     [revealed?'Нет данных о свойствах':'Свойства скрыты']);
-  let offers=$derived(item && sample(item,session.offers,now));
+
   onMount(()=>{
     const timer=setInterval(()=>now=Date.now(),60000);
     return ()=>clearInterval(timer);
@@ -26,13 +38,14 @@
 
   function save(row) {
     if(editing==='offer') {
-      session.offers=[row,...session.offers.filter(o=>o.id!==row.id)];
+      session.offers=[{...row,source:'manual'},...session.offers.filter(o=>o.id!==row.id||o.source==='wfm')];
       now=Date.now();
     } else if(editing==='edit') {
+      if(sameBase(item,row))session.previous=instance(item);
       if(fromImport) session.edits[row.key]=row;
       else session.manual=session.manual.map(old=>old.key===row.key?row:old);
     } else {
-      session.manual.unshift(row);
+      session.query='';session.manual.unshift(row);
       session.selected=row.key;
     }
     editing='';
@@ -46,8 +59,16 @@
     {#if window.tenno?.chooseInventory}
       <button onclick={onImport} disabled={busy} title="Заменить текущий инвентарь проверенным файлом JSON">Импорт инвентаря</button>
     {/if}
+    <details>
+      <summary>Вставить ролл</summary>
+      <p>Каждое поле с новой строки. Эффект укажи отдельно от знака.</p>
+      <textarea aria-label="Данные ролла" rows="8" maxlength="1600" bind:value={paste} placeholder={'Оружие: …\nТип: …\nРанг: …\nЦиклы: …\nБонус +…% Урон\nБонус +…% Мультивыстрел\nШтраф −…% Магазин'}></textarea>
+      <button disabled={!paste.trim()} onclick={insert}>Добавить вручную</button>
+      {#if pasteError}<p class="warn" role="alert">{pasteError}</p>{/if}
+    </details>
+    <input type="search" aria-label="Поиск модов Разлома" placeholder="Оружие, тип, свойство" bind:value={session.query}/>
     <div class="list">
-      {#each rows as row,i (row.key)}
+      {#each shown as row,i (row.key)}
         <button class:chosen={row.key===item.key} aria-pressed={row.key===item.key} onclick={()=>session.selected=row.key}>
           <span><b>{row.weapon || row.family || 'Мод Разлома'}</b><small>{row.uncertain?'Запись №'+(i+1):shortId(row)}</small></span>
           <small>{states[row.riven_state]}{row.cycles===null?'':' · циклы '+row.cycles}</small>
@@ -55,9 +76,11 @@
         </button>
       {/each}
     </div>
-    <p>Ручные записи и предложения хранятся до закрытия приложения.</p>
+    {#if storageError}<p class="warn" role="alert">Локальное сохранение недоступно. Изменения могут потеряться.</p>
+    {:else}<p>Ручные записи сохраняются на этом устройстве. Моды из инвентаря видны только после подтверждённого импорта в текущем сеансе.</p>{/if}
   </div>
   <div class="body">
+    {#if session.alert}<div class="peers" role="status"><strong>{session.alert}</strong><button onclick={()=>session.alert=''}>Понятно</button></div>{/if}
     {#if item}
       <div class="details">
         <div class="tenno-item-dialog frame">
@@ -93,45 +116,28 @@
           {/each}
         </div>
       </div>
-      <section class="peers">
-        <div class="bar"><h2>Публичные аналоги</h2>
-          {#if comparable}<button onclick={()=>editing='offer'}>+ Предложение</button>{/if}
-        </div>
-        {#if comparable}
-          <p>Ручной ввод · то же оружие и хотя бы одно общее свойство с тем же эффектом. Цены предложений, не продаж.</p>
-          <div class="summary">
-            <strong>Выборка · {offers.rows.length} из {session.offers.length}</strong>
-            {#if offers.range}<b>{offers.range.join('–')} пл.</b>{/if}
-            {#if offers.rows.length<3}<span>Мало данных для оценки</span>{/if}
-          </div>
-          {#each offers.rows as peer (peer.id)}
-            <details>
-              <summary>{peer.id} · {peer.price} пл. · {ageLabel(peer.age)}</summary>
-              <p><b>Совпадает</b> · {peer.matches.join(', ')}</p>
-              <p><b>Различия</b> · {peer.differences.join(' · ') || 'Нет по указанным полям'}</p>
-            </details>
-          {/each}
-        {:else}
-          <p>Для сравнения нужны раскрытый мод, оружие и хотя бы одно свойство с величиной.</p>
-        {/if}
-        {#if session.offers.length}
-          <details><summary>Все введённые предложения ({session.offers.length})</summary>
-            {#each session.offers as o (o.id)}
-              <div class="bar"><span>{o.id} · {o.weapon} · {o.price} пл.</span>
-                <button onclick={()=>session.offers=session.offers.filter(r=>r.id!==o.id)}>Убрать</button></div>
+      {#if comparable(item)}
+        <section class="peers">
+          <div class="bar"><h2>До и после</h2><button onclick={()=>session.previous=instance(item)}>Запомнить как старый</button></div>
+          {#if changes.length}
+            <p>Старый · {shortId(session.previous)} · {counts(session.previous)} · циклы {session.previous.cycles} → новый · {shortId(item)} · {counts(item)} · циклы {item.cycles}</p>
+            {#each changes as change}
+              <div class="bar"><span>{change.positive?'Бонус':'Штраф'} · {change.name}</span><strong>{change.before} → {change.after}</strong></div>
             {/each}
-          </details>
-        {/if}
+          {:else}
+            <p>Запомни старый ролл и выбери или введи новый с тем же оружием, типом и рангом.</p>
+          {/if}
+        </section>
+      {/if}
+      <section class="peers">
+        <ExplorerPeers {item} {session} {now} onManual={()=>editing='offer'}/>
       </section>
     {:else}
       <div class="empty-state"><h2>Моды Разлома</h2>
         <p>Нет данных об экземплярах. Синхронизируйте инвентарь или введите мод вручную.</p>
-        <p>Из импорта используются только проверенные снимки. Сохранённая копия инвентаря не содержит экземпляров Разлома.</p>
+        <p>Из импорта используются только проверенные снимки. Ручные записи хранятся отдельно.</p>
       </div>
     {/if}
-    <div class="limit"><strong>Контракты WFM недоступны</strong>
-      <p>В официальном API не подтверждена поддержка поиска и публикации контрактов. Автозагрузка и отправка отключены.</p>
-    </div>
   </div>
 </section>
 {#if editing}
@@ -140,11 +146,11 @@
 
 <style>
   .rivens{display:grid;grid-template-columns:clamp(195px,19vw,286px) minmax(0,1fr);gap:14px;align-items:start;padding:4px 0 24px;overflow-wrap:anywhere}
-  .rail,.details,.peers,.empty-state,.limit{background:var(--tt-panel);box-shadow:var(--tt-panel-shadow);border:1px solid var(--tt-line);padding:16px}
+  .rail,.details,.peers,.empty-state{background:var(--tt-panel);box-shadow:var(--tt-panel-shadow);border:1px solid var(--tt-line);padding:16px}
   .rail,.body,.list{display:grid;min-width:0;gap:12px}
   .rail{gap:9px}
   .list{max-height:54vh;overflow-y:auto;gap:4px}
-  .bar,.list button span,.summary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  .bar,.list button span{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
   .list button{height:auto;min-width:0;display:grid;gap:4px;text-align:left;justify-content:stretch;white-space:normal;padding:11px;background:var(--tt-well)}
   .list button.chosen{background:var(--tt-select);border-color:var(--tt-gold);box-shadow:inset 3px 0 var(--tt-gold)}
   .rivens h2,.rivens p,dl,dd{margin:0}
@@ -161,13 +167,13 @@
   .effect{display:flex;align-items:baseline;gap:14px;margin:7px 0;font-size:15px}
   .effect small{min-width:50px}
   .effect:not(.negative),.effect:not(.negative) small{color:var(--tt-jade)}
-  .peers,.limit,.empty-state{display:grid;gap:10px}
-  .summary{justify-content:start;gap:20px;font-size:14px}
-  .summary b,.limit strong,.rail strong{color:var(--tt-gold)}
+  .peers,.empty-state{display:grid;gap:10px}
+  .peers strong,.rail strong{color:var(--tt-gold)}
   details{padding:9px 0 0;border-top:1px solid var(--tt-line);font-size:14px}
   summary{cursor:pointer;color:var(--tt-heading)}
-  details p,details .bar{margin-top:7px}
-  .limit{gap:5px;background:var(--tt-well)}
+  details p{margin-top:7px}
+  .rail input,.rail textarea{box-sizing:border-box;width:100%;min-width:0;margin:6px 0}
+  .rail textarea{resize:vertical;color:var(--tt-heading);background:var(--tt-well);padding:7px;border:1px solid var(--tt-line)}
   .empty-state{padding:36px 24px}
   @media(max-width:1180px){
     .rivens{gap:9px}.details{padding:10px;grid-template-columns:232px minmax(0,1fr)}

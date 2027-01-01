@@ -88,6 +88,7 @@ class StockChanges:
     @staticmethod
     def _schema(db):
         db.execute('CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY, salt BLOB NOT NULL, anchors TEXT NOT NULL, stamp INTEGER NOT NULL, revision TEXT NOT NULL, n INTEGER NOT NULL, qty INTEGER NOT NULL, baseline INTEGER NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS balances (stamp INTEGER PRIMARY KEY, credits INTEGER, endo INTEGER, platinum INTEGER)')
         db.execute('CREATE TABLE IF NOT EXISTS stock (section TEXT, ref TEXT, rank INTEGER, charges INTEGER, qty INTEGER, PRIMARY KEY(section,ref,rank,charges)) WITHOUT ROWID')
         db.execute('CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, stamp INTEGER, ref TEXT, name TEXT, rank INTEGER, charges INTEGER, qty INTEGER, tag TEXT)')
 
@@ -139,6 +140,11 @@ class StockChanges:
                         old = {}
                         db.execute('DELETE FROM stock')
                         db.execute('DELETE FROM history')
+                        db.execute('DELETE FROM balances')
+                    balances = getattr(snapshot, 'balances', {})
+                    if balances:
+                        db.execute('INSERT INTO balances VALUES(?,?,?,?)',
+                                   (snapshot.game_sync, *(balances.get(k) for k in ('credits','endo','platinum'))))
                     n, qty = (meta[4], meta[5]) if same else (0, 0)
                     additions, writes = deque(maxlen=LIMIT), []
                     for key, value in new.items():
@@ -166,6 +172,20 @@ class StockChanges:
                 # history store must not make its sync appear unsuccessful.
                 self.status = 'error'
                 self.pending = None
+
+    def balances(self, args):
+        offset = args.get('offset')
+        if set(args) != {'action','offset'} or type(offset) is not int or not 0 <= offset < 2**31 or offset % PAGE:
+            raise ValueError('Некорректная страница валют.')
+        with self.lock:
+            if self.status not in (None, 'older') or not self.path.is_file():
+                return dict(rows=[], count=0, offset=0)
+            with closing(self._open()) as db:
+                count = db.execute('SELECT COUNT(*) FROM balances').fetchone()[0]
+                offset = min(offset, max(0, (count - 1) // PAGE * PAGE))
+                rows = db.execute('SELECT stamp,credits,endo,platinum FROM balances ORDER BY stamp DESC LIMIT ? OFFSET ?',
+                                  (PAGE, offset)).fetchall()
+                return dict(rows=rows, offset=offset, count=count)
 
     def reset(self, args, snapshot, metadata=None):
         with self.lock:

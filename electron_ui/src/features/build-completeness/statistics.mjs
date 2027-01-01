@@ -1,3 +1,4 @@
+import {combine,healthDamage} from './combat-effects.mjs';
 // Read-only projection. The caller supplies the existing slot validator and a
 // revision-pinned fact table. Quantities, ownership, prices and capacity are
 // deliberately not inputs to a theoretical loadout comparison.
@@ -10,6 +11,7 @@ export const labels={
   strength:['Сила способностей','%'],duration:['Длительность','%'],radius:['Зона поражения','%'],efficiency:['Энергоэффективность','%'],
   crit:['Шанс критического удара','%'],critMult:['Критический множитель','×'],status:['Шанс статуса','%'],
   speed:['Скорость атаки','/с'],multi:['Мультивыстрел','×'],mag:['Магазин',''],reload:['Перезарядка',' с'],
+  healthHit:['Оценка по здоровью без крита',''],statusShot:['Обычных статусов за выстрел',''],
   shot:['Выстрел без крита',''],meanShot:['Средний выстрел с критами',''],
   batteryCapacity:['Запас аккумулятора',''],rechargeDelay:['Задержка до восстановления',' с'],rechargeRate:['Восстановление заряда','/с'],
   meanHit:['Средний урон одного попадания',''],
@@ -99,6 +101,11 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
     rec.partial=part;
     rec.state=rec.terms.length?(part?'Частично · '+unknown:'Учтено'):unknown;
   }
+  if(isFrame && context.shards?.id===gear.id){
+    for(const {key,value} of context.shards.terms){
+      (bonuses[key]??=[]).push({i:null,sourceId:gear.id,label:'Багровый осколок'+(value===15?' · Тау':''),key,value});
+    }
+  }
   const speedBeforeHaste=(bonuses.speed??[]).reduce((a,t)=>a+t.value,0);
   if(modeId&&context.hasteSource&&Number.isFinite(raw.speed)){
     const h=context.hasteSource;
@@ -128,7 +135,7 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
         // Neutral 100% mod indices. Some warframes have passive rank bonuses
         // (e.g. Nidus). Do not present these as the final ability readout.
         const val=100+sum(key), after=key==='efficiency'?Math.min(175,Math.max(0,val)):Math.max(0,val);
-        row(key,100,after,undefined,'Способности · вклад модов',
+        row(key,100,after,undefined,context.shards?.id===gear.id?'Способности · моды и осколки':'Способности · вклад модов',
           key==='efficiency'&&val!==after?'До ограничения: '+format(val,'%'):'');
       }
       prime=molecularPrime(gear,data,rows,mods,context.primeChoice);
@@ -216,6 +223,19 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
           'Одно попадание','Урон × [1 + шанс крита / 100 × (крит. множитель − 1)]. Только одно обычное попадание в корпус, без мультивыстрела, комбо, статусов, цели и дистанции.');
       }
       for(const [k,b,a,t] of split)row(k,b,a,t,'Вклад типов до сочетания стихий');
+      if(ordinaryInstance&&!referenceOnly){
+        const combined=combine(Object.fromEntries(split.map(([k,,a])=>[k,a])),terms);
+        const initial=combine(raw.parts,[]);
+        if(combined){
+          for(const k of new Set([...Object.keys(initial),...Object.keys(combined)])){
+            if(!labels[k]||physical.includes(k)||!(combined[k]||initial[k]))continue;
+            rows.push({key:'combined_'+k,label:labels[k][0],unit:'',base:initial[k]??0,after:combined[k]??0,
+              terms,group:'После сочетания стихий',note:'По порядку первых модов. Встроенные стихии в конце — огонь, холод, электричество, токсин. Только учтённые эффекты.'});
+          }
+          if(context.target)row('healthHit',healthDamage(initial,context.target),healthDamage(combined,context.target),terms,
+            'Выбранная цель','Один прямой удар по здоровью. При броне между 0 и 2700 это модельная оценка, а не проверенный игровой урон. Принятый множитель: 1 − 0,9 × √(броня / 2700). Без щитов, критов и особой защиты.');
+        }else notes.push('Порядок нескольких стихий в одном слоте не подтверждён.');
+      }
       notes.push('Строки урона попадания и его типов относятся к одному попаданию без крита и мультивыстрела. Основной и радиальный урон не складываются. Урон периодических статусов, броня цели и сочетание стихий в эту сумму не входят.');
     }
     if(referenceOnly)notes.push('Только справочная база: применение модов к этому режиму не подтверждено.');
@@ -224,6 +244,10 @@ export function equipmentStats(gear,catalog,facts,canFit,attackIndex=0,context={
   if(!referenceOnly && index===0 && attack?.discreteShot===true){
     const find=k=>rows.find(r=>r.key===k), d=find('dmg'), n=find('multi'), c=find('crit'), m=find('critMult');
     if(d&&n){
+      const status=find('status');
+      if(status && [status.base,status.after,n.base,n.after].every(Number.isFinite))
+        row('statusShot',status.base*n.base/100,status.after*n.after/100,[...status.terms,...n.terms],
+          'Один выстрел','Среднее число обычных статусов, если все снаряды попали. Гарантированные эффекты оружия не включены.');
       const parts=[...d.terms,...n.terms], product=(...args)=>args.every(Number.isFinite)?args.reduce((a,b)=>a*b,1):null;
       const shot=k=>product(d[k],n[k]);
       row('shot',shot('base'),shot('after'),parts,'Один выстрел',
@@ -270,7 +294,7 @@ export function loadoutCoverage(reports){
 export function loadoutStats(equipment,catalog,facts,canFit,attackById={},scenario={}){
   const gear=list(equipment),reports=new Array(gear.length);
   const calc=(g,ctx)=>equipmentStats(g,catalog,facts,canFit,attackById[g.id],ctx);
-  for(const [i,g] of gear.entries())if(catalog.get(g.id)?.category==='Warframes')reports[i]=calc(g,{primeChoice:scenario.primeChoice});
+  for(const [i,g] of gear.entries())if(catalog.get(g.id)?.category==='Warframes')reports[i]=calc(g,{primeChoice:scenario.primeChoice,shards:scenario.shards});
   const source=hasteSource(gear,reports,facts,catalog);
   const modes=gear.map(g=>{
     if(normalized(g.id)!==fulmin||!catalog.has(g.id))return null;
@@ -281,7 +305,7 @@ export function loadoutStats(equipment,catalog,facts,canFit,attackById={},scenar
   const hasteAvailable=!source.reason&&modes.some(Boolean);
   const closeRangeAvailable=modes.includes('fulmin:semi');
   const hasteActive=hasteAvailable&&scenario.haste===true,closeRangeActive=closeRangeAvailable&&scenario.closeRange===true;
-  for(const [i,g] of gear.entries())if(!reports[i])reports[i]=calc(g,{hasteSource:hasteActive&&modes[i]?source:null,closeRange:closeRangeActive});
+  for(const [i,g] of gear.entries())if(!reports[i])reports[i]=calc(g,{target:scenario.target,hasteSource:hasteActive&&modes[i]?source:null,closeRange:closeRangeActive});
   return {reports,coverage:loadoutCoverage(reports),scenario:{hasteAvailable,hasteActive,closeRangeAvailable,closeRangeActive,
     reason:source.reason||(!hasteAvailable?'Выбери подтверждённый режим Фульмин Прайм.':'')}};
 }

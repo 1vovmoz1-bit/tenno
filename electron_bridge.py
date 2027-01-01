@@ -7,6 +7,7 @@ via the child process' stdin/stdout pipes.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone, timedelta
 import hashlib
 import json
 import os
@@ -57,6 +58,8 @@ from relic_auto import RelicAutoMonitor, is_warframe_foreground, warframe_client
 from diagnostics import log_folder, log_event
 from relic_prices import RelicPriceCache
 from inventory_prices import InventoryPriceCache
+from inventory_liquidity import liquidity
+import riven_market
 from relic_contents import get_relic_contents, requiem_market_entry
 from mod_localization import load_mod_russian, load_one_mod_russian, mod_ru_log, read_mod_ru_log, CACHE_FILE as RU_MOD_CACHE
 from order_market import PublicOrderMarket, price_guidance
@@ -125,6 +128,9 @@ def _serial_sales(method):
 class Engine:
     # A single local reserve book is shared by all requests in this backend.
     _sales_lock = threading.RLock()
+    _inventory_source = ''
+    _history_epoch = 0
+    _inventory_saved_at = ''
     _relic_revision = 0
     _relic_rewards = frozenset()
 
@@ -188,6 +194,8 @@ class Engine:
             self.snapshot = previous[0]
             self.items = previous[0].items
             self._restored_inventory = True
+            self._inventory_source = 'cache'
+            self._inventory_saved_at = previous[1]
         threading.Thread(target=self._watch_game, name='tenno-game-journal', daemon=True).start()
 
     def start_public_cache(self):
@@ -464,7 +472,10 @@ class Engine:
         with self.lock:
             return {'connected': self.trade.connected, 'username': self.trade.username,
                     'baro_reminders': self.sessions.baro_enabled,
-                    'inventory_count': len(self.items),
+                    'inventory_count': len(self.items) if self.snapshot and (
+                        self.snapshot.verified_for_trading or self._restored_inventory) else None,
+                    'inventory_source': self._inventory_source,
+                    'inventory_saved_at': self._inventory_saved_at,
                     'verified': bool(self.snapshot and self.snapshot.verified_for_trading),
                     'sell_block_reason': snapshot_issue(self),
                     'cached_inventory': bool(self.snapshot and self._restored_inventory and
@@ -557,6 +568,8 @@ class Engine:
         return {'invalidated': True, 'state': self.state()}
 
     def inventory(self, args=None):
+        if args and args.get("liquidity_only") is True:
+            return liquidity(self)
         with self.lock:
             if args and args.get('valuation_only') is True:
                 items, catalog = self.items, self.catalog
@@ -599,6 +612,8 @@ class Engine:
 
     def sessions_events(self, args):
         action = args.get('action')
+        if action == 'balance_page':
+            return self.stock_changes.balances(args)
         if action in ('stock_page', 'stock_tag'):
             return self.stock_changes.page(args, self.metadata)
         if action == 'stock_reset':
@@ -647,6 +662,11 @@ class Engine:
             # A matching offline result must not prevent recovery on a later visit.
             if local and (result['failed'] or not result['items'] or result['stale']):
                 continue
+            if args.get('craft_details') is True:
+                from features.collection_crafting.projection import craft_details
+                craft_details(self, result)
+                if cancelled and cancelled.is_set():
+                    return {'cancelled': True}
             # Category workers finish in arbitrary order. Include stock, labels,
             # recipes and freshness in the validator, not just the sync fingerprint.
             result['items'].sort(key=lambda row: row['id'])
@@ -664,6 +684,7 @@ class Engine:
         finances(self, result)
         return result
 
+    @_serial_sales
     def goal_money(self, args):
         if (not isinstance(args, dict) or set(args) != {'action'}
                 or args['action'] not in ('start', 'pause', 'resume')):
@@ -693,10 +714,18 @@ class Engine:
 
     def relic_snapshot(self, args):
         from relic_planner_v2.bridge import relic_snapshot
+        from relic_planner_v2.context import reward_context
+        if 'reward_slugs' in args:
+            slugs = args['reward_slugs']
+            if not isinstance(slugs, list) or len(slugs) > 4 or any(type(s) is not str or len(s) > 128 for s in slugs):
+                raise ValueError('Некорректные награды')
+            return reward_context(self, set(slugs), equipment=args.get('equipment') is True)
         with self.lock:
             if type(args.get('known_revision')) is int and args['known_revision'] == self._relic_revision:
                 return {'revision': self._relic_revision, 'unchanged': True}
         result = relic_snapshot(self)
+        if args.get('advice') is True:
+            result['context'] = reward_context(self, set(result['prices']), equipment=True)
         with self.lock:
             if self._relic_revision == result['revision']:
                 self._relic_rewards = frozenset(result['prices'])
@@ -790,24 +819,38 @@ class Engine:
         return {'rows': count, 'errors': errors}
 
     def import_inventory(self, args):
+        epoch = self._history_epoch
         source = Path(string(args.get('path'), 1000, 'Путь инвентаря'))
         if not source.is_file(): raise ValueError('Файл инвентаря не найден')
-        return self._accept_inventory(load_inventory_file(source), args)
+        return self._accept_inventory(load_inventory_file(source), args, scope_epoch=epoch)
 
     def sync_helper(self, args):
+        epoch = self._history_epoch
         location = str(args.get('helper_path') or '')
         helper = ensure_helper(location or None)
-        return self._accept_inventory(acquire_with_helper(helper), args)
+        return self._accept_inventory(acquire_with_helper(helper), args, source='helper', scope_epoch=epoch)
 
-    def _accept_inventory(self, snapshot, args):
+    def _accept_inventory(self, snapshot, args, *, source='file', scope_epoch=None):
         # Import time, file mtime, and a changed digest are not evidence of
         # new stock. Retain the cutoff even after a newer sync (rollback).
         with self._sales_lock, self.lock:
+            if scope_epoch is not None and scope_epoch != self._history_epoch:
+                raise ValueError('Аккаунт изменился во время получения инвентаря. Синхронизируй его заново.')
+            observer = getattr(self, 'stock_changes', None)
+            if (not snapshot.verified_for_trading and self.snapshot
+                    and (self.snapshot.verified_for_trading or self._restored_inventory)):
+                # Preserve the ledger's preview diagnostic, never replace known stock.
+                if observer is not None:
+                    observer.accept(snapshot)
+                return {'preview_ignored': True, 'rivens': [], **self._inventory_result(args)}
             cutoff = self._sales_changed_at
             dirty = (not snapshot.verified_for_trading or not snapshot.fingerprint
                      or cutoff < 0 or (cutoff > 0 and not cutoff < snapshot.game_sync <= time.time()))
             previous = (self.items, self.snapshot, getattr(self, '_restored_inventory', False),
-                        getattr(self, '_sales_dirty', False))
+                        getattr(self, '_sales_dirty', False), self._relic_revision, self._relic_rewards,
+                        self._inventory_source, self._inventory_saved_at)
+            self._inventory_source = source
+            self._inventory_saved_at = datetime.now(timezone.utc).isoformat() if snapshot.verified_for_trading else ''
             self.items = snapshot.items
             self.snapshot = snapshot
             self._restored_inventory = False
@@ -819,10 +862,11 @@ class Engine:
                 if snapshot.verified_for_trading:
                     save_last_snapshot(snapshot)
             except Exception:
-                self.items, self.snapshot, self._restored_inventory, self._sales_dirty = previous
+                (self.items, self.snapshot, self._restored_inventory, self._sales_dirty,
+                 self._relic_revision, self._relic_rewards,
+                 self._inventory_source, self._inventory_saved_at) = previous
                 raise
             self._clear_plan()
-            observer = getattr(self, 'stock_changes', None)
             if observer is not None:
                 observer.accept(snapshot)
         # One existing event; unrelated stock/reserve invalidations do not update this ledger.
@@ -1015,6 +1059,13 @@ class Engine:
         # Main process sends JWT from a warframe.market-only cookie; never to renderer.
         token = string(args.get('token'), 15000, 'Токен')
         self.trade.connect_with_token(token)
+        try:
+            self._select_history(self.trade.history_scope)
+        except Exception:
+            self.trade.disconnect()
+            self.presence.disconnect()
+            self._clear_plan()
+            raise
         self._clear_plan()
         try:
             self.presence.disconnect()
@@ -1024,10 +1075,49 @@ class Engine:
             pass  # Order authentication remains independent of presence WS.
         return self.state()
 
+    def _select_history(self, scope):
+        # The offline journal and its legacy JSON have no verified WFM identity.
+        # Never silently assign them to the first user who signs in.
+        if scope == getattr(self, '_history_scope', ''):
+            return
+        directory = CACHE_DIR / 'accounts' / scope if scope else CACHE_DIR
+        journal = TradeJournal(directory / 'history.json') if scope else TradeJournal()
+        costs = CostBasis(directory / 'costs.json') if scope else CostBasis()
+        sessions = SessionBook(directory / 'sessions_v1.json', journal, costs)
+        goals = GoalLedger(directory / 'goal_cash_v2.json')
+        with self.sessions.lock:
+            # Opening another scope must not inherit elapsed time, private
+            # history, recovery rows, pending loot attribution or profit goals.
+            old = self.sessions
+            if not old.problem and old.running_id():
+                try:
+                    old.handle({'action':'pause', 'id':old.running_id()})
+                except (OSError, ValueError):
+                    # Even if the old checkpoint is read-only, keep identities separate.
+                    send({'event':'notice','value':'Не удалось сохранить время прежней сессии. Последняя запись сохранена.'})
+            with self.lock:
+                self.sessions, self.journal, self.costs, self.goal_ledger = sessions, journal, costs, goals
+                self._history_scope, self._goal_income = scope, None
+                self.stock_changes = StockChanges(directory / 'loot_stock_v1.sqlite')
+                self._history_epoch += 1
+                if scope:
+                    if getattr(self, '_last_wfm_scope', scope) != scope:
+                        # Keep files intact, but never offer A's active stock to B.
+                        self.items, self.snapshot, self._restored_inventory = [], None, False
+                        self._inventory_source = self._inventory_saved_at = ''
+                        self._relic_revision += 1
+                        self._relic_rewards = frozenset()
+                    self._last_wfm_scope = scope
+                self._goal_cache = self._goal_orders = None
+                self.orders, self.inquiries, self.desk.rows = [], [], []
+                self.market_orders.pending = None
+                self.consumed.clear()
+
     @_serial_sales
     def logout(self, _):
         self._clear_plan()
         self.trade.disconnect()
+        self._select_history('')
         self.presence.disconnect()
         with self.lock: self.orders = []
         return self.state()
@@ -1350,10 +1440,21 @@ class Engine:
         if period not in ('1d','7d','30d','all'): raise ValueError('Неизвестный период')
         # Only successful EE.log game_trade entries belong under confirmed trades.
         # Incoming WFM inquiries and edited/closed orders must never masquerade as sales.
-        confirmed=[entry for entry in self.journal.entries if entry.get('event')=='game_trade']
-        return {'personal':personal_report(self.journal.entries,self.costs.values,period=period),
-                'history':list(reversed(confirmed[-100:])),
-                'costs':self.costs.values}
+        offset, limit = args.get('offset', 0), args.get('limit', 100)
+        if type(offset) is not int or not 0 <= offset < 2**31 or type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError('Неверная страница истории.')
+        now = datetime.now().replace(microsecond=0)
+        after = '' if period == 'all' else str(now - timedelta(days=int(period[:-1])))
+        page_only = args.get('page_only') is True
+        session = self.sessions
+        with session.lock:
+            rows, page, total, offset = session.journal.report_page(
+                after, str(now+timedelta(minutes=5)), offset, limit, details=not page_only)
+            costs = session.costs.values.copy()
+        result = {'history':page, 'history_total':total, 'offset':offset}
+        if not page_only:
+            result.update(personal=personal_report(rows, costs, period=period, today=now), costs=costs)
+        return result
 
     @_serial_sales
     def cost(self, args):
@@ -1410,6 +1511,7 @@ class Engine:
         send({'event': 'orders_changed', 'value': packet})
         return result
 
+    @_serial_sales
     def _incoming(self, whisper):
         with self.lock:
             if whisper.event_id and any(r.get('event_id') == whisper.event_id for r in self.desk.rows):
@@ -1688,7 +1790,10 @@ class Engine:
                     except Exception:
                         send({'event': 'notice', 'value': 'Не удалось проверить обращение WFM.'})
                 for trade in trades:
-                    self._record_game(trade)
+                    try:
+                        self._record_game(trade)
+                    except Exception:
+                        send({'event':'notice','value':'Не удалось записать обмен из EE.log. Проверь историю.'})
             except Exception as exc:
                 send({'event':'notice','value':'Ошибка обработки EE.log: '+str(exc)[:170]})
 
@@ -1707,7 +1812,17 @@ class Engine:
     def _record_game(self, trade):
         # Suppress the whole replay, including inventory invalidation and any
         # close suggestion. A new sale must still invalidate before fallible I/O.
-        if self.sessions.has_trade(trade):
+        try:
+            replay = self.sessions.has_trade(trade)
+        except Exception:
+            # A damaged or locked archive cannot certify a replay. The sale
+            # already happened in game: block SELL even when recording fails.
+            if trade.offered:
+                with self.lock:
+                    self._invalidate_sales()
+                send({'event': 'inventory_changed'})
+            raise
+        if replay:
             return
         if trade.offered:
             with self.lock:
@@ -1740,8 +1855,13 @@ class Engine:
         if len(trade.items) == 1 and trade.side in ('sell', 'buy'):
             item, rank = name_with_rank(name)
             names = {item}
-            if oid:
-                names.update(canonical_item(n) for n in self._item_names(candidates[0][0]))
+            # A different negotiated price must not break RU/EN item matching.
+            matching = [o for o in current if o['type'] == trade.side
+                        and item in (canonical_item(o.get('name_ru')), canonical_item(o.get('name_en')))]
+            if len({o.get('itemId') for o in matching}) == 1:
+                names.update(canonical_item(n) for n in self._item_names(matching[0]) if n)
+            elif oid:
+                names.update(canonical_item(n) for n in self._item_names(candidates[0][0]) if n)
             with self.lock:
                 requests = [r for r in self.desk.rows
                             if r['sender'].casefold() == trade.player.casefold()
@@ -1752,10 +1872,18 @@ class Engine:
                             and 0 <= time.time() - r['stamp'] <= 3600]
                 if oid:
                     requests = [r for r in requests if self.desk.matches(r, oid)]
+                if len(requests) > 1:
+                    exact = [r for r in requests if r.get('quantity') == trade.items[0][1]
+                             and r.get('price') and r['price'] * r['quantity'] == amount]
+                    if len(exact) == 1:
+                        requests = exact
+                    else:
+                        for r in requests:
+                            r['ambiguous_exchange'] = True
                 if len(requests) == 1:
                     request = requests[0]
                     already_closed = request.get('closed') or request.get('uncertain')
-                    request.update(exchange=primary, actual_total=amount, exchanged=trade.items[0][1])
+                    self.desk.record_exchange(request, primary, oid, rank, trade.items[0][1], amount)
         send({'event':'game_trade','value':{'exchange':primary,'player':trade.player,'name':name,
               'quantity':trade.items[0][1] if len(trade.items)==1 else None,'price':amount,
               'order_id':oid,'sell_block_reason':POST_TRADE_BLOCK if trade.offered else ''}})
@@ -1785,6 +1913,7 @@ class Engine:
                'price':self.price, 'price_urgent':self.price_urgent, 'prices':self.prices,'prices_start':self.prices_start, 'order_market':self.order_market,'inventory_market':self.inventory_market,'detail':self.detail,
                'relic_contents':self.relic_contents, 'mod_localization_start':self.mod_localization_start, 'mod_localization_item':self.mod_localization_item, 'mod_localization_log':self.mod_localization_log,
                'login':self.login, 'logout':self.logout, 'orders':self.orders_list,
+               'riven_search':riven_market.search,
                'market_search':lambda a:self.market_catalog.search(a),
                'market_history':lambda a:self.market_history.read(a),
                'market_book':lambda a:self.market_orders.book(a),

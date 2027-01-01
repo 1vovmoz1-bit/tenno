@@ -23,7 +23,7 @@ function costAfterBatches(total, unitCost, batches) {
 /** Targets request additional output. Only ingredients may consume the original inventory. */
 export function planCrafts(items, targets) {
   const plan = { roots: [], missing: [], credits: 0, seconds: 0, issues: [] };
-  const catalog = new Map();
+  const catalog = items instanceof Map ? items : new Map();
   const stock = new Map();
   const surplus = new Map();
   const leaves = new Map();
@@ -72,7 +72,7 @@ export function planCrafts(items, targets) {
     }
 
     // Spend original ingredient stock first. Excess output can also satisfy a later target.
-    const available = stock.get(id);
+    const available = stock.has(id) ? stock.get(id) : item.quantity;
     if (!isTarget && nonnegative(available)) {
       node.used = Math.min(required, available);
       stock.set(id, available - node.used);
@@ -121,15 +121,14 @@ export function planCrafts(items, targets) {
     return node;
   }
 
-  if (!Array.isArray(items) || !Array.isArray(targets)) {
+  if ((!Array.isArray(items) && !(items instanceof Map)) || !Array.isArray(targets)) {
     issue("", "invalid-input");
     unknownCosts();
     return plan;
   }
-  for (const item of items) {
+  if (Array.isArray(items)) for (const item of items) {
     if (!validId(item?.id)) continue;
     catalog.set(item.id, item);
-    stock.set(item.id, item.quantity);
   }
   try {
     for (const target of targets) {

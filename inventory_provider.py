@@ -6,6 +6,7 @@ in an isolated temporary directory; generated JSON and legacy cache are cleaned.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,21 @@ HELPER_FILENAME = 'warframe-api-helper.exe'
 OFFICIAL_RELEASES = 'https://github.com/Sainan/warframe-api-helper/releases/latest'
 OFFICIAL_DOWNLOAD = OFFICIAL_RELEASES + '/download/' + HELPER_FILENAME
 MAX_HELPER_BYTES = 80 * 1024 * 1024
+# SHA-256 published by GitHub for Sainan/warframe-api-helper 1.1.3 and 1.1.2, Windows asset.
+# Pin identity only. A matching file is not proof of game-policy compatibility.
+HELPER_DIGEST = '13f7a525fc1b476d261ef779c95b3a0d9e645950fffd0fbba904313bcfc24e95'
+
+
+def verify_helper(exe):
+    try:
+        if exe.stat().st_size <= MAX_HELPER_BYTES:
+            with exe.open('rb') as stream:
+                if hashlib.file_digest(stream, 'sha256').hexdigest() in (HELPER_DIGEST, '549814f2a13f6f0754fdf25a8611ba05a897ce45b66802c641a9982ae99e28fc'):
+                    return
+    except OSError:
+        pass
+    raise InventorySourceError('Не подтверждена версия helper 1.1.2 или 1.1.3. Запуск отменён. Импортируй JSON инвентаря.')
+
 
 class InventorySourceError(RuntimeError):
     pass
@@ -177,6 +193,7 @@ def install_official_helper(target_dir: str | os.PathLike, *,
             signature = check.read(2)
         if temp.stat().st_size < 20_000 or signature != b'MZ':
             raise InventorySourceError('GitHub вернул неисполняемый файл helper.')
+        verify_helper(temp)
         temp.replace(final)
         progress('Helper установлен · получаю инвентарь…')
         return final
@@ -198,6 +215,7 @@ def acquire_with_helper(helper: str | os.PathLike, *,
     exe = Path(helper).expanduser().resolve()
     if not exe.is_file() or exe.name.lower() != HELPER_FILENAME:
         raise InventorySourceError('Выбери исполняемый файл warframe-api-helper.exe.')
+    verify_helper(exe)
     progress = progress or (lambda message: None)
     with tempfile.TemporaryDirectory(prefix='tenno_trade_helper_') as tmp:
         folder = Path(tmp)

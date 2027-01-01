@@ -10,6 +10,8 @@ export function orderSummary(count, loaded = false) {
 export function inventoryEmptyText(state, pending, pageFailed, syncFailed) {
   if (pending) return 'Читаю страницу инвентаря…';
   if (pageFailed) return 'Не удалось загрузить инвентарь. Открой вкладку ещё раз.';
+  if (state.inventory_count == null && state.inventory_source === 'file' && !state.verified)
+    return 'Неполный файл. Остатки неизвестны.';
   if (!state.inventory_count) {
     if (syncFailed) return 'Синхронизация не удалась. Проверь подключение к игре и нажми «Синхронизировать» ещё раз.';
     if (!state.synced && !state.cached_inventory && !state.verified)

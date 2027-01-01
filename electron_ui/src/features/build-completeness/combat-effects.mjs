@@ -29,3 +29,36 @@ export function hasteSource(equipment,reports,facts,catalog){
     return {reason:'Сила Висп Прайм не подтверждена: проверь эффекты и ранги установленных модов.'};
   return {reason:'',id:src.g.id,value:.3*strength,strength,abilityId:reservoirs};
 }
+
+// First mod socket wins. Unmodded innate types follow Heat, Cold, Electricity,
+// Toxin. Already combined types stay independent (cw-warframe-guides, mod-adv).
+const simple=['heat','cold','electricity','toxin'];
+const pairs={cold_heat:'blast',electricity_heat:'radiation',heat_toxin:'gas',
+  cold_electricity:'magnetic',cold_toxin:'viral',electricity_toxin:'corrosive'};
+export function combine(parts,terms){
+  const first=new Map();
+  for(const term of terms){
+    if(simple.includes(term.key) && term.value>0)
+      first.set(term.key,Math.min(first.get(term.key)??Infinity,term.i));
+  }
+  if(new Set(first.values()).size!==first.size)return null;
+  const order=simple.filter(k=>parts[k]>0).sort((a,b)=>
+    (first.get(a)??100+simple.indexOf(a))-(first.get(b)??100+simple.indexOf(b)));
+  const result={...parts};
+  for(let i=0;i+1<order.length;i+=2){
+    const a=order[i],b=order[i+1],type=pairs[[a,b].sort().join('_')];
+    result[type]=(result[type]??0)+parts[a]+parts[b];
+    delete result[a];delete result[b];
+  }
+  return result;
+}
+
+// Update 36 standard enemy health only. Excludes exceptional armor curves,
+// shields, attenuation, damage over time, forced procs and weak points.
+export function healthDamage(parts,target){
+  const {armor,type,modifier}=target??{};
+  if(!parts || !Number.isFinite(armor)||armor<0||armor>2700||![-50,0,50].includes(modifier)||
+    parts.true || parts.void || parts.tau)return null;
+  const adjusted=Object.entries(parts).reduce((s,[key,n])=>s+n*(key===type?1+modifier/100:1),0);
+  return adjusted*(1-.9*Math.sqrt(armor/2700));
+}

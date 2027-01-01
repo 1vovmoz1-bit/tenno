@@ -12,6 +12,7 @@ class BridgeTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         with patch('electron_bridge.TradeJournal') as journal, patch('electron_bridge.CostBasis'), patch('electron_bridge.load_last_snapshot',return_value=None), patch('electron_bridge.threading.Thread'):
             journal.return_value.entries=[]
+            journal.return_value.report_page.return_value=([], [], 0, 0)
             self.e=Engine()
         self.item=Item(key='key',source='RawUpgrades',game_ref='/Lotus/Upgrades/Mods/Test',quantity=3,
                        rank=0,max_rank=5,tradable=True,market_id='market',slug='test_mod',name='Test Mod',

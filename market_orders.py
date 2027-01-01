@@ -117,6 +117,8 @@ class Change:
         elif self.action == 'close':
             qty = self.body['quantity']
             amount = qty // (row.get('perTrade') or 1) * row['platinum']
+            if self.actual_total and amount != self.actual_total:
+                lines.append(f'По цене WFM — {amount} пл. Закрытие не меняет цену за лот.')
             amount = self.actual_total or amount
             lines.append(f"Обмен {qty} шт. на {amount} пл. · останется {row['quantity'] - qty} шт.")
         if self.available is not None:
@@ -312,6 +314,8 @@ class MarketOrders:
                 request = next((r for r in engine.desk.rows if r['id'] == change.inquiry), None)
                 if not request or request.get('closed') or request.get('uncertain'):
                     raise ValueError('Обращение уже обработано. Проверь историю WFM.')
+                if request.get('ambiguous_exchange') and not change.exchange:
+                    raise ValueError('Несколько обращений для одного обмена. Проверь историю WFM.')
                 if request.get('exchange', '') != change.exchange:
                     raise ValueError('Данные обмена изменились. Открой обращение заново.')
                 if not engine.desk.matches(request, row['id']):

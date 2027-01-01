@@ -77,10 +77,19 @@ class Provider050Tests(unittest.TestCase):
                 (Path(kwargs['cwd'])/'inventory.json').write_text(json.dumps(full_root()))
                 (Path(kwargs['cwd'])/'lastData.dat').write_bytes(b'PRIVATE')
                 return fake
-            with patch.object(provider.sys,'platform','win32'), patch.object(provider.subprocess,'Popen',side_effect=launch):
+            with patch.object(provider,'HELPER_DIGEST',provider.hashlib.sha256(exe.read_bytes()).hexdigest()), patch.object(provider.sys,'platform','win32'), patch.object(provider.subprocess,'Popen',side_effect=launch):
                 snap=provider.acquire_with_helper(exe)
         self.assertTrue(snap.verified_for_trading)
         self.assertFalse(fake.alive)
+
+    def test_unknown_binary_cannot_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe=Path(tmp)/provider.HELPER_FILENAME
+            exe.write_bytes(b'MZ'+bytes(25000))
+            with patch.object(provider.sys,'platform','win32'), patch.object(provider.subprocess,'Popen') as launch:
+                with self.assertRaisesRegex(provider.InventorySourceError, 'Импортируй JSON'):
+                    provider.acquire_with_helper(exe)
+                launch.assert_not_called()
 
     def test_equipped_instance_is_not_sellable(self):
         root=full_root()
@@ -115,7 +124,7 @@ class Provider050Tests(unittest.TestCase):
                 if self.read_calls == 1: return self.data
                 return b''
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(provider.urllib.request, 'urlopen', return_value=Response()):
+            with patch.object(provider,'HELPER_DIGEST',provider.hashlib.sha256(Response().data).hexdigest()), patch.object(provider.urllib.request, 'urlopen', return_value=Response()):
                 exe=provider.install_official_helper(Path(tmp)/'tools')
             self.assertEqual(exe.name,'warframe-api-helper.exe')
             self.assertEqual(exe.read_bytes()[:2],b'MZ')

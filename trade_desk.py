@@ -8,7 +8,7 @@ from uuid import uuid4
 from relic_auto import _warframe_hwnd, warframe_client_bounds
 from market_stock import (_orders_for_stock, _variant, distinct_orders, inventory_variant,
                           require_snapshot, sell_capacity, variant_capacity)
-from trade_center import canonical_item
+from trade_center import canonical_item, trade_rank_matches
 
 STATES = ('waiting', 'done', 'cancelled')
 VARIANT = ('rank', 'charges', 'subtype')
@@ -159,6 +159,10 @@ def _cached_orders(engine):
         return [], str(exc)
 
 
+def _identity(order):
+    return tuple(order.get(k) for k in ('itemId', 'type', *VARIANT, 'amberStars', 'cyanStars'))
+
+
 def _candidates(request, orders):
     side = {'buy': 'sell', 'sell': 'buy'}.get(request.get('intent'))
     if not side:
@@ -175,6 +179,16 @@ def _candidates(request, orders):
     possible = [o for o in rows if _same_variant(request, o, partial=True)]
     if not possible:
         return [], 'Ранг или вариант отличается от ордера.'
+    if request.get('exchange'):
+        # Never substitute a later listing with a similar name, even on a manual refresh.
+        pinned = request.get('exchange_orders', {})
+        possible = [o for o in possible if o['id'] in pinned
+                    and _identity(o) == pinned[o['id']]]
+        if not possible:
+            return [], 'Подходящего ордера на момент обмена нет. Сверь историю WFM.'
+        if request.get('exchange_order_id'):
+            return possible, ''
+        return possible, 'Уточни ордер вручную. Проверь вариант, количество и сумму EE.log.'
     if len({o.get('itemId') for o in rows}) != 1:
         return possible, 'Название неоднозначно. Выбери ордер вручную.'
     if len(possible) != 1:
@@ -194,6 +208,12 @@ def _selection_warning(request, order, candidates):
     price = order.get('platinum')
     if type(lot) is not int or not 1 <= lot <= 6 or type(price) is not int or not 1 <= price <= 900000:
         return 'Цена или размер лота в ордере не подтверждены.'
+    if request.get('exchange'):
+        qty, amount = request['exchanged'], request['actual_total']
+        if qty > order['quantity'] or qty % lot:
+            return 'Количество из EE.log несовместимо с остатком или размером лота.'
+        if qty * price != amount * lot:
+            return f'EE.log — {amount} пл. за {qty} шт. В ордере — {price * qty // lot} пл.'
     if request.get('price') and request['price'] * lot != price:
         return f'Цена в обращении отличается. В ордере — {price} пл. за {lot} шт.'
     return ''
@@ -241,6 +261,16 @@ class TradeDesk:
             possible, _ = _candidates(request, orders)
             return any(o['id'] == order_id for o in possible)
 
+    def record_exchange(self, request, exchange, oid, rank, qty, amount):
+        """Freeze only candidates available at the time of this single-item exchange."""
+        orders, _ = _cached_orders(self.engine)
+        possible, _ = _candidates(request, orders)
+        pinned = {o['id']: _identity(o) for o in possible
+                  if (not oid or oid == o['id'])
+                  and (rank is None or trade_rank_matches(rank, o.get('rank')))}
+        request.update(exchange=exchange, exchanged=qty, actual_total=amount,
+                       exchange_orders=pinned, exchange_order_id=oid)
+
     def view(self, args):
         with self.engine.lock:
             rows = [dict(row) for row in self.rows]
@@ -256,6 +286,8 @@ class TradeDesk:
             selected = None
             if args.get('order_id') and orders:
                 selected = next((o for o in orders if o['id'] == args['order_id']), None)
+                if request and request.get('exchange') and selected not in candidates:
+                    selected = None
                 if selected is None:
                     reason = 'Выбранный ордер уже недоступен.'
             elif candidates and not reason:

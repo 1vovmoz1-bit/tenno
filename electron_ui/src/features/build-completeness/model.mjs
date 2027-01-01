@@ -1,3 +1,4 @@
+import {validSource} from './source.mjs';
 import {baseCapacity} from './equipment.mjs';
 import {capacity,evaluate} from './engine.mjs';
 import {call} from '../planning-bridge.mjs';
@@ -128,7 +129,7 @@ function checkLayout(gear,catalog) {
 }
 
 export function validate(build, catalog) {
-  if (!shape(build,['name','equipment']) || typeof build.name !== 'string'
+  if (!(shape(build,['name','equipment']) || (shape(build,['name','equipment','source']) && validSource(build.source))) || typeof build.name !== 'string'
       || !build.name.trim() || build.name.length > 80 || /[\x00-\x1f]/.test(build.name))
     throw new Error('Укажи название билда до 80 символов.');
   if (!Array.isArray(build.equipment) || !build.equipment.length || build.equipment.length > 16)
@@ -200,6 +201,7 @@ export function evaluateDraft(build,snapshot,now) {
 }
 
 function versionOf(build) {
+  if(build.source)return 3;
   return build.equipment.some(g=>g.setup || g.slots.some(s=>Object.hasOwn(s,'original'))) ? 2 : 1;
 }
 export function exportBuild(build) {
@@ -215,8 +217,8 @@ export function readDraft(text,catalog) {
     throw new Error('Нужны каталог и файл JSON до 256 КБ.');
   let value;
   try { value=JSON.parse(text); } catch { throw new Error('Ошибка в синтаксисе JSON.'); }
-  if (!shape(value,['version','build']) || ![1,2].includes(value.version))
-    throw new Error('Поддерживается только JSON Tenno Trade v1 или v2.');
+  if (!shape(value,['version','build']) || ![1,2,3].includes(value.version))
+    throw new Error('Поддерживается только JSON Tenno Trade v1, v2 или v3.');
   const build=validate(value.build);
   if (value.version!==versionOf(build)) throw new Error('Поля билда не соответствуют версии JSON.');
   return resolveBuildIds(build,indexIds(catalog.values()));

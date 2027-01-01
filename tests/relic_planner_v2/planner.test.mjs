@@ -518,3 +518,39 @@ test('explicit missing selection reads one WFCD table; rapid changes coalesce, p
   await source.select('Axi A1','prices');assert.deepEqual(prices,['Axi A1']);
   source.close();source.select('Lith Z3','table');assert.equal(reads.length,2);
 });
+
+import {masteryTargets,reason} from '../../electron_ui/src/features/relic-planner-v2/advice.mjs';
+test('identical squad uses per-option independent rolls, one owner and one trace cost',()=>{
+  const data={inventory:[{id:'Lith A1',state:'Intact',quantity:1}],traces:100,wanted:['pearl'],
+    tables:[table('Lith A1','Radiant',[['pearl',10],['blank',90]])]};
+  const run=createRelicPlanner();
+  const nobody=[];
+  for(const n of [1,2,3,4]){
+    const best=run({...data,identical:n},nobody,now).rankings.wanted[0];
+    assert.equal(best.cost,100);
+    assert.ok(Math.abs(best.wanted-(1-.9**n))<1e-10);
+    assert.ok(Math.abs(best.ducats-100*best.wanted)<1e-10);
+  }
+  assert.equal(run({...data,identical:4,traces:99},nobody,now).rankings.wanted.length,0);
+});
+test('mastery needs exact deficit and evidence, paused targets do not override wishes',()=>{
+  const item={equipment:'w',owned:1,need:2,mastery:'unmastered',built:false,group:'wisp_prime_set'};
+  const context={a:item,b:{...item,owned:2},c:{...item,built:true},d:{...item,owned:null},e:{...item,mastery:'unknown'}};
+  assert.deepEqual(masteryTargets(context),['a']);
+  assert.deepEqual(masteryTargets(context,new Map([['w','mastered']])),[]);
+  const goals={order:['mastery','wisp'],masteryId:'w',paused:{}};
+  assert.equal(reason('a',item,goals,[],new Map()),'Мастерство');
+  goals.paused.mastery={};
+  assert.equal(reason('a',item,goals,[],new Map()),'Висп');
+  goals.paused.wisp={};
+  assert.equal(reason('a',item,goals,['a'],new Map()),'Нужна');
+});
+
+test('a custom goal supersedes the default Wisp suggestion',()=>{
+  const goals={order:['wisp'],targetId:'/Lotus/Weapon',quantity:2};
+  const item={equipment:'/Lotus/Weapon',built:false,owned:0,need:1};
+  assert.equal(reason('foo',item,goals,[],new Map()),'Цель');
+  assert.equal(reason('foo',{...item,equipment:'else',group:'wisp_prime_set'},goals,[],new Map()),'');
+  assert.equal(reason('foo',{ref:'/lotus/weapon',owned:1},goals,[],new Map()),'Цель');
+  assert.equal(reason('foo',undefined,goals,[],new Map()),'');
+});

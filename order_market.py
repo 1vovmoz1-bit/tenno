@@ -85,7 +85,7 @@ def price_guidance(market, *, own_price, own_per_trade=1, side='sell'):
                        'Твоя цена близка к текущему конкурентному диапазону.')}
 
 
-def _listings(payload):
+def _listings(payload, *, item_id=None):
     data = payload.get('data') if isinstance(payload, dict) else None
     if not isinstance(data, list) or payload.get('error'):
         raise ValueError('WFM не вернул список объявлений')
@@ -123,6 +123,10 @@ def _listings(payload):
                 break
             listing[field] = value
         else:
+            if item_id and order['type']=='buy' and order.get('visible') is True and (
+                    order.get('itemId', item_id) == item_id and
+                    (order.get('subtype') is None or isinstance(order['subtype'], str))):
+                listing['_verified_bid'] = True
             entries.append((order['type'], listing))
     return entries
 
@@ -134,7 +138,7 @@ def _summarize(listings, *, variant, own_name, max_list, include_book=False, exa
         if own and own in (row['slug'].casefold(), row['name'].casefold()):
             continue
         if _variant_match(row, variant, exact=include_book or exact_variant):
-            entries[side].append(row)
+            entries[side].append({k:v for k,v in row.items() if k != '_verified_bid'} if '_verified_bid' in row else row)
     sell_online = [r for r in entries['sell'] if r['status'] in _ONLINE]
     buy_online = [r for r in entries['buy'] if r['status'] in _ONLINE]
     buying = sorted(entries['buy'], key=lambda r:(r['status'] not in _ONLINE, -r['unit_price']))
@@ -252,6 +256,26 @@ class PublicOrderMarket:
         self.ttl = ttl
         self.snapshots = SnapshotCache(clock=clock, ttl=ttl)
 
+    def _book(self, path, item_id):
+        return _listings(self.loader(BASE + path), item_id=item_id)
+
+    def online_bids(self, item_id, owner):
+        """Cache only bids with explicit visibility and identifiable counterparties."""
+        if not _IDENTIFIER.fullmatch(item_id):
+            raise ValueError('Нет достоверного идентификатора предмета WFM')
+        path = '/orders/itemId/' + item_id
+
+        checked, book, _ = self.snapshots.get(path, lambda: self._book(path, item_id))
+        rows = [r for side, r in book if side == 'buy' and r.get('_verified_bid')
+                and r['status'] in _ONLINE and r['name'] != 'Игрок WFM'
+                and r['amber_stars'] is None and r['cyan_stars'] is None]
+        # One offer per buyer and exact variant, even on duplicate API rows.
+        bids = {}
+        for r in sorted(rows, key=lambda x: -x['platinum'] / x['per_trade']):
+            if owner.casefold() not in (r['slug'].casefold(), r['name'].casefold()):
+                bids.setdefault((r['name'].casefold(), r['rank'], r['charges'], r['subtype']), r)
+        return checked, list(bids.values())
+
     def fetch(self, *, item_id='', slug='', rank=None, charges=None, subtype=None, own_name='', force=False,
               amber_stars=None, cyan_stars=None, include_book=False, allow_stale=False, exact_variant=False):
         if item_id and _IDENTIFIER.fullmatch(item_id):
@@ -261,7 +285,7 @@ class PublicOrderMarket:
         else:
             raise ValueError('Нет достоверного идентификатора предмета WFM')
         checked, rows, stale = self.snapshots.get(
-            path, lambda: _listings(self.loader(BASE + path)), force=force, allow_stale=allow_stale)
+            path, lambda: self._book(path, item_id), force=force, allow_stale=allow_stale)
         variant = {'rank': rank, 'charges': charges, 'subtype': subtype,
                    'amber_stars': amber_stars, 'cyan_stars': cyan_stars}
         result = _summarize(rows, variant=variant, own_name=own_name, max_list=12,

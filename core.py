@@ -121,6 +121,7 @@ class Snapshot:
     # Read-only session data, excluded from trade items, fingerprint and disk cache.
     rivens: list[dict] = field(default_factory=list, repr=False, compare=False)
     loot_suit_proofs: tuple[bytes, ...] = field(default=(), repr=False, compare=False)
+    balances: dict[str, int] = field(default_factory=dict, repr=False, compare=False)
 
 
 def collect_equipped_mod_ids(root: dict) -> set[str]:
@@ -397,6 +398,10 @@ def snapshot_from_root(root: dict, fingerprint: str = "", *, require_complete: b
                       progress_xp=progress, progress_known=progress_known,
                       owned_equipment=owned_equipment, collection_quantities=quantities,
                       collection_sections=sections, void_traces=traces)
+    for key, field_name in (('credits', 'RegularCredits'), ('endo', 'FusionPoints'), ('platinum', 'PremiumCredits')):
+        value = root.get(field_name)
+        if type(value) is int and 0 <= value <= 2**53 - 1:
+            result.balances[key] = value
     # Caller controls the lifetime of the original account JSON.
     return result
 

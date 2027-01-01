@@ -11,6 +11,7 @@ from uuid import uuid4
 
 from snapshot_cache import _atomic_json
 from trade_analytics import personal_report
+from trade_center import DuplicateGameTrade
 from . import loot
 from .calendar import CalendarWatcher, calendar_rows, current_settings, update_settings
 
@@ -118,6 +119,8 @@ class SessionBook:
     def has_trade(self, trade):
         with self.lock:
             primary = self._primary(trade)
+            if self.journal.contains_trade(primary) is True:
+                return True
             return any(row.get('event_id') == primary for rows in
                        (self.journal.entries, self.data['ledger']) for row in rows)
 
@@ -131,7 +134,10 @@ class SessionBook:
             current = None if self.problem else self._current(clock)
             if current:
                 details.update(session_id=current['id'], session_active=current['status'] == 'running')
-            row = self.journal.add('game_trade', event_id=primary, **details)
+            try:
+                row = self.journal.add('game_trade', event_id=primary, **details)
+            except DuplicateGameTrade:
+                return None
             data = dict(self.data, current=current)
             allocated = not self.problem and loot.match_sale(data, row)
             if current or allocated:

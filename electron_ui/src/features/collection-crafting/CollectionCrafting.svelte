@@ -1,6 +1,7 @@
 <script>
   import { categoryName, collectionName, searchCollection, craftMenu } from './labels.mjs';
   import { catalogImage } from '../../catalog-search.mjs';
+  import { deficit, ranked } from './deficit.mjs';
   import { planCrafts } from './planner.mjs';
 
   let { adapter, initialTarget = null, initialTargets = [], ontargets, onreserve } = $props();
@@ -34,6 +35,8 @@
   let mode = $state('craft');
   let status = $state('');
   let stock = $state('');
+  let sort = $state('');
+  let now = $state(Date.now()/1000);
   let limit = $state(60);
   let request = 0;
   let planPanel = $state();
@@ -44,7 +47,7 @@
     error = markError = '';
     try {
       const result = await source.load();
-      if (current === request) data = result;
+      if (current === request) {data = result; now=Date.now()/1000;}
     } catch {
       if (current === request) error = 'Не удалось загрузить коллекцию. Повтори запрос.';
     } finally {
@@ -62,7 +65,7 @@
   });
 
   function reset(id = '') {
-    query = status = stock = '';
+    query = status = stock = sort = '';
     if (id) mode = 'craft';
     limit = 60;
     selectedId = id;
@@ -97,7 +100,25 @@
   const mastered = $derived(equipment.filter(i => i.mastery.status === 'mastered').length);
   const recipes = $derived(craftMenu(byId));
   const crafting = $derived(mode === 'craft');
-  const filtered = $derived(searchCollection(crafting ? recipes : equipment, query).filter(item => {
+  // Expire only real quotes and fissures. Do not fetch a new snapshot on a clock.
+  $effect(()=>{
+    let next=Infinity;
+    for(const item of items) {
+      if(item.purchase?.expires>now)next=Math.min(next,item.purchase.expires);
+      for(const source of item.origins??[]) if(source.expires>now)next=Math.min(next,source.expires);
+    }
+    if(!Number.isFinite(next))return;
+    const timer=setTimeout(()=>now=Date.now()/1000,Math.min(2147483647,Math.max(100,next*1000-Date.now()+50)));
+    return ()=>clearTimeout(timer);
+  });
+  const ordered = $derived.by(()=>{
+    const scores=new Map();
+    const rows=ranked(crafting ? recipes : equipment,sort,byId,now,scores);
+    return {rows,scores};
+  });
+  const units={cost:' пл.',ready:' поз. не хватает',shared:' поз. вместе',chance:'%'};
+
+  const filtered = $derived(searchCollection(ordered.rows, query).filter(item => {
     if (status && item.mastery.status !== status) return false;
     const source = crafting ? item.blueprint : item;
     return !stock || (stock === 'owned' ? source?.owned === true : source?.owned === false);
@@ -108,6 +129,8 @@
   const manual = $derived(selected?.mastery.source === 'manual' ? selected.mastery.status : '');
   const single = $derived(selected?.recipe ? planCrafts(items, [{id: selected.id, quantity: 1}]) : null);
   const plan = $derived(planCrafts(items, targets));
+  const one = $derived(single && deficit(single,byId,now));
+  const all = $derived(deficit(plan,byId,now));
 
   // Compute contributions once per plan, including nested and repeated ingredients.
   const contributions = $derived.by(() => {
@@ -173,6 +196,22 @@
   </div>
 {/snippet}
 
+{#snippet shortageTotal(summary)}
+  <p class="stock-note">Не хватает · {summary.total==null?'нет полных данных':format(summary.total)+' шт.'}
+    {#if summary.total!==0} · Докупить · {summary.cost==null?'нет полной цены':format(summary.cost)+' пл.'}{/if}
+    {#if summary.shared} · В одной миссии · {summary.shared} поз.{/if}
+  </p>
+{/snippet}
+
+{#snippet acquisition(row)}
+  {#if row}
+    <small class="acquire">Докупить · {row.price==null?'цена неизвестна':format(row.price)+' пл.'}</small>
+    {#each row.sources.slice(0,2) as source}
+      <small class="acquire">{source.relic ? source.relic+' · ' : ''}{source.location}{source.rotation?' · '+source.rotation:''}{source.chance!=null?' · '+format(source.chance)+'%':''}</small>
+    {:else}<small class="acquire">Источник не подтверждён</small>{/each}
+  {/if}
+{/snippet}
+
 {#snippet issues(summary)}
   {#each summary.issues.filter(issue => issue.code !== 'unknown-stock') as issue (issue)}
     <p class="warning">{problems[issue.code] ?? 'Расчёт неполный'} · {issue.name || collectionName(byId.get(issue.id))}</p>
@@ -201,6 +240,9 @@
             {:else if node.missing > 0}Не хватает {format(node.missing)}
             {:else}Проверить{/if}
           </small>
+          {#if node.missing>0}<small>По рецепту всего −{format(one.rows.get(node.id)?.missing)}</small>
+            {@render acquisition(one.rows.get(node.id))}
+          {/if}
         </div>
         {#if node.children.length}
           {@render branch(node.children, part, depth + 1)}
@@ -238,7 +280,7 @@
       <section class="library" aria-label="Коллекция">
         <div class="line">
           <h2>{crafting ? 'Чертежи' : 'Коллекция'} <small>{filtered.length}</small></h2>
-          <button class="subtle" disabled={!(query || stock || status)} onclick={() => reset()}>Сбросить</button>
+          <button class="subtle" disabled={!(query || stock || status || sort)} onclick={() => reset()}>Сбросить</button>
         </div>
         <div class="filters">
           <label class="search">
@@ -259,12 +301,24 @@
             </select>
           </div>
         </div>
+        <div class="ordering">
+          <select aria-label="Сортировка коллекции" bind:value={sort} onchange={()=>limit=60}>
+            <option value="">По каталогу</option>
+            <option value="mastery">Сначала неосвоенные</option>
+            {#if crafting}
+              <option value="ready">Меньше недостающих позиций</option>
+              <option value="cost">Дешевле докупить</option>
+              <option value="chance">Выше лучший шанс добычи</option>
+              <option value="shared">Больше позиций в одной миссии</option>
+            {/if}
+          </select>
+        </div>
         <div class="kinds">
           {#each Object.entries(modes) as [key, label] (key)}
             <button aria-pressed={mode === key} onclick={() => {
               selectedId = selected?.id ?? '';
               mode = key;
-              status = stock = '';
+              status = stock = sort = '';
               limit = 60;
             }}>{label}</button>
           {/each}
@@ -277,7 +331,11 @@
               <span class="title">{crafting ? item.title : collectionName(item)}
                 <small class:covered={crafting ? source?.owned : item.mastery.status === 'mastered'}>
                   {categoryName(item.category)}
-                  {#if !crafting} · {labels[item.mastery.status]}{/if}
+                  {#if !crafting || sort==='mastery'} · {labels[item.mastery.status]}
+                  {:else if sort}
+                    {@const score=ordered.scores.get(item.id)}
+                    · {score==null?'—':format(score)+units[sort]}
+                  {/if}
                 </small>
               </span>
               {#if source}
@@ -341,6 +399,7 @@
                 <p class="stock-note" role="status">Синхронизируй инвентарь, чтобы уточнить остатки.</p>
               {/if}
               {@render issues(single)}
+              {@render shortageTotal(one)}
               {#if single.roots.length}
                 {@render branch(parts, selected, 0)}
                 {#if !single.roots[0].children.length && !single.issues.length}
@@ -389,6 +448,7 @@
             {/each}
             <div class="divider"></div>
             {@render issues(plan)}
+            {@render shortageTotal(all)}
             {#if missing.length}
               <h3>Не хватает</h3>
               <div class="shortages" aria-live="polite">
@@ -401,6 +461,7 @@
                     </div>
                     <progress aria-label={row.name} value={row.required - row.missing} max={row.required}></progress>
                     <small>Есть {format(row.required - row.missing)} из {format(row.required)}</small>
+                    {@render acquisition(all.rows.get(row.id))}
                     {#if sources?.size > 1}
                       <div class="shared">
                         <small>Общий компонент</small>
@@ -520,6 +581,9 @@
   input::placeholder { color: #a0b2b8 }
   select { font-size: 13px; padding: 8px 6px; width: 100% }
   .kinds { display: flex; flex: none; justify-content: space-between; gap: 5px; padding: 0 var(--gap); border-bottom: 1px solid var(--rule) }
+  .ordering {padding:0 var(--gap) 8px; min-width:0}
+  .ordering select {width:100%; min-width:0}
+  .acquire {display:block;overflow-wrap:anywhere;line-height:1.35}
   .selects.craft-filter { grid-template-columns: 1fr }
   .kinds button { flex: 1; padding: 9px 2px; font-size: clamp(12px, .99vw, 14px); color: var(--muted); border-bottom: 2px solid transparent }
   .kinds button[aria-pressed=true] { border-color: var(--gold); color: var(--gold) }

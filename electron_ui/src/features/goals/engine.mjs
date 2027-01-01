@@ -4,8 +4,8 @@ import {collectionName} from '../collection-crafting/labels.mjs';
 import {evaluate} from '../build-completeness/engine.mjs';
 import {indexIds,resolveBuildIds} from '../build-completeness/model.mjs';
 
-const titles = {money:'Заработать платину',wisp:'Собрать Висп Прайм',mastery:'Повысить мастерство',build:'Укомплектовать билд'};
-export const ids = Object.keys(titles);
+const defaults = {money:'Заработать платину',wisp:'Собрать предмет или ресурс',mastery:'Повысить мастерство',build:'Укомплектовать билд'};
+export const ids = Object.keys(defaults);
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const search = item => [item?.name_ru,item?.name_en,item?.name,...(item?.aliases || [])].filter(Boolean).join(' ');
 const label = collectionName;
@@ -23,6 +23,14 @@ export function sessionAction(hourly) {
 export function plan(data, prefs, build) {
   const items = new Map(data.items.map(item => [item.id,item]));
   const stock = new Map(data.items.map(item => [item.id,data.verified && count(item.free) ? item.free : null]));
+  const targetId = prefs.targetId || data.wispId || '';
+  const picked = items.get(targetId);
+  const currency=prefs.currency || 'platinum', earned=currency==='platinum';
+  const limit=prefs.amount ?? 500, quantity=prefs.quantity ?? 1;
+  const titles={...defaults,wisp:picked?'Собрать '+label(picked):defaults.wisp,
+    money:earned?defaults.money:currency==='credits'?'Накопить кредиты':'Накопить эндо'};
+  const choices=data.items.filter(row=>row.targetable || row.recipe || row.id===targetId)
+    .map(row=>({id:row.id,name:label(row),search:search(row)})).sort((a,b)=>a.name.localeCompare(b.name,'ru'));
   const claims = new Map();
   // A rank-0 and a rank-10 mod share an asset ID but are not interchangeable.
   const ranks = new Map();
@@ -47,7 +55,7 @@ export function plan(data, prefs, build) {
   if (count(prefs.budget) && data.buyCommitment == null) warnings.push('Сумма открытых ордеров на покупку неизвестна. Бюджет не распределён.');
   if (data.buyCommitment > 0) warnings.push('В ордерах на покупку занято '+amount(data.buyCommitment)+' пл.');
   function goal(id) {
-    const g = {id,title:titles[id],paused:id==='money'?finance.paused:!!prefs.paused[id],
+    const g = {id,title:titles[id],paused:id==='money' && earned?finance.paused:!!prefs.paused[id],
       done:null,total:null,unit:'',summary:'',actions:[]};
     function add(kind,title,detail,item,link=null,alternative=false) {
       const links=(Array.isArray(link)?link:[link]).filter(Boolean);
@@ -103,10 +111,10 @@ export function plan(data, prefs, build) {
       } else if (!item.sources?.length && !item.relics?.length && !item.conditional?.length)
         add('info',name+' · нужно '+n,'Цена и маршрут неизвестны. Проверь источники предмета.',item,farm(item),true);
     }
-    function craft(item) {
-      const result = planCrafts(data.items.map(i=>({...i,quantity:stock.get(i.id)})),[{id:item.id,quantity:1}]);
+    function craft(item,n=1) {
+      const result = planCrafts(data.items.map(i=>({...i,quantity:stock.get(i.id)})),[{id:item.id,quantity:n}]);
       const root = result.roots[0];
-      if (!root?.children.length) { routes(item,1); return; }
+      if (!root?.children.length) { routes(item,n); return; }
       const ready = !result.issues.length && !result.missing.length;
       add('craft',(ready?'Скрафтить · ':'Подготовить сборку · ')+label(item),
         [ready?'Компоненты есть. Проверь кузницу.':'Сначала собери недостающие компоненты.',
@@ -133,15 +141,25 @@ export function plan(data, prefs, build) {
       return root;
     }
     function money() {
+      if (!earned) {
+        const value=data.verified ? data.balances?.[currency] : null;
+        const done=count(value)?value:null;
+        const unit=currency==='credits'?'кр.':'эндо';
+        const summary=done===null?'Баланс неизвестен. Обнови снимок игры.':
+          done>=limit?'Нужная сумма в наличии.':'Осталось '+amount(limit-done)+' '+unit;
+        Object.assign(g,{done,total:limit,unit,summary});
+        add('info','Баланс по игровому снимку',summary,null,section('items','Открыть инвентарь'));
+        return;
+      }
       if (finance.createdAt===null) {
-        Object.assign(g,{notStarted:true,done:0,total:500,unit:'пл.',summary:'Цель ещё не начата. Прошлые обмены в прогресс не войдут.'});
+        Object.assign(g,{notStarted:true,done:0,total:limit,unit:'пл.',summary:'Цель ещё не начата. Прошлые обмены в прогресс не войдут.'});
         add('info','Начать цель','После старта учитываются только подтверждённые доходы и расходы.');
         return;
       }
       const net=finance.revenue-finance.expenses;
-      Object.assign(g,{done:net,total:500,unit:'пл.',summary:'Получено '+finance.revenue+' пл. · Потрачено '+finance.expenses+' пл.'});
-      if (net>=500) { add('info','Цель выполнена','Подтверждённый итог достиг 500 пл.',null,section('deals','Посмотреть сделки')); return; }
-      let gap=500-net;
+      Object.assign(g,{done:net,total:limit,unit:'пл.',summary:'Получено '+finance.revenue+' пл. · Потрачено '+finance.expenses+' пл.'});
+      if (net>=limit) { add('info','Цель выполнена','Подтверждённый итог достиг '+amount(limit)+' пл.',null,section('deals','Посмотреть сделки')); return; }
+      let gap=limit-net;
       for (const row of data.sales) {
         if (row.parts) {
           if (!data.verified || expired(row) || !count(row.price) || !row.price || !row.parts.length) continue;
@@ -182,9 +200,9 @@ export function plan(data, prefs, build) {
       g.actions.push(sessionAction(data.hourly));
     }
     function target(item,mastery) {
-      g.total=1;
-      if (!item) {
-        g.summary=mastery?'Выбери снаряжение из коллекции.':'Висп Прайм не найдена в локальном каталоге.';
+      g.total=mastery?1:quantity;
+      if (!item || item.choiceOnly) {
+        g.summary=mastery?'Выбери снаряжение из коллекции.':'Выбери предмет или ресурс из локального каталога.';
         add('info','Проверить коллекцию','Нужны локальные данные предмета и синхронизированный инвентарь.',null,section('collection','Открыть коллекцию'));
         return;
       }
@@ -194,10 +212,23 @@ export function plan(data, prefs, build) {
         if (g.done===1) { add('info','Мастерство подтверждено','Выбери другой предмет для прокачки.',item,masteryLink(item)); return; }
         if (g.done===null) add('info','Мастерство неизвестно','Проверь данные опыта. Владение не подтверждает освоение.',item,masteryLink(item));
       }
+      if (!mastery && (quantity>1 || !item.recipe)) {
+        const have=take(item,quantity);
+        Object.assign(g,{done:have,unit:'шт.',summary:have===null?'Свободный остаток неизвестен.':
+          have===quantity?'Нужное количество в наличии.':'Не хватает '+amount(quantity-have)+' шт.'});
+        if (have===null) add('info','Проверить остатки',g.summary,item,section('items','Открыть инвентарь'));
+        else if (have===quantity) add('info','Цель выполнена',g.summary,item,section('items','Открыть инвентарь'));
+        else {
+          conflict(item);
+          if(item.recipe) craft(item,quantity-have);
+          else routes(item,quantity-have);
+        }
+        return;
+      }
       const owned=take(item);
       if (owned===1 && !mastery) {
         g.done=1;
-        g.summary='Готовая Висп Прайм в инвентаре.';
+        g.summary=label(item)+' в инвентаре.';
         add('info','Сборка подтверждена',g.summary,item,masteryLink(item));
         return;
       }
@@ -266,15 +297,15 @@ export function plan(data, prefs, build) {
     if (!g.paused) {
       if (id==='money') money();
       if (id==='build') loadout();
-      if (id==='wisp') target(items.get(data.wispId),false);
+      if (id==='wisp') target(picked,false);
       if (id==='mastery') target(items.get(masteryId),true);
     } else {
       Object.assign(g,prefs.paused[id] || {});
-      if (id==='money') Object.assign(g,{done:finance.revenue-finance.expenses,total:500,unit:'пл.'});
+      if (id==='money' && earned) Object.assign(g,{done:finance.revenue-finance.expenses,total:limit,unit:'пл.'});
       g.summary='На паузе · ресурсы свободны';
       add('info','Продолжить цель','После возобновления план будет пересчитан по текущим данным.');
     }
     return g;
   }
-  return {goals:prefs.order.map(goal),warnings,masteryId,masteries,budget:prefs.budget};
+  return {goals:prefs.order.map(goal),warnings,masteryId,masteries,budget:prefs.budget,targetId,choices,quantity,currency,amount:limit};
 }

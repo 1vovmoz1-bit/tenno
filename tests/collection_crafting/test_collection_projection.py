@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, RLock
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 from core import snapshot_from_root
 from electron_bridge import Engine, main
@@ -34,6 +34,35 @@ def catalog():
 
 
 class CollectionProjection(unittest.TestCase):
+    def test_exact_purchase_and_route_for_recipe_only(self):
+        import time
+        from features.collection_crafting.projection import craft_details
+        engine = Engine.__new__(Engine)
+        engine.lock = RLock()
+        engine.price_cache = Mock()
+        engine.price_cache.get.return_value = dict(sell=8, timestamp=time.time())
+        engine.catalog = [dict(id='ore', slug='ore', i18n={'en': {'name':'Ore'}})]
+        root = dict(id=GUN, name_en='Test', category='Primary',
+                    recipe={'ingredients':[dict(id=ORE, quantity=2)]})
+        ore = dict(id=ORE, name_en='Ore', category='Resources')
+        data = dict(items=[root,ore])
+        drops = [dict(ref=ORE,drops=[dict(type='Ore',location='Venus/Test (Survival), Rotation B',chance=10)])]
+        with patch('item_database._cached_category',return_value=drops), patch(
+                'relic_planner_v2.bridge.relic_snapshot',return_value={}):
+            craft_details(engine,data)
+            self.assertEqual(ore['purchase']['unit'],8)
+            self.assertEqual(ore['origins'][0]['chance'],10)
+            self.assertNotIn('origins',root)
+            engine.price_cache.get.return_value['sell_per_trade']=2
+            fresh=dict(ore)
+            fresh.pop('purchase')
+            craft_details(engine,dict(items=[root,fresh]))
+            self.assertNotIn('purchase',fresh)
+
+    def test_currency_absent_is_not_zero_and_no_implicit_conversions(self):
+        snap=snapshot_from_root(dict(MiscItems=[],RegularCredits=0,FusionPoints=True,PremiumCredits='3'))
+        self.assertEqual(snap.balances,{'credits':0})
+
     def test_incomplete_offline_snapshot_can_recover_on_reopen(self):
         engine = Engine.__new__(Engine)
         incomplete = dict(items=[], failed=['Primary'], stale=[])

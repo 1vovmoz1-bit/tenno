@@ -34,3 +34,30 @@ export function homeOrdersText(connected, known, stale, loading, failed) {
   if(failed) return 'Не удалось получить ордера с WFM. Нажми «Обновить», чтобы попробовать снова.';
   return 'Ордера ещё не загружены';
 }
+
+// Last successful local read and game snapshot time have different meanings.
+// Use only the backend's trust decision for trading.
+export function inventoryStatus(state, failed, syncError, minute) {
+  const step = homeStep(state, failed);
+  const known = state.verified || state.cached_inventory;
+  const source = state.cached_inventory ? 'Кэш' : state.inventory_source === 'file' ? 'Файл JSON'
+    : state.inventory_source === 'helper' ? 'Warframe · helper' : '';
+  const saved = Date.parse(state.inventory_saved_at);
+  const when = Number.isFinite(saved) ? new Date(saved).toLocaleString('ru-RU',
+    {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
+  const summary = [source, known ? 'Загружено ' + when : ''].filter(Boolean).join(' · ');
+  if (syncError) {
+    const reason = /код helper: 3\)/.test(syncError)
+      ? 'Код 3. Helper не получил авторизацию игры. Заверши вход в Warframe и повтори.'
+      : String(syncError).slice(0, 220);
+    return {tone:'warn', title:known ? 'Предыдущий снимок' : 'Нет подтверждённых данных',
+      detail:[summary, reason].filter(Boolean).join(' · ')};
+  }
+  if (!source) return step;
+  if (!known) return {...step, title:source+' · Неполные данные'};
+  const stamp = Date.parse(String(state.synced).replace(' ', 'T').replace(' UTC','Z'));
+  const expired = Number.isFinite(stamp) && minute - stamp / 60000 >= 1440;
+  if (step.tone === 'ready' && expired)
+    return {...step, tone:'warn', title:summary, detail:'Снимку больше суток. Повтори синхронизацию.'};
+  return {...step, title:summary, detail:step.tone === 'ready' ? 'Проверено · В игре '+step.detail : step.detail};
+}

@@ -25,7 +25,8 @@ class HelperFailureTests(unittest.TestCase):
                 path.write_text(payload, encoding='utf8')
             return Mock(poll=Mock(return_value=code))
 
-        with (patch.object(provider.sys, 'platform', 'win32'),
+        with (patch.object(provider, 'HELPER_DIGEST', provider.hashlib.sha256(b'MZ').hexdigest()),
+              patch.object(provider.sys, 'platform', 'win32'),
               patch.object(provider.subprocess, 'Popen', side_effect=launch)):
             if engine is None:
                 return provider.acquire_with_helper(self.exe, timeout=1)

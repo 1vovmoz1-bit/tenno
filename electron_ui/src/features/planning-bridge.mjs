@@ -56,7 +56,7 @@ export function collectionReader(send = call) {
       const previous = cachedCollection;
       try {
         const reply = await send('collection_snapshot', {
-          planner:true, request, known:previous?.version
+          planner:true, request, craft_details:true, known:previous?.version
         });
         if (request !== active || reply.cancelled) throw new DOMException('Cancelled', 'AbortError');
         return cachedCollection = reply.unchanged ? previous : reply;

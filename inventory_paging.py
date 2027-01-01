@@ -76,7 +76,8 @@ def _valuation(items, metadata):
     return dict(totalItems=total, totalUnits=units, pricedItems=priced, unpricedItems=total-priced,
                 value=floor(value*100+0.5)/100,
                 top=[dict(**inventory_names(i, metadata), quantity=i.quantity, price=i.sell_unit,
-                          value=v, category=item_category(i)) for i, v in best],
+                          value=v, category=item_category(i), id=i.key, asset=i.game_ref,
+                          rank=i.rank, charges=i.charges) for i, v in best],
                 byCategory=sorted(groups.values(), key=lambda g: (-g['value'], g['category'])))
 
 
@@ -128,7 +129,7 @@ class InventoryValuation:
             else:
                 prices.append(None)
 
-        signature = _digest(["online-asks-v2", stock, keys, prices, reference_stamps])
+        signature = _digest(["online-asks-v3", [i.key for i in items], stock, keys, prices, reference_stamps])
         result = self.saved.get('result')
         labels = self._labels(items, metadata, prices)
         if (signature == self.saved.get('signature') and isinstance(result, dict)
