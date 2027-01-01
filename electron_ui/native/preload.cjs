@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('tenno',Object.freeze({
   health:()=>ipcRenderer.invoke('health'),
   test:()=>ipcRenderer.invoke('test-notification'),
   call:(command,args={})=>ipcRenderer.invoke('api-call',command,args),
+  gameSource:enabled=>ipcRenderer.invoke('game-source',enabled),
+  rivenImage:pair=>ipcRenderer.invoke('riven-image',pair),
   chooseInventory:()=>ipcRenderer.invoke('choose-inventory'),
   login:()=>ipcRenderer.invoke('login-market'),
   logout:()=>ipcRenderer.invoke('logout-market'),

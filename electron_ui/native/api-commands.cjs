@@ -10,7 +10,7 @@ const API=new Set([
   'build_snapshot','build_validate','build_catalog','goal_snapshot','goal_money',
   'orders','riven_search','market_search','market_history','market_book','market_preview','market_confirm',
   'plan','publish_prepared','stats','cost_set','market_week','world',
-  'auto','wfm_status','relic_scan','relic_roi','relic_auto'
+  'relic_notes','game_settings','riven_ocr','auto','wfm_status','relic_scan','relic_roi','relic_auto'
 ]);
 async function forwardApiCall(engine,command,args){
   if(!API.has(command))return {ok:false,error:'Команда недоступна'};

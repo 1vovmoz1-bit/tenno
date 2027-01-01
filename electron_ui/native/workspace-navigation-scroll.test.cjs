@@ -183,3 +183,28 @@ test('exchange shortcut stops after the user leaves the orders destination', asy
   assert.equal(picked,0);
   assert.equal(reviews,0);
 });
+
+test('exact trade stays inline, previews once and consumes ticket only on confirmation', async () => {
+  const calls=[];
+  const expected={id:'match',quantity:5,type:'buy'};
+  const context={
+    busy:'', staleOrdersWarning:'', $state:{snapshot:x=>x},
+    closeSuggestion:{id:'match',quantity:2,evidence:{exchange:'success',price:40,quick_order:expected}},
+    request:async(command,args)=>{calls.push({command,args});return {ticket:'one'};},
+    applyMarketResult:()=>{}
+  };
+  attachHandler(context,'reviewExchange','async function autoSwitch');
+  await context.reviewExchange();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].command,'market_preview');
+  assert.equal(calls[0].args.expected,expected);
+  assert.equal(calls[0].args.actual_total,40);
+  assert.equal(calls[0].args.exchange,'success');
+  assert.equal(calls[0].args.desk,true);
+  await context.reviewExchange();
+  await context.reviewExchange();
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].command,'market_confirm');
+  assert.equal(calls[1].args.confirmed,true);
+  assert.equal(calls[1].args.ticket,'one');
+});

@@ -40,7 +40,7 @@ export function homeOrdersText(connected, known, stale, loading, failed) {
 export function inventoryStatus(state, failed, syncError, minute) {
   const step = homeStep(state, failed);
   const known = state.verified || state.cached_inventory;
-  const source = state.cached_inventory ? 'Кэш' : state.inventory_source === 'file' ? 'Файл JSON'
+  const source = state.cached_inventory ? 'Кэш' : state.inventory_source === 'events' ? 'JSON · события' : state.inventory_source === 'file' ? 'Файл JSON'
     : state.inventory_source === 'helper' ? 'Warframe · helper' : '';
   const saved = Date.parse(state.inventory_saved_at);
   const when = Number.isFinite(saved) ? new Date(saved).toLocaleString('ru-RU',

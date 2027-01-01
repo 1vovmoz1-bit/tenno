@@ -25,19 +25,69 @@ h1{font:600 21px/1.15 'Noto Serif Display',Georgia,serif;color:#f6dfb7;margin:0;
 .highlight img{width:25px;height:25px;object-fit:contain}
 .highlight strong{color:#eec386;font:700 25px/1 'Segoe UI',sans-serif}
 footer{color:#b4c8c3;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tips{display:flex;flex:1;min-height:0;gap:6px;pointer-events:none}
+#tips.selection{flex-direction:column;gap:3px}
+#tips section{background:#0c2027bb;border-radius:8px;display:grid;flex:1;min-width:0;min-height:0;padding:5px 8px;align-content:space-evenly}
+#tips b,#tips small,#tips span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+#tips b{color:#f6dfb7}
+#tips small{color:var(--muted);font-size:12px}
+#tips span{color:#e5f3ed;line-height:1.2}
+#tips .stat{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;max-height:2.4em}
+#tips.selection section{padding:2px 8px}
+#tips.selection span{font-size:12px;color:#a6e9d8}
 </style></head><body><main>
-<header><span class="brand">✧ TENNO TRADE · СПРАВОЧНИК</span><span id="kind" class="badge"></span></header>
+<header><span class="brand" id="brand">✧ TENNO TRADE · СПРАВОЧНИК</span><span id="kind" class="badge"></span></header>
 <h1 id="name"></h1><div class="summary" id="summary"></div>
-<div class="grid">
+<div class="grid" id="resource">
  <div class="cell"><small id="label-a">ЛОКАЦИЯ</small><strong id="field-a">—</strong></div>
  <div class="cell"><small id="label-b">ГДЕ ИСКАТЬ</small><strong id="field-b">—</strong></div>
  <div class="cell"><small id="label-c">УСЛОВИЯ</small><strong id="field-c">—</strong></div>
  <div class="cell"><small id="label-d">ИНСТРУМЕНТ</small><strong id="field-d">—</strong><div class="highlight" id="money" hidden><img id="icon" alt=""><strong id="price">—</strong></div></div>
-</div><footer id="footer">Справочные данные WFCD · проверь игровую локацию</footer>
+</div>
+<div id="tips" hidden></div>
+<footer id="footer">Справочные данные WFCD · проверь игровую локацию</footer>
 </main><script>
 const t=(id,value)=>{document.getElementById(id).textContent=String(value||'Не указано').slice(0,130)};
 window.tradeOverlay.onGameInfo(data=>{
+ if(!data)return;
+ const tips=document.getElementById('tips');
+ const resource=data.kind==='resource';
+ for(const id of ['name','summary','resource'])document.getElementById(id).hidden=!resource;
+ tips.hidden=resource;
+ if(!resource){
+   const riven=data.kind==='riven';
+   tips.className=data.kind;
+   tips.replaceChildren();
+   t('brand',riven?'✧ TENNO TRADE · РАЗЛОМ':'✧ TENNO TRADE · ВЫБОР');
+   t('kind',riven?'OCR':'НАГРАДЫ');
+   t('footer',riven?'Сверь значения с игрой · без сохранения':'По запасам · доступность в текущей миссии не проверена');
+   const entries=riven?data.cards:data.rows;
+   entries.forEach((row,i)=>{
+     const section=document.createElement('section');
+     function line(tag,text,style=''){
+       const node=document.createElement(tag);
+       node.className=style;
+       node.textContent=text;
+       section.append(node);
+     }
+     if(riven){
+       const title=entries.length===1?'Мод':i?'Новый':'Старый';
+       line('b',title+' · '+(row.weapon||'—'));
+       line('small','Ранг '+(row.rank??'—')+' · Циклы '+(row.cycles??'—'));
+       for(const a of row.attributes){
+         const value=a.value.toLocaleString('ru-RU',{signDisplay:'exceptZero',maximumFractionDigits:3});
+         line('span',value+a.unit+' '+a.name,'stat');
+       }
+     }else{
+       line('b',row.label);
+       line('span',row.value,'stat');
+     }
+     tips.append(section);
+   });
+   return;
+ }
  if(data?.kind==='resource'){
+   t('brand','✧ TENNO TRADE · СПРАВОЧНИК');
    t('kind',data.category==='Fish'?'РЫБАЛКА':'ДОБЫЧА');
    t('name',data.name);
    const summary=data.category==='Fish'?'Рыба · условия ловли':'Руда и минералы · место добычи';

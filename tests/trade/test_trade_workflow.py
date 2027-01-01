@@ -219,3 +219,25 @@ class WorkflowTests(TestCase):
         self.assertIn('24 пл.', review['summary'])
         self.assertIn('22 пл.', review['summary'])
         self.assertFalse(self.market.writes)
+
+    def test_mixed_trade_cannot_be_manually_bound_to_a_pure_wfm_sale(self):
+        mixed = replace(self.game, received=(('Different item',1),))
+        self.engine._record_game(mixed)
+        request = self.engine.desk.rows[0]
+        self.assertFalse(request.get('exchange'))
+        value, = [c.args[0]['value'] for c in self.events.call_args_list if c.args[0]['event']=='game_trade']
+        self.assertIsNone(value['quick_order'])
+        # Even a stale/misbound request cannot launder the mixed exchange.
+        self.engine.desk.record_exchange(request, mixed.event_id, 'mine', 0, 2, 24)
+        with self.assertRaises(ValueError):
+            self.review(exchange=mixed.event_id)
+        self.assertFalse(self.market.writes)
+
+    def test_inline_review_payload_never_mutates_on_receipt(self):
+        args = self.main_args(self.game)
+        value, = [c.args[0]['value'] for c in self.events.call_args_list if c.args[0]['event']=='game_trade']
+        self.assertEqual(value['offered'],list(self.game.offered))
+        self.assertEqual(value['received_platinum'],24)
+        review = self.engine.dispatch('market_preview',dict(args,desk=True,expected=value['quick_order']))
+        self.assertIn('останется 3',review['summary'])
+        self.assertEqual(self.market.writes,[])

@@ -22,6 +22,10 @@ function createDesk({BrowserWindow,engine,screen,dev,onError,blocked,beforeShow,
     toDip:bounds=>screen.screenToDipRect(null,bounds),
     load:win=>dev?win.loadURL('http://127.0.0.1:5173/trade-desk.html'):
       win.loadFile(path.join(__dirname,'..','dist','trade-desk.html')),onError});
+  desk.openInquiry=id=>{
+    desk.initialInquiry=id;
+    return desk.toggle();
+  };
   desk.dismiss=async()=>{
     const win=desk.win;
     if(!win || !win.isFocused()){desk.close();return;}
@@ -46,7 +50,12 @@ function registerDesk(ipc,desk,engine,clipboard){
     if(!desk.owns(event.sender))throw new Error('Нет доступа');
     return action(...args);
   });
-  handle('view',(id,order_id,manual)=>engine.request('desk_view',{id,order_id,manual}));
+  handle('view',(id,order_id,manual)=>{
+    // The hotkey belongs to the displayed banner, even if a newer row arrived.
+    if(!id&&!manual&&!order_id&&desk.initialInquiry)id=desk.initialInquiry;
+    desk.initialInquiry=null;
+    return engine.request('desk_view',{id,order_id,manual});
+  });
   handle('search',args=>{
     const {query='',category='all',offset=0,limit=8,force=false}=object(args,['query','category','offset','limit','force']);
     if('force' in args&&typeof args.force!=='boolean')throw new Error('Некорректный режим обновления WFM.');

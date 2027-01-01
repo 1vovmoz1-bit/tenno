@@ -4,6 +4,7 @@
   import {modFramePresentation,modPolarity,modUnverifiedRankTicks} from '../../mod-card-theme.mjs';
   import {states,polarityName,propertyLine,instance,shortId} from './rivens.mjs';
   import RivenEditor from './RivenEditor.svelte';
+  import RivenComparison from './RivenComparison.svelte';
 
   import ExplorerPeers from './ExplorerPeers.svelte';
   import {comparable,sameBase,counts,rollDiff,pastedRoll} from './explorer.mjs';
@@ -80,6 +81,7 @@
     {:else}<p>Ручные записи сохраняются на этом устройстве. Моды из инвентаря видны только после подтверждённого импорта в текущем сеансе.</p>{/if}
   </div>
   <div class="body">
+    <RivenComparison/>
     {#if session.alert}<div class="peers" role="status"><strong>{session.alert}</strong><button onclick={()=>session.alert=''}>Понятно</button></div>{/if}
     {#if item}
       <div class="details">

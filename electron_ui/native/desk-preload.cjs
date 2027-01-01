@@ -12,7 +12,7 @@ contextBridge.exposeInMainWorld('tradeDesk',Object.freeze({
   copy:text=>ipcRenderer.invoke('desk-copy',text),
   close:()=>ipcRenderer.invoke('desk-close'),
   onChange:fn=>{
-    const listener=(_,event)=>fn(event);
+    const listener=(_,event,id)=>fn(event,id);
     ipcRenderer.on('desk-change',listener);
     return ()=>ipcRenderer.removeListener('desk-change',listener);
   }

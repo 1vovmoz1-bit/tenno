@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import RelicNotes from './RelicNotes.svelte';
   import StockChanges from './StockChanges.svelte';
   import { call } from '../planning-bridge.mjs';
 
@@ -218,6 +219,7 @@
       {/if}
     </div>
 
+    <RelicNotes />
     <StockChanges />
 
     {#if !session}

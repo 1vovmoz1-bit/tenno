@@ -128,6 +128,37 @@ class RewardOpeningTests(unittest.TestCase):
                 self.assertTrue(scanner.events.empty())
                 scanner.stop()
 
+    def test_event_hint_expiration_or_close_during_scene_guard_never_starts_overlay(self):
+        for close in (False, True):
+            with self.subTest(closed=close):
+                frame, _ = reward_frame(count=1)
+                clock = [100.0]
+                scanner = monitor(lambda:frame, reader=lambda *_:self.fail('stale opening read'))
+                scanner.event_driven = True
+                scanner.now = lambda:clock[0]
+                scanner.game_signal(True)
+                frame.info.update(game_epoch=scanner._signal_epoch,game_signal_at=clock[0])
+                def delayed_guard(_):
+                    if close:
+                        scanner.game_signal(False)
+                    else:
+                        clock[0] += 3
+                    return False
+                scanner.scene_guard = delayed_guard
+                self.addCleanup(scanner.stop)
+                self.assertFalse(scanner._scan('log', frame=frame, visual_confirmed=True))
+                self.assertTrue(scanner.events.empty())
+                self.assertFalse(scanner._reward_active)
+
+    def test_manual_shortcut_still_works_with_event_driver_and_no_hint(self):
+        frame, _ = reward_frame(count=1)
+        scanner = monitor(lambda:frame, reader=lambda *_:[RewardMatch('', 'Item', 'one')])
+        self.addCleanup(scanner.stop)
+        scanner.event_driven = True
+        self.assertEqual(scanner.scan_manual()['phase'],'complete')
+        self.assertEqual(scanner.events.get_nowait()[0],'relic_auto_started')
+        self.assertEqual(scanner.events.get_nowait()[0],'relic_auto_detected')
+
     def test_capture_uses_same_physical_bbox_on_offset_monitor_and_rechecks_focus(self):
         bounds = dict(x=-2400, y=183, width=1920, height=1080)
         frame = Image.new('RGB', (1920, 1080))

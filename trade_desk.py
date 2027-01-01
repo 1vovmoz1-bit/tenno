@@ -277,14 +277,16 @@ class TradeDesk:
             request = None
             if rows and args.get('manual') is not True:
                 request = next((r for r in rows if r['id'] == args.get('id')), None)
-                if not request:
+                if not request and not args.get('id'):
                     request = next((r for r in rows if r['status'] == 'waiting'), rows[0])
             orders, reason = _cached_orders(self.engine)
             candidates = []
             if request and orders:
                 candidates, reason = _candidates(request, orders)
             selected = None
-            if args.get('order_id') and orders:
+            if args.get('id') and not request and args.get('manual') is not True:
+                reason = 'Обращение уже недоступно. Выбери другое в очереди.'
+            elif args.get('order_id') and orders:
                 selected = next((o for o in orders if o['id'] == args['order_id']), None)
                 if request and request.get('exchange') and selected not in candidates:
                     selected = None
