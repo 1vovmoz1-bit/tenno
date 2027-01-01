@@ -1299,7 +1299,13 @@
     {#if page==='Обзор'}
       <header class="wukong-hero" aria-label="Торговый центр Tenno Trade">
         <div class="hero-art" aria-hidden="true"><img class="hero-warrior" src="./wukong/hero/wukong-hero.webp" alt=""/><span class="hero-ornament"></span></div>
-        <div class="hero-copy"><h1>Торговый центр</h1><div class="hero-line" aria-hidden="true"></div></div>
+        <div class="hero-copy"><h1>Торговый центр</h1>
+          <button class="tt-open-market" onclick={()=>choosePage('market','',{focus:'market-search'})}>
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="8" cy="8" r="5.2"/><path d="m12 12 5 5"/></svg>
+            Найти цену на рынке
+          </button>
+          <div class="hero-line" aria-hidden="true"></div>
+        </div>
       <div class="command-stats" aria-label="Основные показатели торговли">
         <button class="command-stat stat-inventory" onclick={()=>choosePage('items')} title="Открыть инвентарь">
           <span class="stat-icon-wrap" aria-hidden="true"><img src="./wukong/ui/stat-inventory.svg" alt=""/></span>
@@ -1351,8 +1357,8 @@
                     onclick={()=>clickOverviewOrder(o)} ondblclick={()=>showOverviewOrder(o)}
                     onkeydown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showOverviewOrder(o);}}}>
                   <td class="order-name" title={orderLabel(o)}>{orderLabel(o)}</td><td><span class:buy={o.type==='buy'} class="order-type">{orderSide(o)}</span></td><td>{o.quantity??'—'}</td><td class="gold-number"><span class="plat-inline">{#if platinumText(o.platinum)}<img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(o.platinum)}</span>{:else}<span>—</span>{/if}</span></td><td><span class:disabled={o.visible===false} class="order-badge">{o.visible===false?'Скрыт':'Активен'}</span></td>
-                  <td><button class="mini-order" aria-label={'Открыть ордер: '+orderLabel(o)} title={overviewOrderOpen?'Показать ордер':'Дважды нажми для открытия'}
-                    onclick={e=>{e.stopPropagation();clickOverviewOrder(o);}}
+                  <td><button class="mini-order" aria-label={'Открыть ордер: '+orderLabel(o)} title="Показать ордер"
+                    onclick={e=>{e.stopPropagation();showOverviewOrder(o);}}
                     ondblclick={e=>{e.stopPropagation();showOverviewOrder(o);}}
                     ><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 13 13 3M5 3h8v8"/></svg></button></td>
                 </tr>
@@ -1587,7 +1593,7 @@
           {#await import('./MarketTerminal.svelte')}
             <p role="status">Загружаю…</p>
           {:then screen}
-            <screen.default {state} {busy} historyMode={tradeMode==='history'} initialTarget={goalLink?.route==='market' ? goalLink : null} onresult={applyMarketResult}/>
+            <screen.default {state} {busy} focusSearch={goalLink?.focus==='market-search'} historyMode={tradeMode==='history'} initialTarget={goalLink?.route==='market' ? goalLink : null} onresult={applyMarketResult}/>
           {:catch}
             <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
           {/await}
