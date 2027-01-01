@@ -1,19 +1,17 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{--gold:#efcd8f;--line:#b29560}
+:root{--gold:#efcd8f;--line:transparent}
 *{box-sizing:border-box}
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}
 body{padding:5px;color:#e9e6dd;font:13px/1.3 'Segoe UI Variable','Segoe UI',sans-serif}
-.panel{width:100%;height:100%;padding:10px 16px 11px;border:1px solid var(--line);border-radius:3px;
+.panel{width:100%;height:100%;padding:10px 16px 11px;border:1px solid var(--line);border-radius:14px;
   background:url("../dist/wukong/archive/grain.svg") 0 0/94px 94px repeat,
-    linear-gradient(108deg,#73604144,transparent 30%,#0b141934 65%,#263a3a80),
-    linear-gradient(#1b3133f7,#0d2023f7 65%,#091619fa);
-  box-shadow:inset 0 1px #e8d4a638,inset 0 -2px #030a0c,inset 0 0 0 3px #0e1a1bd9,inset 0 0 0 4px #aa915334,0 3px 7px #0008;
+    linear-gradient(118deg,#253b3ded,#182d32f5 54%,#10232bf8);
+  box-shadow:0 6px 16px -6px #020c11c4,inset 0 1px #f1f9f40d;
   display:flex;flex-direction:column;gap:7px}
 .header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-bottom:8px;
-  background:url("../dist/wukong/archive/inlay.svg") 52% 0/72px auto no-repeat,
-    linear-gradient(90deg,#93733a,#edcd91 36%,#79643c 63%,#b9995c) bottom/100% 1px no-repeat}
+  background:linear-gradient(90deg,#b6d2c721,transparent) bottom/100% 1px no-repeat}
 .brand{font:700 14px/1 'Noto Serif Display',Georgia,serif;letter-spacing:.07em;color:var(--gold)}
 .source{font:10px/1.1 'Segoe UI',sans-serif;color:#bbcec9;letter-spacing:.07em}
 .mid{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:30px}
@@ -27,7 +25,6 @@ body{padding:5px;color:#e9e6dd;font:13px/1.3 'Segoe UI Variable','Segoe UI',sans
 .variant{font-size:12px;color:#bbcec9}
 .unit{font-size:12px;font-weight:400}
 .footer{color:#9fc6be;font-size:10px;letter-spacing:.04em}
-@media(max-width:405px){.header{background-size:0,100% 1px}}
 [hidden]{display:none!important}
 </style></head>
 <body><div class="panel">

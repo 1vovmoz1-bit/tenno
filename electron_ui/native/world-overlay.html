@@ -15,20 +15,18 @@ body{
    and footer across all visible rows, including on short work areas. */
 .panel{
   max-height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:6px;
-  padding:9px 13px 8px;border:1px solid #bd9760;border-radius:4px;
-  background:url("../dist/wukong/archive/diadem.svg") center -3px/120px auto no-repeat,
-    var(--grain),linear-gradient(108deg,#73604144,transparent 30%,#0b141934 65%,#263a3a80),
-    linear-gradient(#1b3133f7,#0d2023f7 65%,#091619fa);
-  box-shadow:inset 0 1px #e8d4a638,inset 0 -2px #030a0c,inset 0 0 0 3px #0e1a1bd9,inset 0 0 0 4px #aa915334,0 3px 7px #0008;
+  padding:9px 13px 8px;border:1px solid transparent;border-radius:14px;
+  background:var(--grain),linear-gradient(118deg,#253b3ded,#182d32f5 54%,#10232bf8);
+  box-shadow:0 6px 16px -6px #020c11c4,inset 0 1px #f1f9f40d;
 }
 header,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
 h1{margin:0;font:normal 21px/28px Georgia,serif;color:#f8dfac}
 header span{font:12px Georgia,serif;color:var(--gold);letter-spacing:.13em}
 .cycles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
 .cycle{
-  padding:6px 9px;border:1px solid #75674e;
-  background:var(--grain),linear-gradient(115deg,#284844,#112529);
-  box-shadow:inset 0 1px #edd29833,inset 0 -1px #0008;
+  padding:6px 9px;border:1px solid transparent;border-radius:9px;
+  background:#0c2027bb;
+  box-shadow:inset 0 1px #e2ecd50b;
 }
 .cycle strong,.cycle span,.cycle time,.place strong,.place span,.fissure time{
   display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
@@ -41,7 +39,7 @@ section{display:grid;grid-template-rows:auto minmax(0,1fr)}
   display:grid;grid-template-columns:86px minmax(0,1fr) 70px 96px;align-items:center;
   column-gap:8px;padding:0 10px;
 }
-.columns{background:linear-gradient(#071717a1,#091c1c44);font-size:11px;line-height:22px;color:#dfc694;letter-spacing:.05em;text-transform:uppercase}
+.columns{background:#0c202733;border-radius:7px 7px 0 0;font-size:11px;line-height:22px;color:#dfc694;letter-spacing:.05em;text-transform:uppercase}
 .columns[hidden]{display:none}
 .columns :last-child,.fissure time{text-align:right}
 .rows{display:grid;grid-auto-rows:minmax(0,1fr)}
@@ -50,7 +48,8 @@ section{display:grid;grid-template-rows:auto minmax(0,1fr)}
   padding-block:5px;
   background:radial-gradient(ellipse 85px 45px at 20px 50%,var(--flare),transparent),
     linear-gradient(100deg,var(--tint),#0b1c20 40%,#0b1c20 73%,var(--tint));
-  box-shadow:inset 0 1px #a0bec033,inset 2px 0 var(--accent);
+  box-shadow:inset 0 1px #a0bec021,inset 2px 0 var(--accent);
+  border-radius:7px;
 }
 .fissure.omnia{--accent:#89f4e3;--tint:#123735;--flare:#1fe2c733}
 .fissure b{display:flex;align-items:center;gap:7px;color:var(--accent);font-weight:600}
@@ -59,10 +58,9 @@ section{display:grid;grid-template-rows:auto minmax(0,1fr)}
 .place strong,.fissure time{font-weight:600}
 .place span,.fissure small{color:#b9cdd2;font-size:12px}
 .fissure time{color:var(--accent)}
-.empty{padding:18px 0;text-align:center;color:#c3dad8;background:#08171d80}
+.empty{padding:18px 0;text-align:center;color:#c3dad8;background:#08171d80;border-radius:8px}
 footer{
-  padding-top:5px;border-top:1px solid #99835c88;color:var(--muted);font-size:12px;
-  background:url("../dist/wukong/archive/inlay.svg") center top/114px auto no-repeat;
+  padding-top:5px;border-top:1px solid #b6d2c721;color:var(--muted);font-size:12px;
 }
 footer span{color:#dbc9a6}
 @media(max-width:550px){

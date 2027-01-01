@@ -1,24 +1,23 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8">
 <style>
-:root{--gold:#efcd8f;--line:#b29560;--muted:#b7ccc8}
+:root{--gold:#efcd8f;--line:transparent;--muted:#b7ccc8}
 *{box-sizing:border-box}[hidden]{display:none!important}
 html,body{margin:0;width:100%;height:100%;background:transparent;overflow:hidden;color:#e9e4dc}
 body{padding:6px;font:13px/1.3 'Segoe UI Variable','Segoe UI',sans-serif}
-main{height:100%;padding:12px 16px;border:1px solid var(--line);border-radius:3px;
+main{height:100%;padding:12px 16px;border:1px solid var(--line);border-radius:14px;
   background:url("../dist/wukong/archive/grain.svg") 0 0/94px 94px repeat,
-    linear-gradient(108deg,#73604144,transparent 30%,#0b141934 65%,#263a3a80),
-    linear-gradient(#1b3133f7,#0d2023f7 65%,#091619fa);
-  box-shadow:inset 0 1px #e8d4a638,inset 0 -2px #030a0c,inset 0 0 0 3px #0e1a1bd9,inset 0 0 0 4px #aa915334,0 3px 7px #0008;
+    linear-gradient(118deg,#253b3ded,#182d32f5 54%,#10232bf8);
+  box-shadow:0 6px 16px -6px #020c11c4,inset 0 1px #f1f9f40d;
   display:flex;flex-direction:column;gap:6px}
-header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid #a48a56aa;padding-bottom:7px}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid #b6d2c721;padding-bottom:7px}
 .brand{font:700 14px/1 'Noto Serif Display',Georgia,serif;letter-spacing:.06em;color:var(--gold)}
 .badge{font-size:10px;color:#98e3cf;letter-spacing:.08em}
 h1{font:600 21px/1.15 'Noto Serif Display',Georgia,serif;color:#f6dfb7;margin:0;overflow-wrap:anywhere;max-height:50px;overflow:hidden}
 .summary{color:var(--muted);margin-top:-3px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;min-height:0;flex:1}
-.cell{border:1px solid #776749;padding:5px 9px;border-radius:2px;
-  background:linear-gradient(112deg,#244440bb,#112529cc 78%);
-  box-shadow:inset 0 1px #e8d4a621,inset 0 -2px #06141688;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
+.cell{border:1px solid transparent;padding:5px 9px;border-radius:9px;
+  background:#0c2027bb;
+  box-shadow:inset 0 1px #e2ecd50b;display:flex;flex-direction:column;justify-content:center;overflow:hidden}
 .cell small{display:block;color:#ddbe84;letter-spacing:.06em;font-size:10px;margin-bottom:2px}
 .cell strong{display:block;color:#e5f3ed;font-size:14px;line-height:1.2;overflow-wrap:anywhere;max-height:52px;overflow:hidden}
 .cell:first-child strong{color:#a6e9d8}
