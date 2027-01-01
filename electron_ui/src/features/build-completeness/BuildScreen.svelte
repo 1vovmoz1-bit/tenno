@@ -418,14 +418,17 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19V4h7l3 3h8v4 M2 19l4-8h16l-4 8Z M8 14h5"/></svg>
           Библиотека
         </button>
+      <button class="open-build" aria-label="Импорт билда" disabled={loading} onclick={()=>jsonDialog(false)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m-4-4 4 4 4-4M4 15v5h16v-5"/></svg>
+        Импорт
+      </button>
       </div>
       <details bind:this={more}>
-        <summary aria-label="Другие действия" title="Копия, импорт и экспорт">
+        <summary aria-label="Другие действия" title="Копия и экспорт">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h.1M12 12h.1M20 12h.1" stroke-width="4"/></svg>
         </summary>
         <div class="action-list">
           {#if current}<button disabled={!library || saving || loading || !!invalid} onclick={()=>secondary('copy')}>Сохранить копию</button>{/if}
-          <button onclick={()=>secondary('import')} disabled={loading}>Импорт билда</button>
           <button onclick={()=>secondary('export')}>Экспорт JSON</button>
         </div>
       </details>
@@ -520,12 +523,17 @@
           </dl>
         {/if}
       </details>
-      <button class="gold" disabled={loading || saving || !!invalid || !report.missing.length} title={dirty?'Сохранить билд и добавить дефицит к целям фарма':'Добавить дефицит к целям фарма'} onclick={farm}>В маршруты фарма{!loading&&!invalid&&!unchecked?' · '+report.missing.length:''}</button>
+      <button class="gold farm-action" disabled={loading || saving || !!invalid || !report.missing.length || (dirty && !library)} onclick={farm}>
+        <span>{dirty ? 'Сохранить билд и добавить в план фарма' : 'Добавить в план фарма'}</span>
+        {#if !loading && !invalid && report.missing.length}
+          <small>Все позиции с подтверждённым дефицитом: {report.missing.length}</small>
+        {/if}
+      </button>
       <button disabled={busy || loading || !!invalid || !reserve.length} onclick={check}>Проверить резерв{!loading&&!invalid&&!unchecked?' · '+reserve.length:''}</button>
     </aside>
   </div>
 
-  <dialog bind:this={transfer} aria-label="Обмен JSON">
+  <dialog bind:this={transfer} aria-label={exporting ? 'Экспорт билда' : 'Импорт билда'}>
     <h2>{exporting?'Экспорт · Tenno Trade JSON':'Импорт билда'}</h2>
     {#if !exporting}
       <p>Вставь ссылку Arsenyx (/builds/…), Alan.Games (/builder/#b=…) или JSON Tenno Trade v1–3. Откроется черновик. Неизвестные параметры проверь вручную.</p>
@@ -638,6 +646,8 @@
   .columns>section,.columns>aside {min-height:0;min-width:0;display:flex;flex-direction:column;gap:9px;padding:12px;
     background:linear-gradient(145deg,#142c30ed,#081517df);border:1px solid var(--rim);border-top-color:#bd9c5d;position:relative}
   .columns>section.layout {container-type:inline-size;background:linear-gradient(165deg,#0a1a1fdb,#061015aa 62%,#12282bcc)}
+  .builds .farm-action {display:grid;justify-items:center;gap:3px;white-space:normal;line-height:1.2}
+  .farm-action small {font-size:11px;line-height:1.25;color:#25332c;font-weight:600}
   .columns>aside {background:linear-gradient(175deg,#213936d9,#081717ed)}
   .summary {overflow:auto;min-height:0;max-height:35%;flex:none;scrollbar-width:thin;scrollbar-color:#ad925a66 transparent;overscroll-behavior:contain}
   .builds b {color:var(--gold)}
