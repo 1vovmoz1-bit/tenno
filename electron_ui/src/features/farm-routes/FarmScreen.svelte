@@ -5,7 +5,7 @@
   import { farmWorldKey } from './planner.mjs';
 
   import { addBuildGoals, indexIds, resolveId, resolveTargets } from '../build-completeness/model.mjs';
-  let { inventoryRevision, world, initialId = '', initialMethod = '' } = $props();
+  let { inventoryRevision, world, initialId = '', initialMethod = '', craftQuantity = null, onback } = $props();
   let data = $state.raw(null), warning = $state(''), error = $state(''), busy = $state(false);
   let refresh = $state(0), serial = 0, pending = false, running = false, active = false;
   const ids = $derived(indexIds(data?.items ?? []));
@@ -68,15 +68,16 @@
 </script>
 
 <div class="farm-host">
+  {#if onback}<div class="craft-return"><button type="button" onclick={onback}>← Вернуться к крафту</button></div>{/if}
   {#if warning}<p role="status">{warning}</p>{/if}
   {#if error}
     <p role="alert">{error} <button onclick={() => refresh++}>Повторить</button></p>
   {:else if data}
     {@const requested = resolveId(initialId, ids)}
-    {#if initialMethod && requested && !data.items.some(row=>row.id===requested)}
-      <p role="status">Источник предмета цели отсутствует в текущем каталоге. Другой предмет не выбран.</p>
+    {#if initialId && !data.items.some(row=>row.id===requested)}
+      <p role="status">Предмет не найден в текущем каталоге маршрутов. Другой предмет не выбран.</p>
     {:else}
-      <FarmRoutes {data} {initialMethod} initialId={requested} initialTargets={resolveTargets(wishes.values, ids)} ontargets={wishes.save}/>
+      <FarmRoutes {data} {initialMethod} initialId={requested} {craftQuantity} initialTargets={resolveTargets(wishes.values, ids)} ontargets={wishes.save}/>
     {/if}
   {:else if busy}
     <p role="status">Собираю маршруты из локального кэша…</p>
@@ -84,6 +85,9 @@
 </div>
 
 <style>
+  .craft-return {flex:none;margin:0 0 6px}
+  .craft-return button {font:inherit;font-size:13px;color:var(--tt-gold);background:none;border:0;padding:4px 2px}
+  .craft-return button:hover {text-decoration:underline}
   .farm-host { min-width:0; height:calc(100vh - var(--tt-mast, 70px) - 83px); min-height:470px; display:flex; flex-direction:column; }
   .farm-host :global(.farm-routes) {flex:1; --farm-background:transparent; }
   .farm-host :global(.mast) {min-height:44px; padding:0 12px 8px; background:none}

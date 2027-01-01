@@ -162,3 +162,17 @@ test('deficits use repeated components, expire exact prices and share only ident
   for(const sort of ['chance','shared'])assert.equal(ranked([c,b,a],sort,index,90)[0],a);
   assert.equal(x.quantity,1);
 });
+
+test('craft shortages carry confirmed absolute counts for a read-only route preview', () => {
+  const byId = new Map([
+    ['alloy',{id:'alloy',quantity:420,origins:[]}],
+    ['unknown',{id:'unknown',quantity:null,origins:[]}]
+  ]);
+  const plan={issues:[],missing:[
+    {id:'alloy',required:500,missing:80}, {id:'unknown',required:3,missing:null}
+  ]};
+  const rows=deficit(plan,byId,0).rows;
+  assert.equal(rows.get('alloy').id,'alloy');
+  assert.equal(rows.get('alloy').totalNeeded,500);
+  assert.equal(rows.has('unknown'),false);
+});

@@ -47,6 +47,13 @@
   function openBuildFarm(id) {
     void choosePage('routes',id);
   }
+  function openCraftFarm(id, quantity, recipeId, mode) {
+    if(route!=='collection')return;
+    void choosePage('routes',id,{craft:{id:recipeId,mode},quantity});
+  }
+  function returnToCraft() {
+    if(route==='routes' && goalLink?.craft)void choosePage('collection','',{route:'collection',...goalLink.craft});
+  }
   function reservesChanged(){
     closePlanner();
     prepared=[];publishConfirmation=null;
@@ -1859,7 +1866,8 @@
       {#await import('./features/farm-routes/FarmScreen.svelte')}
         <p role="status">Загружаю маршруты…</p>
       {:then screen}
-        <screen.default {inventoryRevision} world={farmWorld} initialId={buildFarmId} initialMethod={goalLink?.mode ?? ''}/>
+        <screen.default {inventoryRevision} world={farmWorld} initialId={buildFarmId} initialMethod={goalLink?.mode ?? ''}
+          craftQuantity={goalLink?.craft ? goalLink.quantity : null} onback={goalLink?.craft ? returnToCraft : null}/>
       {:catch}
         <p role="alert">Не удалось открыть маршруты фарма. Перезапусти приложение.</p>
       {/await}
@@ -1876,7 +1884,7 @@
         {#await import('./features/PlanningScreen.svelte')}
           <p role="status">Загружаю планировщик…</p>
         {:then screen}
-          <screen.default collection={route==='collection'} initialTarget={goalLink?.route==='collection' ? goalLink : null} onreserved={reservesChanged}/>
+          <screen.default collection={route==='collection'} initialTarget={goalLink?.route==='collection' ? goalLink : null} onreserved={reservesChanged} onfarm={openCraftFarm}/>
         {:catch}
           <p role="alert">Не удалось открыть планировщик. Перезапусти приложение.</p>
         {/await}

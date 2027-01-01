@@ -4,7 +4,7 @@
   import RoutePreview from './RoutePreview.svelte';
   import { goalFor, planFarm, searchItems } from './planner.mjs';
 
-  let { data, initialId = '', initialMethod = '', initialTargets = [], ontargets } = $props();
+  let { data, initialId = '', initialMethod = '', craftQuantity = null, initialTargets = [], ontargets } = $props();
 
   const maxQuantity = 999999999;
   const number = new Intl.NumberFormat('ru-RU', { maximumSignificantDigits: 16 });
@@ -36,7 +36,7 @@
     ? filtered.find(item => item.id === selectedId) ?? plan.goals.find(goal => goal.id === selectedId) ?? filtered[0]
     : filtered[0]);
   const saved = $derived(targets.find(row => row.id === selected?.id));
-  let quantity = $derived(selected && (saved?.quantity ?? 1));
+  let quantity = $derived(selected && (selected.id === initialId && craftQuantity != null ? craftQuantity : saved?.quantity ?? 1));
   const valid = $derived(Number.isInteger(quantity) && quantity > 0 && quantity <= maxQuantity);
   const preview = $derived(selected && goalFor(selected, valid ? quantity : 1, now));
   const complete = $derived(plan.goals.filter(goal => goal.missing === 0).length);
