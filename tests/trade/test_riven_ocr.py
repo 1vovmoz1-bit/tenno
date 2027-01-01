@@ -23,6 +23,26 @@ class RivenOCR(unittest.TestCase):
         self.assertEqual(old['attributes'][0], dict(name='Урон', unit='%', value=123.4))
         self.assertEqual(new['attributes'][1], dict(name='Recoil', unit='%', value=-11))
 
+    def test_wrapped_russian_card(self):
+        # A real Russian layout wraps a stat and its bow-only annotation.
+        text = ('Вепрь Acri-test\n+109.2% крит. урона\n+99.6% к\n'
+                'скорострельности (х2\nдля луков)\n+91.9% шанс крит.\nурона\n'
+                '-77.5% максимум\nпатронов\n14 УР. М.')
+        card = ocr.scan({'texts':[text]}, {'b':{'name':'Boar','name_ru':'Вепрь','category':'Primary'}})['cards'][0]
+        self.assertEqual(card['weapon'], 'Вепрь')
+        self.assertEqual([(a['stat_id'],a['value']) for a in card['attributes']], [
+            ('critical_damage',109.2),('fire_rate',99.6),('critical_chance',91.9),('maximum_ammo',-77.5)])
+        self.assertEqual((card['rank'],card['cycles']),(None,None))
+        self.assertEqual(card['attributes'][1]['bow_multiplier'], 2)
+
+    def test_canonical_aliases_and_incomplete_stat(self):
+        card = ocr.parse_card('+90% Critical Chance\n+110% Critical Damage\n+50% Fire Rate (x2 for Bows)\n-25% Maximum Ammo')
+        self.assertEqual([a['stat_id'] for a in card['attributes']],
+                         ['critical_chance','critical_damage','fire_rate','maximum_ammo'])
+        self.assertEqual(ocr.parse_card('+10% максимум\nРанг: 8')['attributes'], [])
+        self.assertEqual(ocr.parse_card('+90% Critical Chance\n+91% шанс крит. урона')['attributes'], [])
+
+
     def test_unreliable(self):
         card = ocr.parse_card('Mastery Rank 8\nRank 9\nRolls 3\nRolls 5\n16\n100% Damage\n+1O% Recoil')
         self.assertEqual([card[k] for k in ('weapon','rank','cycles','attributes')], [None,None,None,[]])
