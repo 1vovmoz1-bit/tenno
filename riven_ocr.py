@@ -16,6 +16,60 @@ _UNIT = {'m':'м', 's':'с', 'х':'x'}
 _WEAPONS = {'Primary','Secondary','Melee','Arch-Gun','Arch-Melee','SentinelWeapons'}
 
 
+
+# Join wrapped labels only when an exact known alias resolves the text.
+_CANONICAL = {
+    'critical_damage': ('Critical Damage', 'Критический урон',
+        ('critical damage','crit damage','крит. урона','крит. урон','критический урон','критического урона')),
+    'critical_chance': ('Critical Chance', 'Шанс критического урона',
+        ('critical chance','crit chance','шанс крит. урона','шанс критического урона')),
+    'fire_rate': ('Fire Rate', 'Скорострельность',
+        ('fire rate','firing rate','скорострельность','к скорострельности','скорострельности')),
+    'maximum_ammo': ('Maximum Ammo', 'Максимум патронов',
+        ('maximum ammo','max ammo','ammo maximum','максимум патронов','максимальный боезапас')),
+}
+_ALIAS = {alias: key for key, (_, _, aliases) in _CANONICAL.items() for alias in aliases}
+_BOW_NOTE = re.compile(r'\s*\([xх×]\s*2\s*(?:для луков|for bows)\)\s*$', re.I)
+_SIGNED = re.compile(r'^[+−–-]\s*\d')
+
+
+def _attribute(match):
+    sign, amount, unit, name = match.groups()
+    unit = unit.casefold()
+    return dict(name=name, unit=_UNIT.get(unit, unit),
+                value=float(amount.replace(',', '.')) * (1 if sign == '+' else -1))
+
+
+def _read_stat(lines, index):
+    parts = [lines[index]]
+    for following in lines[index+1:index+3]:
+        if _SIGNED.match(following) or _FIELD.fullmatch(following):
+            break
+        parts.append(following)
+    for count in range(len(parts), 0, -1):
+        candidate = ' '.join(parts[:count])
+        note = _BOW_NOTE.search(candidate)
+        match = _STAT.fullmatch(candidate[:note.start()] if note else candidate)
+        if not match:
+            continue
+        attr = _attribute(match)
+        key = _ALIAS.get(attr['name'].casefold())
+        if key and (not note or key == 'fire_rate') and attr['unit'] == '%':
+            attr['stat_id'] = key
+            attr['name'] = _CANONICAL[key][int(bool(re.search('[А-Яа-яЁё]', attr['name'])))]
+            if note:
+                attr['bow_multiplier'] = 2  # informational; never applied here
+            return attr, count
+    match = _STAT.fullmatch(parts[0])
+    if not match:
+        return None, 1
+    attr = _attribute(match)
+    name = attr['name'].casefold()
+    if any(alias.startswith(name + ' ') for alias in _ALIAS):
+        return None, 1  # truncated known label, not a confirmed property
+    return attr, 1
+
+
 def _weapons(metadata):
     names = {}
     for row in (metadata or {}).values():
@@ -32,8 +86,11 @@ def parse_card(text, weapons=None):
     fields = defaultdict(set)
     attrs = []
     titles = set()
-    for raw in text.splitlines():
-        line = ' '.join(raw.split())
+    lines = [' '.join(raw.split()) for raw in text.splitlines() if raw.strip()]
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
         if match := _FIELD.fullmatch(line):
             key, value = match.groups()
             key = key.casefold()
@@ -43,11 +100,11 @@ def parse_card(text, weapons=None):
                 field = 'rank' if 'ранг' in key or 'rank' in key else 'cycles'
                 number = int(value) if re.fullmatch('[0-9]{1,6}', value) else None
                 fields[field].add(None if field == 'rank' and number and number > 8 else number)
-        elif match := _STAT.fullmatch(line):
-            sign, amount, unit, name = match.groups()
-            unit = unit.casefold()
-            attrs.append(dict(name=name, unit=_UNIT.get(unit, unit),
-                              value=float(amount.replace(',', '.')) * (1 if sign == '+' else -1)))
+        elif _SIGNED.match(line):
+            attr, consumed = _read_stat(lines,index-1)
+            if attr:
+                attrs.append(attr)
+            index += consumed - 1
         elif weapons and not attrs:
             # A card title can contain a trailing generated affix.
             for candidate in (line, line.rpartition(' ')[0]):
@@ -58,7 +115,7 @@ def parse_card(text, weapons=None):
         fields['weapon'] = titles
     result = {key: next(iter(fields[key])) if len(fields[key]) == 1 else None
               for key in ('weapon','rank','cycles')}
-    if len(attrs) > 4 or len({a['name'].casefold() for a in attrs}) != len(attrs):
+    if len(attrs) > 4 or len({a.get('stat_id',a['name'].casefold()) for a in attrs}) != len(attrs):
         attrs = []
     return dict(result, attributes=attrs, text=text)
 

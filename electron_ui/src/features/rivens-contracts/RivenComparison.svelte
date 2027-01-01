@@ -6,14 +6,16 @@
   let busy=$state(false), message=$state('');
   let generation=0;
   const normalized=s=>s?.trim().toLowerCase().replaceAll('ё','е');
-  const signature=a=>normalized(a.name)+'|'+a.unit;
+  const signature=a=>(a.stat_id || normalized(a.name))+'|'+a.unit;
   const changes=$derived.by(()=>{
     const rows=new Map();
     for(const [i,card] of cards.entries()){
       for(const attr of card.attributes){
         const id=signature(attr);
-        if(!rows.has(id))rows.set(id,{name:attr.name,values:['—','—']});
-        rows.get(id).values[i]=magnitude(attr);
+        if(!rows.has(id))rows.set(id,{name:attr.name,values:['—','—'],bow:false});
+        const row=rows.get(id);
+        row.values[i]=magnitude(attr);
+        row.bow ||= attr.bow_multiplier === 2;
       }
     }
     return [...rows.values()];
@@ -73,7 +75,7 @@
     <p>Совпадение оружия и ранга не подтверждено. Проверь обе карты.</p>
   {/if}
   {#each changes as row}
-    <div class="line"><span>{row.name}</span><b>{row.values.slice(0,cards.length).join(' → ')}</b></div>
+    <div class="line"><span>{row.name}{#if row.bow}<small> · ×2 для луков (не применено)</small>{/if}</span><b>{row.values.slice(0,cards.length).join(' → ')}</b></div>
   {/each}
 </details>
 
