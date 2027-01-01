@@ -4,7 +4,7 @@
   import { deficit, ranked } from './deficit.mjs';
   import { planCrafts } from './planner.mjs';
 
-  let { adapter, initialTarget = null, initialTargets = [], ontargets, onreserve } = $props();
+  let { adapter, initialTarget = null, initialTargets = [], ontargets, onreserve, onfarm } = $props();
   const modes = { craft: 'Крафт', mastery: 'Мастерство' };
   const labels = { mastered: 'Освоено', unmastered: 'Не освоено', unknown: 'Неизвестно' };
   const number = new Intl.NumberFormat('ru-RU');
@@ -209,6 +209,10 @@
     {#each row.sources.slice(0,2) as source}
       <small class="acquire">{source.relic ? source.relic+' · ' : ''}{source.location}{source.rotation?' · '+source.rotation:''}{source.chance!=null?' · '+format(source.chance)+'%':''}</small>
     {:else}<small class="acquire">Источник не подтверждён</small>{/each}
+    {#if onfarm && row.totalNeeded != null}
+      <button class="farm-link" type="button" aria-label={'Где добыть: ' + collectionName(byId.get(row.id))}
+        onclick={() => onfarm(row.id, row.totalNeeded, selected?.id, mode)}>Где добыть <span aria-hidden="true">→</span></button>
+    {/if}
   {/if}
 {/snippet}
 
@@ -583,6 +587,8 @@
   .kinds { display: flex; flex: none; justify-content: space-between; gap: 5px; padding: 0 var(--gap); border-bottom: 1px solid var(--rule) }
   .ordering {padding:0 var(--gap) 8px; min-width:0}
   .ordering select {width:100%; min-width:0}
+  .farm-link {align-self:start;justify-self:start;max-width:100%;margin-top:3px;padding:4px 8px;line-height:1.2;font-size:12px;color:var(--gold);border:1px solid #a48b5380;border-radius:3px;background:#1a2a2a}
+  .farm-link:hover {border-color:var(--gold)}
   .acquire {display:block;overflow-wrap:anywhere;line-height:1.35}
   .selects.craft-filter { grid-template-columns: 1fr }
   .kinds button { flex: 1; padding: 9px 2px; font-size: clamp(12px, .99vw, 14px); color: var(--muted); border-bottom: 2px solid transparent }

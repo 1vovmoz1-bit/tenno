@@ -14,5 +14,11 @@
 #tenno-archive .tt-home-step button{flex:none;color:var(--tt-gold,#dfbd7a);font:650 12px/1.3 var(--tt-ui);padding:8px 11px;background:#0e2021;border:1px solid #948358;border-radius:2px}
 #tenno-archive .tt-home-step button:hover,#tenno-archive .tt-home-step button:focus-visible{background:#263c35;outline:1px solid #edd09c;outline-offset:2px}
 
+#tenno-archive .wukong-hero .hero-copy{display:grid;grid-template-columns:max-content max-content;align-items:center;column-gap:clamp(12px,1.5vw,24px)}
+#tenno-archive .wukong-hero .hero-line{grid-column:1/-1}
+#tenno-archive .wukong-hero .tt-open-market{display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:5px 12px;color:#ffe4ae;background:#203333;border:0;border-radius:6px;box-shadow:inset 0 -1px #bc9c60;font:650 13px/1.35 var(--tt-ui);white-space:nowrap;cursor:pointer}
+#tenno-archive .wukong-hero .tt-open-market svg{height:16px;width:16px}
+#tenno-archive .wukong-hero .tt-open-market:hover{background:#324744}
+#tenno-archive .wukong-hero .tt-open-market:focus-visible,#tenno-archive .command-panel .mini-order:focus-visible{outline:2px solid #f3cb81;outline-offset:2px}
 #tenno-archive .overview-table .tt-empty-order-head{display:none}
 @media (max-width:1180px),(max-height:750px){#tenno-archive .tt-home-step{padding:9px 10px;gap:8px}#tenno-archive .tt-home-step>svg{width:20px;height:20px}}

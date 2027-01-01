@@ -8,7 +8,7 @@
   import {relicFeed} from './relic-planner-v2/prices.mjs';
   import {call, collectionReader, preferences, reserveNeeds} from './planning-bridge.mjs';
 
-  let {collection, initialTarget=null, onreserved} = $props();
+  let {collection, initialTarget=null, onreserved, onfarm} = $props();
   let warning = $state('');
   let message = $state('');
   let busy = $state(false);
@@ -102,7 +102,7 @@
   {#if warning}<p role="status">{warning}</p>{/if}
   {#if message && !checking}<p role="status">{message}</p>{/if}
   {#if collection}
-    <CollectionCrafting {adapter} {initialTargets} {initialTarget} ontargets={targets.save} onreserve={review}/>
+    <CollectionCrafting {adapter} {initialTargets} {initialTarget} ontargets={targets.save} onreserve={review} {onfarm}/>
     <dialog bind:this={dialog} aria-labelledby="craft-confirm-title" onclose={()=>{checking=false;message='';preview=null;}}>
       <h2 id="craft-confirm-title">Резерв для крафта</h2>
       {#if preview}

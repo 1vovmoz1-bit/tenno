@@ -16,7 +16,7 @@
   import MarketHistory from './MarketHistory.svelte';
   import {nextBuyer, orderIssue, quoteIsFresh, variantFields, variantText} from './market-terminal.mjs';
 
-  let {state: session, busy = '', historyMode = false, initialTarget = null, onresult} = $props();
+  let {state: session, busy = '', historyMode = false, focusSearch = false, initialTarget = null, onresult} = $props();
   const pageSize = 32;
   const number = new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2});
   const date = new Intl.DateTimeFormat('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'});
@@ -30,7 +30,7 @@
   let stockChanged = $state(false), stockEpoch = 0;
   let preview = $state(null), action = $state(''), feedback = $state(''), problem = $state(false);
   let now = $state(Date.now());
-  let reviewPanel = $state(null), reviewButton = $state(null);
+  let reviewPanel = $state(null), reviewButton = $state(null), searchInput;
   let searchGeneration = 0, bookGeneration = 0, revision = 0, debounce, mounted = false, accountSeen;
   let item = $derived(book?.item ?? selected);
   let fields = $derived(variantFields(item));
@@ -202,6 +202,7 @@
 
   onMount(() => {
     mounted = true; accountSeen = account;
+    if (focusSearch && !historyMode && !initialTarget) searchInput?.focus({preventScroll:true});
     if (initialTarget && !historyMode) {
       // Only select the exact book. Do not copy a price/quantity into an order or start a preview.
       selected={item_id:initialTarget.id,name:initialTarget.name};
@@ -252,7 +253,7 @@
     </header>
     <div class="catalog-tools">
       <label class="search-field"><svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="5"/><path d="m12 12 5 5"/></svg>
-        <input aria-label="Поиск по каталогу WFM" placeholder="Название · RU / EN" type="search" maxlength="160" value={query} disabled={locked}
+        <input bind:this={searchInput} aria-label="Поиск по каталогу WFM" placeholder="Название · RU / EN" type="search" maxlength="160" value={query} disabled={locked}
           oninput={e => { query = e.currentTarget.value; changeSearch(true); }}/>
       </label>
       <select aria-label="Категория предметов WFM" value={category} disabled={locked}

@@ -19,7 +19,9 @@ export function deficit(plan, byId, now) {
       if(!missions.has(source.mission)) missions.set(source.mission,new Set());
       missions.get(source.mission).add(row.id);
     }
-    rows.set(row.id,{missing:row.missing,price,sources});
+    // Routes expect a target stock total, not the extra units to obtain.
+    const stockTarget = Number.isSafeInteger(item?.quantity) && item.quantity >= 0 ? item.quantity + row.missing : null;
+    rows.set(row.id,{id:row.id,missing:row.missing,price,sources,totalNeeded:Number.isSafeInteger(stockTarget) ? stockTarget : null});
   }
   for(const ids of missions.values()) if(ids.size>1) shared=Math.max(shared??0,ids.size);
   const known=!plan.issues.length && Number.isSafeInteger(total);
