@@ -11,22 +11,34 @@
   --tt-ui:"Manrope","Segoe UI",Arial,sans-serif; --tt-serif:Georgia,"Times New Roman","Liberation Serif",serif;
   font-family:var(--tt-ui);color:var(--tt-paper);font-variant-numeric:tabular-nums;
 }
-.tt-titlebar.tenno-window-titlebar {height:38px;min-height:38px;position:relative;display:flex;align-items:center;gap:14px;padding:0 12px;
-  background:linear-gradient(90deg,#80623f,#f4d8a1 7%,#80673e 17%,#465043 50%,#b99961 82%,#08121b 95%) bottom/100% 1px no-repeat,
-    linear-gradient(90deg,#182729,#0b171f 40%,#102127 74%,#08121b 92%);
-  box-shadow:inset 0 1px #d6b77c40,inset 0 -3px #01090a60;border-bottom:0}
-.tt-titlebar::before{content:"";flex:none;width:9px;height:9px;margin:0 -4px 0 3px;transform:rotate(45deg);
-  border:1px solid #deb977;background:#8edfc3;box-shadow:inset 0 0 0 2px #182928,0 0 5px #b58b4455}
-.tt-titlebar.tenno-window-titlebar.tt-native{padding-right:max(155px,calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw) + 10px))}
-.tt-title-brand{width:clamp(142px,14vw,172px);height:auto;filter:drop-shadow(0 2px 2px #010708);pointer-events:none}
+/* Keep the final stop flush with Electron's opaque native caption controls.
+   The OS owns the outside edge, resize handles, system menu and Snap target. */
+.tt-titlebar.tenno-window-titlebar {
+  height:38px;min-height:38px;position:relative;display:flex;align-items:center;
+  gap:16px;padding:0 18px;border:0;box-shadow:none;
+  background:linear-gradient(100deg,#15282c 0%,#101f24 37%,#0b171b 78%);
+}
+.tt-titlebar.tenno-window-titlebar.tt-native {
+  /* Use the actual caption bounds (also when maximized or DPI changes).
+     Keep a conventional Windows reserve when the environment values are absent. */
+  padding-right:calc(14px + 100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,calc(100vw - 140px)));
+}
+.tt-title-brand{width:clamp(128px,11vw,154px);height:auto;pointer-events:none}
 .tt-title-busy{font-size:11px;color:var(--tt-muted);max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tt-title-account{display:flex;align-items:center;gap:12px;margin-left:auto;max-width:49%;white-space:nowrap;
-  padding:1px 2px 1px 12px;border:1px solid #94794c99;border-radius:3px 9px;
-  background:linear-gradient(#203334,#0c191e);box-shadow:inset 0 1px #ffe4ab21,0 1px 3px #020708;font-size:12px;line-height:1;color:var(--tt-paper);-webkit-app-region:no-drag;app-region:no-drag}
-.tt-title-account strong{max-width:17vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
-.tt-title-account button{border:0;border-left:1px solid #957e505f;border-radius:0 7px 2px 0;background:none;color:var(--tt-gold);padding:4px 10px;font-size:12px;min-height:24px}
-.tt-title-account button:hover{background:#ffdf9420;color:#ffebbe}
-.tt-account-status{display:flex;gap:7px;align-items:center;color:var(--tt-muted)}.tt-account-status:before{content:"";width:6px;height:6px;transform:rotate(45deg);background:#8c9ca2;box-shadow:0 0 0 1px #071317,0 0 0 2px #958055}.tt-account-status.online{color:var(--tt-jade)}.tt-account-status.online:before{background:#88e0c3}
+.tt-title-account{display:flex;align-items:center;gap:12px;margin-left:auto;max-width:49%;min-width:0;white-space:nowrap;
+  font-size:12px;line-height:1;color:var(--tt-paper);-webkit-app-region:no-drag;app-region:no-drag}
+.tt-title-account strong{max-width:17vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.tt-title-account button{border:1px solid #8a7956;border-radius:999px;background:#24302e;color:#ffe4ad;
+  padding:0 12px;min-height:26px;font-size:12px;line-height:1;box-shadow:none}
+.tt-title-account button:hover{border-color:#d6b77c;background:#32413c;color:#fff0cd}
+.tt-account-status{display:flex;gap:7px;align-items:center;color:var(--tt-muted)}
+.tt-account-status:before{content:"";flex:none;width:6px;height:6px;border-radius:50%;background:#91a2a3}
+.tt-account-status.online{color:var(--tt-jade)}.tt-account-status.online:before{background:#88e0c3}
+@media (forced-colors:active){
+  .tt-titlebar.tenno-window-titlebar{background:Canvas;color:CanvasText}
+  .tt-title-account button{border-color:ButtonText;color:ButtonText;background:ButtonFace}
+  .tt-account-status:before{background:CanvasText;forced-color-adjust:none}
+}
 #tenno-archive{--tt-rail:208px;--tt-gap:16px;--tt-x:28px;--tt-y:16px;--tt-mast:86px;--tt-nav:54px;--tt-editor:clamp(340px,26.8vw,450px);--tt-pair:22px;--tt-cols:4;--tt-card-gap:12px;--tt-action:44px;
   grid-template-columns:var(--tt-rail) minmax(0,1fr);height:calc(100dvh - 38px);min-height:0;background:
     linear-gradient(180deg,#07181c28,#07181c50 45%,#07181c08),
@@ -244,7 +256,7 @@ dialog .tt-item-dialog .tenno-item-dialog-data{color:#e8e7db}
 .tt-titlebar .tt-notice summary{cursor:pointer;min-width:0;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 4px}
 .tt-titlebar .tt-notice summary:focus-visible{outline:2px solid var(--tt-gold);outline-offset:-2px}
 .tt-titlebar .tt-notice.tt-error{color:#ffd1b6}
-.tt-titlebar .tt-notice-body{position:absolute;top:calc(100% + 5px);left:0;z-index:2;min-width:min(320px,60vw);max-width:65vw;padding:9px 13px;border:1px solid var(--tt-line);box-shadow:0 3px 8px #0008;background:#11242d;line-height:1.45;overflow-wrap:anywhere;user-select:text}
+.tt-titlebar .tt-notice-body{position:absolute;top:calc(100% + 5px);left:0;z-index:2;min-width:min(320px,60vw);max-width:65vw;padding:9px 13px;border:1px solid var(--tt-line);border-radius:10px;box-shadow:0 4px 12px #0005;background:#11242d;line-height:1.45;overflow-wrap:anywhere;user-select:text}
 .tt-titlebar .tt-notice-body button{border:0;background:none;color:var(--tt-paper);margin-left:8px}
 #tenno-archive .tt-sale-footer .ux-inventory-unified-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-height:0;margin:0;padding:0}
 #tenno-archive .tt-sale-footer .ux-inventory-unified-metrics>div{min-width:0;padding:0;border:0;background:none}

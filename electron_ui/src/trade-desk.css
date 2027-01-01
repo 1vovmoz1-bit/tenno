@@ -97,3 +97,11 @@
 #guide .desk .sheet:has(.variants) .result{font-size:12px}
 #guide .desk .sheet:has(.variants) .replies{gap:3px;margin-bottom:3px}
 #guide .desk .sheet:has(.variants) h3{margin-bottom:3px}
+/* The standalone desk is shaped by its surfaces, not by a gilt window frame. */
+#guide main.desk{border-color:transparent;border-radius:12px;box-shadow:none;--surface:0 3px 9px #020a0d40}
+#guide .desk header:after{height:1px;background:linear-gradient(90deg,transparent,#87a8a331 30%,#87a8a320 70%,transparent);transform:none}
+#guide .desk :is(.matches,.sheet,.order-catalog,.order-editor,.order-ceremony){border:1px solid transparent;border-radius:10px;box-shadow:var(--surface)}
+#guide .desk .deal{background:var(--grain-tile),linear-gradient(145deg,#293b3d,#172a30 62%,#122329)}
+#guide .desk .sheet h2[tabindex="-1"]:focus{outline:none}
+#guide .desk .desk-toast{display:inline-flex;align-items:center;gap:6px;min-height:20px;color:var(--jade);font:600 12px/1.2 var(--sans);pointer-events:none}
+#guide .desk .desk-toast svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}

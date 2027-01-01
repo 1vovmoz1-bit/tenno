@@ -451,10 +451,11 @@ function alertTrade(payload,isTest=false){
 }
 function openWindow(){
   mainWindow=new BrowserWindow({width:1480,height:890,minWidth:1080,minHeight:680,
-    backgroundColor:'#08121b',title:'TENNO TRADE — Desktop',autoHideMenuBar:true,
+    backgroundColor:'#0b171b',title:'TENNO TRADE — Desktop',autoHideMenuBar:true,
     icon:app.isPackaged?undefined:DEV_WINDOW_ICON,
+    // Native caption hit targets keep Windows resize, system menu and Snap behavior.
     titleBarStyle:'hidden',
-    titleBarOverlay:{color:'#08121b',symbolColor:'#dfba7c',height:38},
+    titleBarOverlay:{color:'#0b171b',symbolColor:'#d1dad7',height:38},
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   watchRecording(mainWindow);
   // Temporary diagnostic: count wheel events seen by Chromium/Electron.

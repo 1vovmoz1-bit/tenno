@@ -1,0 +1,127 @@
+/* The main archive only. HUDs, artwork, mod frames and semantic states are separate surfaces. */
+#tenno-archive {
+  --surface-corner: 14px;
+  --surface-small: 9px;
+  --surface-raised: var(--tt-grain), linear-gradient(118deg, #253b3ded, #182d32f5 54%, #15272df2);
+  --surface-quiet: var(--tt-grain), linear-gradient(118deg, #192e32ec, #10232bf0);
+  --surface-well: #0c2027bb;
+  --surface-shadow: 0 7px 20px -9px #020c11b8, inset 0 1px #e2ecd50b;
+  --surface-rule: #b6d2c721;
+}
+
+/* Navigation is a continuous rail, with a single selected destination. */
+#tenno-archive .sidebar {border-right-color:#a1b7aa1e;box-shadow:none}
+#tenno-archive .sidebar::after {content:none}
+#tenno-archive .sidebar nav button {
+  margin-inline:7px 3px;padding-inline:12px;border:0;border-radius:var(--surface-small);
+}
+#tenno-archive .sidebar nav button:hover {background:#789e931a}
+#tenno-archive .sidebar nav button.active {
+  background:linear-gradient(100deg,#2c5a51ec,#1b3d3ee6);
+  box-shadow:inset 3px 0 #d9bc82;
+}
+#tenno-archive .sidebar nav button.active::after {content:none}
+
+/* Keep layout and hit targets unchanged, including in compact mode. Don't clip
+   the panels: inline menus, chart tips, focus rings and nested scroll still need to escape. */
+#tenno-archive .workspace :is(.command-panel,.ux-feature-panel),
+#tenno-archive .tt-orders .terminal :is(.catalog,.market-book,.history,.idle,.composer,.item-head),
+#tenno-archive .builds .columns > :is(.catalog,.layout,aside),
+#tenno-archive .farm-routes :is(.panes > section,.schedule > section),
+#tenno-archive .planning-host .rp .plate,
+#tenno-archive .workspace .relic-ocr-fold,
+#tenno-archive .tt-relic-page.relic-ocr-fold .tt-scanner,
+#tenno-archive .tt-relic-page .tt-world-panels > .panel {
+  border-color:transparent;border-radius:var(--surface-corner);
+  box-shadow:var(--surface-shadow);
+}
+#tenno-archive .workspace .command-panel.order-preview,
+#tenno-archive .tt-inventory .ux-list-panel,
+#tenno-archive .tt-orders .ux-list-panel,
+#tenno-archive .tt-orders .terminal :is(.catalog,.market-book,.composer),
+#tenno-archive .builds .columns > .catalog,
+#tenno-archive .farm-routes .panes > .catalog {
+  background:var(--surface-raised);
+}
+#tenno-archive .workspace .command-panel:is(.cycles-preview,.activity-preview),
+#tenno-archive .tt-inventory .ux-inventory-context-compact,
+#tenno-archive .tt-orders .ux-order-market-context,
+#tenno-archive .builds .columns > aside {
+  background:var(--surface-quiet);
+}
+/* Preserve the landscape through the build canvas and the farm focus page. */
+#tenno-archive .builds .columns > .layout {
+  background:linear-gradient(145deg,#142b3096,#08181ebe 68%,#142a2db0);
+}
+#tenno-archive .builds .columns > .catalog::before,
+#tenno-archive .builds .columns > .catalog::after,
+#tenno-archive .tt-orders .terminal .item-head::before,
+#tenno-archive .tt-orders .terminal .item-head::after {content:none}
+
+/* One contextual cue, not another framed window. */
+#tenno-archive .workspace .tt-home-step {
+  border-color:transparent;border-radius:var(--surface-corner);
+  background:linear-gradient(105deg,#2b4539e8,#162c2deb);
+  box-shadow:var(--surface-shadow);
+}
+#tenno-archive .tt-home-step button {
+  color:#ffe2ab;border-color:#e4c28a28;background:#dfc28b10;border-radius:var(--surface-small)
+}
+#tenno-archive .workspace .tt-home-step button:hover {background:#dfc28b23}
+#tenno-archive .workspace :is(.command-panel-title,.panelhead,.ux-section-head) {border-bottom-color:var(--surface-rule)}
+#tenno-archive .overview-table th {background:#0b2028b0;color:#c1ceca}
+#tenno-archive .overview-table th:first-child {border-radius:7px 0 0 7px}
+#tenno-archive .overview-table th:last-child {border-radius:0 7px 7px 0}
+#tenno-archive .overview-table td,
+#tenno-archive :is(.cycle-card,.activity-entry,.tt-grid-info) {border-bottom-color:var(--surface-rule)}
+#tenno-archive .cycle-card:last-child {border-bottom-color:transparent}
+#tenno-archive .command-panel .mini-order {
+  background:#afcfbd12;border-color:transparent;border-radius:8px;
+}
+#tenno-archive .command-panel .mini-order:hover {background:#afcfbd29}
+
+/* Inventory shells are quiet at rest. Active cards retain a distinct gold
+   perimeter and keyboard outline; no rules target individual mod illustrations. */
+#tenno-archive .ux-inventory-only-cards .ux-item-tile {
+  border-radius:var(--surface-small);border-color:transparent;
+  background:linear-gradient(135deg,#254049,#1a3037);box-shadow:0 2px 6px #03101646;
+}
+#tenno-archive .ux-inventory-only-cards .ux-thumb {
+  background:radial-gradient(ellipse at 50% 70%,#2d4d534f,transparent 70%);
+}
+#tenno-archive .ux-inventory-only-cards .ux-item-tile:hover {
+  border-color:#84b1a687;background:linear-gradient(135deg,#2d4b52,#233b40);
+}
+#tenno-archive .ux-inventory-only-cards .ux-item-tile.selected {
+  border-color:#e4bd7e;box-shadow:inset 0 0 0 1px #d5ab674a;background:linear-gradient(135deg,#35473f,#2a3731);
+}
+#tenno-archive .tt-sale-scroll .wfm-quick-quotes,
+#tenno-archive .tt-orders .terminal .quote-side {
+  border-color:transparent;border-radius:var(--surface-small);background:var(--surface-well);box-shadow:none;
+}
+#tenno-archive .tt-inventory .tt-sale-footer {border-top-color:var(--surface-rule)}
+#tenno-archive .tt-inventory .ux-context-empty::before {content:none}
+#tenno-archive .tt-orders .ux-mini-stats > div {
+  border-color:transparent;border-radius:var(--surface-small);background:var(--surface-raised);
+}
+#tenno-archive .tt-orders .terminal .catalog-list {border-block-color:var(--surface-rule);box-shadow:none}
+#tenno-archive .tt-orders .terminal .quote-head {border-radius:var(--surface-small) var(--surface-small) 0 0}
+
+/* Controls keep their own visual language. Primary actions remain gold; fields
+   are recessed; tab/focus/error styling keeps precedence. */
+#tenno-archive .workspace :is(.ux-gold-button,.overview-sync-button,.overview-order-primary) {
+  clip-path:none;border-radius:var(--surface-small);border-color:transparent;
+  background:linear-gradient(105deg,#d9af72,#edce94 54%,#dcb57b);
+  box-shadow:inset 0 1px #fff3c54a,0 2px 5px #0610114d;
+}
+#tenno-archive .workspace :is(.ux-gold-button,.overview-sync-button,.overview-order-primary):hover:enabled {
+  background:linear-gradient(105deg,#e1bb83,#f2d9a7 54%,#e0c18c);
+}
+#tenno-archive :is(.tt-inventory .ux-actionbar > .ux-search,.tt-inv-sort select,
+  .tt-orders .terminal .catalog :is(input,select),.builds .catalog .search,.farm-routes .search input) {
+  border-radius:var(--surface-small);border-color:#a4bfbc38;background-color:var(--surface-well);box-shadow:none;
+}
+#tenno-archive .tt-header-actions button {border-radius:var(--surface-small);border-color:#c5b38736;background:#1a3035}
+@media (max-height:750px),(max-width:1180px) {
+  #tenno-archive {--surface-corner:11px;--surface-small:8px}
+}
