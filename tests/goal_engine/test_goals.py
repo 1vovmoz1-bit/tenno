@@ -18,7 +18,7 @@ from features.sessions_events.book import SessionBook
 from inventory_prices import InventoryPriceCache, PRICE_TTL
 from sales_planner import DEFAULT_RULE, ReserveBook, SaleStock
 from trade_analytics import CostBasis
-from trade_center import TradeJournal
+from trade_center import TradeJournal, DuplicateGameTrade
 
 
 class Goals(unittest.TestCase):
@@ -100,7 +100,13 @@ class Goals(unittest.TestCase):
                 self.assertFalse(unconfirmed['sales'])
                 part.tradable = True
                 restart()
-                engine.journal.add('game_trade', event_id='one', direction='sell', price=100)
+                # Replay through the real game-event boundary after restart.
+                # A primary event must not reach the finance ledger twice.
+                self.assertIsNone(engine.sessions.record_trade(
+                    SimpleNamespace(event_id='one'), direction='sell', price=100))
+                with self.assertRaises(DuplicateGameTrade):
+                    engine.journal.add('game_trade', event_id='one', direction='sell', price=100)
+                self.assertEqual(sum(row.get('event_id') == 'one' for row in engine.journal.entries), 1)
                 second = refresh()
                 self.assertEqual(first['finance'], second['finance'])
                 money('pause')

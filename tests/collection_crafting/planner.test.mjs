@@ -135,3 +135,30 @@ test("recipe tree and shortages use available Russian names, unknown references 
   assert.deepEqual(plan.missing.map(row => row.id), ["ore", unknown, named]);
   assert.equal(plan.issues.find(issue => issue.id === named).name, "Матрица");
 });
+
+import {deficit, ranked} from '../../electron_ui/src/features/collection-crafting/deficit.mjs';
+
+test('deficits use repeated components, expire exact prices and share only identified missions',()=>{
+  const x=item('x',1), y=item('y',0), z=item('z',null);
+  for(const node of [x,y,z]){
+    node.purchase={unit:7,expires:100};
+    node.origins=[{mission:'node:example',rotation:'A',chance:15,expires:200}];
+  }
+  const a=item('a',0,recipe([part('x',2),part('x',3),part('y',1)]));
+  const b=item('b',0,recipe([part('x',1)]));
+  const c=item('c',0,recipe([part('z',1)]));
+  const entries=[x,y,z,a,b,c], index=new Map(entries.map(v=>[v.id,v]));
+  const plan=planCrafts(index,[part('a',1)]);
+  assert.deepEqual(plan,planCrafts(entries,[part('a',1)]));
+  const detail=deficit(plan,index,90);
+  assert.equal(detail.cost,35);
+  assert.equal(detail.total,5);
+  assert.equal(detail.shared,2);
+  assert.equal(detail.chance,15);
+  assert.equal(deficit(plan,index,100).cost,null);
+  assert.equal(deficit(plan,index,200).shared,null);
+  assert.equal(deficit(planCrafts(index,[part('c',1)]),index,90).total,null);
+  for(const sort of ['ready','cost'])assert.deepEqual(ranked([c,a,b],sort,index,90),[b,a,c]);
+  for(const sort of ['chance','shared'])assert.equal(ranked([c,b,a],sort,index,90)[0],a);
+  assert.equal(x.quantity,1);
+});

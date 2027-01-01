@@ -64,6 +64,21 @@ class AcceptedChanges(unittest.TestCase):
     def page(self, offset=0):
         return self.e.sessions_events({'action':'stock_page', 'offset':offset})
 
+    def test_currency_page_isolated_and_not_revenue(self):
+        def read(offset=0):
+            return self.e.sessions_events(dict(action='balance_page',offset=offset))
+        for t in range(12):
+            self.accept(root(t,1,RegularCredits=t,FusionPoints=0))
+        self.assertEqual(read()['count'],12)
+        self.assertEqual(read(10)['rows'][-1], (BASE,0,0,None))
+        self.assertEqual(self.e.sessions.journal.entries,[])
+        self.accept(root(15,1,SUIT_B))
+        self.assertEqual(read()['rows'],[])
+        self.accept(root(16,1,SUIT_A))
+        self.assertEqual(read()['count'],13)
+        with self.assertRaises(ValueError):
+            read(-10)
+
     def test_import_replay_restart_rollback_and_manual_source_not_loot_or_sale(self):
         session = self.e.sessions.handle({'action':'start'})['current']
         before = self.e.sessions.handle({'action':'journal'})['current']

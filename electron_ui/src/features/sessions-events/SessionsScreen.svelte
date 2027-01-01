@@ -130,7 +130,7 @@
           <div><small>Выручка в час</small>{@render money(rate)}</div>
         </div>
         <p class="basis">
-          {#if current}<b>Обменов за сессию · {format(current.trades)}</b>{/if}
+          {#if current}<b>Обменов · {format(current.trades)} · Наград · {format(current.reward_count ?? 0)}</b>{/if}
           {#if current && current.realized_profit == null}
             Для расчёта прибыли не хватает данных.
           {:else}
@@ -222,7 +222,7 @@
                 <td>{duration(item.active_seconds)}</td><td>{format(item.trades)}</td><td>{format(item.revenue)}</td>
                 <td>{format(item.expenses)}</td>
                 <td class:gain={item.realized_profit > 0} class:loss={item.realized_profit < 0}>{format(item.realized_profit)}</td>
-                <td>{format(item.loot ?? item.loot_estimate)}</td><td>{format(item.per_hour)}</td>
+                <td>{format(item.loot ?? item.loot_estimate)}{#if item.reward_count}<small>Наград · {item.reward_count} ({item.reward_units} шт.)</small>{/if}</td><td>{format(item.per_hour)}</td>
               </tr>
             {/each}
           </tbody>

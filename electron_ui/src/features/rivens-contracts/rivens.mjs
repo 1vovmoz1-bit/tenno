@@ -18,7 +18,7 @@ export function instance(row = {}) {
   const unveiled = riven_state === 'unveiled';
   const attributes = unveiled && Array.isArray(row.attributes) ? row.attributes.filter(a =>
     text(a?.name) && Number.isFinite(a.value) && typeof a.positive === 'boolean' &&
-    ['%', 'x', '', 'м', 'с'].includes(a.unit)) : [];
+    ['%', 'x', '', 'м', 'с'].includes(a.unit)).map(({name,unit,positive,value})=>({name,unit,positive,value})) : [];
   return {
     key:row.key, category:'riven', riven_state, uncertain:!!row.uncertain,
     count:unsigned(row.count) || 1, weapon:unveiled ? text(row.weapon) : '',

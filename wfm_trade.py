@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import hashlib
 import time
 import urllib.error
 import urllib.request
@@ -166,6 +167,7 @@ class WFMTradeClient:
     def __init__(self, transport: Callable=default_request):
         self._transport=transport
         self._token=None
+        self.history_scope = ''
         self.username = ''  # /v2/me slug, verified server-side; never guessed.
         self._lock=threading.RLock()
         self.session_revision = 0
@@ -180,6 +182,7 @@ class WFMTradeClient:
         with self._lock:
             self._token=None
             self.session_revision += 1
+            self.history_scope = ''
             self.username=''
 
     def connect_with_token(self, token: str):
@@ -194,6 +197,7 @@ class WFMTradeClient:
             if not isinstance(me, dict) or not me.get("id"):
                 raise MarketAuthError("WFM не подтвердил вход (/v2/me)")
             probe.my_orders()
+            self.history_scope = hashlib.sha256(str(me['id']).encode()).hexdigest()
             slug = me.get('slug')
             self.username = slug.strip() if isinstance(slug, str) else ''
             self._token = cleaned

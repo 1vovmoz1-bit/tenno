@@ -206,6 +206,8 @@
       // Only select the exact book. Do not copy a price/quantity into an order or start a preview.
       selected={item_id:initialTarget.id,name:initialTarget.name};
       variant=Number.isInteger(initialTarget.rank) ? {rank:initialTarget.rank} : {};
+      if(Number.isInteger(initialTarget.charges))variant.charges=initialTarget.charges;
+      if(initialTarget.side==='sell')side='sell';
       query=initialTarget.name;
     }
     searchPage();

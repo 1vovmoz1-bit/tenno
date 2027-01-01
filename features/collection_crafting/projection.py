@@ -136,3 +136,36 @@ def collection_snapshot(engine, *, local_only=False, refresh=False, cancelled=No
         'fingerprint': snapshot.fingerprint if snapshot else '',
         'sales_keys': sales_keys(snapshot, quantities),
     }
+
+
+def craft_details(engine, collection):
+    """Reuse exact route identities. Only recipe inputs need extra IPC fields."""
+    from features.farm_routes import project_routes
+    from item_database import CACHE_DIR, _cached_category
+    from relic_planner_v2.bridge import relic_snapshot
+
+    items = collection['items']
+    parts = {part['id'] for row in items if row.get('recipe') for part in row['recipe']['ingredients']}
+    if not parts:
+        return
+    with engine.lock:
+        catalog = engine.catalog
+        world = getattr(engine, '_farm_world', None)
+    # Relic valuations may be estimates. Only fresh single-unit seller quotes can fund purchases.
+    relics = dict(relic_snapshot(engine), prices={})
+    routes = project_routes(collection, rows=_cached_category(CACHE_DIR / 'Components.json') or (),
+                            catalog=catalog, cache=engine.price_cache, world=world, relics=relics)
+    index = {row['id']: row for row in routes['items'] if row['id'] in parts}
+    for item in items:
+        path = index.get(item['id'])
+        if not path:
+            continue
+        price = path.get('price')
+        if price and price.get('stale') is False:
+            item['purchase'] = dict(unit=price['unit'], expires=price['expires'])
+        sources = [s for s in path['sources'] if s.get('available') is not False and s.get('location')
+                   and not s.get('hint') and (s.get('kind') == 'relic' or not s.get('detail'))
+                   and s.get('chance') != 0]
+        if sources:
+            item['origins'] = [{k: s[k] for k in ('location', 'rotation', 'mission', 'chance', 'relic', 'expires')
+                                if s.get(k) is not None and s[k] != ''} for s in sources]

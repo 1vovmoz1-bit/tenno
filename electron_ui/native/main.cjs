@@ -668,8 +668,29 @@ app.whenReady().then(()=>{
     if(!desk.owns(event.sender))throw new Error('Нет доступа');
     return tradeAudio.handle(request);
   });
+  ipcMain.handle('arsenyx-public',async(event,slug)=>{
+    if(event.sender!==mainWindow?.webContents)throw Error('Нет доступа');
+    return require('./arsenyx.cjs').publicBuild(slug);
+  });
   ipcMain.handle('health',()=>logHealth);
   ipcMain.handle('test-notification',()=>{alertTrade({sender:'ТЕСТ',item:'Проверка',price:0},true);return true;});
+  // Optional stock context can arrive after prices or the next opening.
+  ipcMain.on('relic-advice',(event,id,rows)=>{
+    const state=relicOverlayState;
+    if(event.sender!==mainWindow?.webContents || !rewardSession.matches(id) ||
+       !state || state.pending || !Array.isArray(rows) || rows.length>4 ||
+       !relicOverlay || relicOverlay.isDestroyed())return;
+    const count=n=>Number.isSafeInteger(n)&&n>=0?n:null;
+    for(const item of state.matches){
+      if(!item?.slug || item.problem)continue;
+      const row=rows.find(r=>r?.slug===item.slug);
+      if(!row)continue;
+      item.advice={owned:count(row.owned),have:count(row.have),total:count(row.total),
+        reason:['Нужна','Висп','Мастерство','Цель'].includes(row.reason)?row.reason:''};
+    }
+    if(!relicOverlay.webContents.isLoading())
+      relicOverlay.webContents.send('relic-advice',{opening_id:id,matches:state.matches});
+  });
   // Only accept a paint acknowledgement for the current renderer and a
   // completed scan. No item labels, player names or screenshots enter the log.
   ipcMain.on('relic-painted',(event,id)=>{

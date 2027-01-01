@@ -106,3 +106,21 @@ class GoalVersions(unittest.TestCase):
         self.assertTrue(stale['items'][0]['stale'])
         self.assertIsNone(stale['items'][0]['price'])
         self.assertEqual(self.collection.call_count, 1)
+
+    def test_selected_recipe_changes_only_the_required_projection(self):
+        rows = self.collection.return_value['items']
+        target, ore = '/Lotus/Frame5', '/Lotus/Ore'
+        rows[5]['recipe'] = dict(output=1, ingredients=[dict(id=ore, quantity=3)])
+        rows.append(dict(id=ore, name='Руда', category='Resources', kind='component', quantity=0))
+        self.engine.snapshot.balances = {'credits': 0}
+        first = self.engine.goal_snapshot({})
+        self.assertTrue(first['items'][-1]['choiceOnly'])
+        self.assertEqual(first['balances'], {'credits': 0})
+        second = self.engine.goal_snapshot({'targetId':target, 'known':first['versions']})
+        self.assertEqual(second['items'][5]['recipe'], rows[5]['recipe'])
+        self.assertEqual(second['items'][-1]['free'], 0)
+        self.assertNotIn('sales', second)
+        self.assertEqual(self.routes.call_count, 1)
+        self.assertEqual(self.collection.call_count, 1)
+        with self.assertRaises(ValueError):
+            self.engine.goal_snapshot({'targetId':'not an asset'})

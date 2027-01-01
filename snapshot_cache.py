@@ -73,7 +73,7 @@ def last_sale_time(path: Path) -> int:
 def save_last_snapshot(sn: Snapshot, path: Path = CACHE_PATH) -> None:
     if not sn.verified_for_trading:
         return  # Incomplete or unverifiable snapshot never replaces the good one.
-    _atomic_json(path, {'schema': SCHEMA, 'saved_utc': datetime.now(timezone.utc).isoformat(),
+    _atomic_json(path, {'schema': SCHEMA, 'item_count': len(sn.items), 'saved_utc': datetime.now(timezone.utc).isoformat(),
                         'synced_utc': sn.synced_utc, 'mastery_rank': sn.mastery_rank,
                         'trades_left': sn.trades_left, 'examined_records': sn.examined_records,
                         'fingerprint': sn.fingerprint, 'items': [_safe_item(x) for x in sn.items],
@@ -91,8 +91,20 @@ def load_last_snapshot(path: Path = CACHE_PATH) -> tuple[Snapshot, str] | None:
         if not isinstance(saved, dict) or saved.get('schema') != SCHEMA:
             return None
         rows = saved.get('items')
-        if not isinstance(rows, list) or not 0 < len(rows) <= 100_000:
+        if not isinstance(rows, list) or len(rows) > 100_000:
             return None
+        # Older caches only had a reliable non-empty representation.
+        count = saved.get('item_count')
+        if (not rows or 'item_count' in saved) and (type(count) is not int or count != len(rows)):
+            return None
+        if not rows:
+            # item_count alone is not evidence that a complete snapshot was
+            # saved. A truncated/synthetic header must not look like known zero.
+            if (not isinstance(saved.get('fingerprint'), str) or not saved['fingerprint'].strip()
+                    or type(saved.get('examined_records')) is not int or saved['examined_records'] < 0
+                    or not isinstance(saved.get('saved_utc'), str)
+                    or datetime.fromisoformat(saved['saved_utc']).tzinfo is None):
+                return None
         items = []
         for row in rows:
             if not isinstance(row, dict): return None

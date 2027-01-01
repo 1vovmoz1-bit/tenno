@@ -16,6 +16,10 @@ const personal = {revenue: 90, expenses: 33, cash_flow: 57, realized_profit: 28,
   sales: [{name: 'Деталь Прайм', count: 1, known_sales: 1, cost_of_sales: 22, realized_profit: 28},
     {name: 'Усиление', count: 1, known_sales: 0, cost_of_sales: null, realized_profit: null}]};
 const writes = [];
+const statsCalls = [];
+const history=Array.from({length:6},(_,i)=>({event:'game_trade',direction:'sell',
+  when:new Date(Date.now()-(i+1)*3600000).toISOString(),
+  name:'Fixture trade '+(i+1),price:5+i}));
 let unexpected;
 ipcMain.handle('health', () => ({}));
 ipcMain.handle('ocr-hotkey-get', () => ({ok:true,active:true,hotkey:'Control+Shift+R'}));
@@ -31,7 +35,15 @@ ipcMain.handle('api-call', (_, command, args) => {
         state:{inventory_count:0,verified:false,cached_inventory:false}};
     }
     else if (command === 'stats') {
-      assert.deepEqual(args, {period:'30d'}); data = {personal, history: []};
+      const expected = [
+        {period:'30d',offset:0,limit:4,page_only:false},
+        {period:'30d',offset:4,limit:4,page_only:true},
+        {period:'30d',offset:0,limit:4,page_only:true}
+      ];
+      assert.deepEqual(args,expected[statsCalls.length]);
+      statsCalls.push(args);
+      data = {history:history.slice(args.offset,args.offset+args.limit),history_total:history.length,offset:args.offset};
+      if (!args.page_only) data.personal=personal;
     }
     // Торговля opens the public market first; give that landing screen its own empty catalog.
     else if (command === 'market_search') {
@@ -63,6 +75,7 @@ ipcMain.handle('api-call', (_, command, args) => {
 async function check(width, height) {
   item.platinum = 66;
   writes.length = 0;
+  statsCalls.length = 0;
   const win = new BrowserWindow({width, height, useContentSize: true, frame: false, show: false,
     webPreferences: {preload: path.resolve(__dirname, '../native/preload.cjs'), backgroundThrottling: false}});
   const js = code => win.webContents.executeJavaScript(code);
@@ -100,6 +113,23 @@ async function check(width, height) {
   assert.deepEqual(writes, [{ticket: 'review', confirmed: true}]);
   await click('button[data-section="analytics"]');
   await click('button[data-route="deals"]');
+  // The aggregate is fetched once; page changes exchange only bounded history rows.
+  const pageMatches=(range,rows)=>`(()=>{
+    const recent=document.querySelector('.ux-summary-recent');
+    return recent && recent.querySelector('small')?.textContent.endsWith('6') &&
+      recent.querySelector('nav')?.textContent.includes(${JSON.stringify(range)}) &&
+      JSON.stringify([...recent.querySelectorAll(':scope > div > strong')].map(e=>e.textContent))===
+        JSON.stringify(${JSON.stringify(rows.map(n=>'Продажа · Fixture trade '+n))});
+  })()`;
+  await until(pageMatches('1–4',[1,2,3,4]));
+  await until("document.querySelector('.ux-summary-recent nav button:first-child')?.disabled");
+  await click('.ux-summary-recent nav button','Старше');
+  await until(pageMatches('5–6',[5,6]));
+  await until("document.querySelector('.ux-summary-recent nav button:last-child')?.disabled");
+  assert.equal(await js("document.querySelector('.ux-analytics-stats')?.textContent.includes('28')"),true);
+  await click('.ux-summary-recent nav button','Новее');
+  await until(pageMatches('1–4',[1,2,3,4]));
+  assert.equal(statsCalls.length,3);
   await click('.ux-analytics-layout .ux-tabs button', 'Прибыль');
   await until("document.querySelector('.tt-journal-table')?.innerText.includes('28')");
   assert.equal(await js(`(() => {

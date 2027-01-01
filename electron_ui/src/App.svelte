@@ -1,6 +1,7 @@
 <script>
   import HotkeySettings from './HotkeySettings.svelte';
   import {fissureArt, runeArt} from './relic-art.mjs';
+  import {annotateRewards} from './features/relic-planner-v2/advice.mjs';
   import {relicCardQuote} from './relic-card-quote.mjs';
   import {onMount,tick} from 'svelte';
   import {installWorkspaceWheel} from './workspace-wheel.mjs';
@@ -8,7 +9,7 @@
   import {makeInventoryPager,withQuote} from './inventory-page.mjs';
   import {inventoryEmptyText,orderSummary} from './inventory-messages.mjs';
   import {inventoryValuation,overviewMetrics} from './inventory-analytics.mjs';
-  import {homeStep,homeQuoteLabel,homeOrdersText} from './home-status.mjs';
+  import {inventoryStatus,homeQuoteLabel,homeOrdersText} from './home-status.mjs';
   import './home-status.css';
   import SalesPlanner from './SalesPlanner.svelte';
   import {variantText} from './market-terminal.mjs';
@@ -53,7 +54,7 @@
   }
   let workspaceElement;
   let statusReadFailed=$state(false);
-  let state=$state({connected:null,inventory_count:0,verified:false,cached_inventory:false,catalog_count:0,orders_count:0,username:'',auto:false});
+  let state=$state({connected:null,inventory_count:null,verified:false,cached_inventory:false,catalog_count:0,orders_count:0,username:'',auto:false});
   let health=$state({state:'Ожидание EE.log',exists:false,lines:0,wfm:0,incoming:0});
   let inventoryRows=$state.raw([]);
   let orders=$state([]),events=$state([]),inquiries=$state([]),history=$state([]);
@@ -104,8 +105,13 @@
   let staleOrdersWarning=$state(''),homeOrdersFailed=$state(false);
   let confirmedOrder=$state.raw(null), orderDialog=$state(null);
   const tradeMode=$derived(route);
-  let importedRivens=$state.raw([]);
-  const rivenSession=$state({manual:[],edits:{},offers:[],selected:''});
+  import {restore as restoreRivens,persist as persistRivens,syncRivens} from './features/rivens-contracts/explorer.mjs';
+  const restoredRivens=restoreRivens();
+  const rivenSession=$state(restoredRivens.session);
+  let rivenSaveError=$state(restoredRivens.error);
+  $effect(()=>{
+    if(!restoredRivens.error)rivenSaveError=!persistRivens(rivenSession);
+  });
   let closeSuggestion=$state(null),lastExchange=null;
   const ownVariant=o=>variantText({...o,amber_stars:o.amberStars,cyan_stars:o.cyanStars},
     o.subtype_label ? {[o.subtype]:o.subtype_label} : {});
@@ -147,11 +153,34 @@
     {id:'desk',title:'Торговый стол',hint:'Обращения WFM в игре. Esc вернёт управление игре.',save:value=>window.tenno.deskHotkeySet(value)},
     {id:'ocr',title:'OCR наград',hint:'Сканирование наград реликвий в активном окне Warframe.',save:value=>window.tenno.ocrHotkeySet(value)}
   ];
+  import InventoryLiquidity from './InventoryLiquidity.svelte';
+  let demandRevision=$state(0);
+  function openDemand(item){
+    const target={route:'market',label:'Проверить спрос',id:item.id,name:item.name,
+      rank:item.rank,charges:item.charges,side:'sell'};
+    if(canOpenGoal(target))void choosePage('market','',target);
+  }
+  async function valuationItem(item){
+    const generation=await choosePage('items');
+    const before=selected;
+    try{
+      const result=await window.tenno.call('detail',{key:item.id});
+      if(generation!==navigationRevision || selected!==before)return;
+      if(!result?.ok || !sameStack(item,result.data))throw Error();
+      category=item.category;keyword=item.name;inventoryPage=0;
+      focusItem(result.data);
+      await tick();
+      if(generation===navigationRevision && selected?.key===item.id)
+        document.getElementById('inventory-sale-platinum')?.focus();
+    }catch{if(generation===navigationRevision)notice('Вариант изменился. Обнови оценку инвентаря.',true);}
+  }
   let inventoryStats=$state.raw(inventoryValuation([]));
   const metrics=$derived(overviewMetrics(state,inventoryStats,overviewOrdersLoaded && !staleOrdersWarning ? orders : null));
   const knownOrders=$derived(metrics.active!==null);
   const wfmLoginLabel=$derived(state.connected?'Вход в WFM выполнен':state.connected===false?'WFM: без входа':statusReadFailed?'WFM: нет данных':'Проверяем вход…');
-  const nextHomeStep=$derived(homeStep(state,statusReadFailed));
+  let syncError=$state(''),failedImport=$state(false);
+  const syncMinute=$derived(Math.floor(clockNow/60));
+  const nextHomeStep=$derived(inventoryStatus(state,statusReadFailed,syncError,syncMinute));
   const activeOrders=$derived(knownOrders ? orders.filter(o=>o.visible!==false) : []);
 
   const isDesktop=()=>typeof window!=='undefined' && !!window.tenno;
@@ -270,12 +299,12 @@
   let inventoryMatchingCount=$state(0),inventoryPricedCount=$state(0),inventoryCurrentPage=$state(0);
   let inventoryTotalPages=$derived(Math.max(1,Math.ceil(inventoryMatchingCount/INVENTORY_PAGE_SIZE)));
   let inventoryPending=$state(false),inventoryRevision=$state(0);
-  let inventoryPageError=$state(''),syncFailed=$state(false);
+  let inventoryPageError=$state('');
   let detailGeneration=0,pendingDetailKey=null;
   function applyInventoryState(value){
     // Inventory reads must not replace a more recent login or order event.
     if(!value)return;
-    for(const key of ['inventory_count','verified','cached_inventory','sell_block_reason','synced','catalog_count'])
+    for(const key of ['inventory_count','inventory_source','inventory_saved_at','verified','cached_inventory','sell_block_reason','synced','catalog_count'])
       if(Object.hasOwn(value,key))state[key]=value[key];
   }
   let valuationRequest=0,valuationTimer,expiryTimer;
@@ -452,11 +481,8 @@
   }
   function applyInventory(payload){
     if(!payload)return;
-    syncFailed=false;
-    if(Array.isArray(payload.rivens)){
-      importedRivens=payload.rivens;
-      rivenSession.edits={};
-    }
+    if(Array.isArray(payload.rivens)&&!payload.preview_ignored&&payload.state?.verified===true)
+      syncRivens(rivenSession,payload.rivens);
     applyInventoryState(payload.state);
     preparedId='';prepared=[];preparedWarning='';publishConfirmation=null;
     inventoryPriceErrors={};modDescriptionStatus={};
@@ -466,25 +492,35 @@
       void loadSelectedDetail(selected);
     }
   }
+  function finishInventorySync(){
+    syncError='';
+    closePlanner();
+    if(selected)void loadInventoryPeers(selected);
+    // Refresh only our listings, once per confirmed read. Never fetch global books.
+    if(state.verified && state.connected)void fetchOrders();
+  }
   async function chooseInventoryFile(){
     if(busy||publishing)return;
-    busy='Импорт инвентаря';
+    busy='Импорт инвентаря';busyCommand='import_inventory';
     try{
       const result=await window.tenno.chooseInventory();
       if(result?.cancelled)return;
       if(!result?.ok)throw new Error(result?.error||'Не удалось импортировать инвентарь');
+      if(result.data?.preview_ignored)throw new Error('В файле неполный снимок. Сохранены предыдущие данные.');
       applyInventory(result.data);
-      closePlanner();
-      notice(state.verified?'Инвентарь импортирован':'Неполный снимок. Моды Разлома не загружены.',!state.verified);
-    }catch(e){notice(e.message,true);}
-    finally{busy='';}
+    }catch(e){failedImport=true;syncError=e.message;notice(syncError,true);return;}
+    finally{busy='';busyCommand='';}
+    error='';
+    finishInventorySync();
+    notice(state.verified?'Инвентарь импортирован':'Неполный снимок. Моды Разлома не загружены.',!state.verified);
   }
   async function helperSync(){
     if(busy||publishing)return;
     const result=await request('sync_helper',{invalidate_only:true},'Синхронизация из игры — может занять до 2 минут');
-    syncFailed=!result;
+    if(!result){failedImport=false;syncError=error||'Не удалось получить инвентарь.';return;}
     applyInventory(result);
-    if(result){prepared=[];closePlanner();notice(`Инвентарь: ${state.inventory_count} предметов`);if(selected)void loadInventoryPeers(selected);}
+    finishInventorySync();
+    notice(`Инвентарь: ${state.inventory_count} предметов`);
   }
   function focusItem(item){
     if(!item)return;
@@ -579,7 +615,7 @@
     if(busy||!isDesktop())return;
     busy='Завершаю сессию WFM';busyCommand='logout';
     try{
-      const x=await window.tenno.logout();
+      const x=await window.tenno.logout();syncRivens(rivenSession,[]);clearStats();
       publishConfirmation=null;staleOrdersWarning='';closeSuggestion=null;state=x;orders=[];overviewOrdersLoaded=false;selectedOrder=null;closeOverviewOrder();notice('WFM отключён; сохранённая авторизация очищена');
     }catch(e){notice(e.message,true);}finally{busy='';busyCommand='';}
   }
@@ -754,7 +790,20 @@
     await orderAction('close',match.evidence);
   }
   async function autoSwitch(){const x=await request('auto',{enabled:!state.auto},'Настраиваю автоучёт');if(x){state={...state,...x};notice(`Автоучёт: ${state.auto?'включён':'выключен'}`);}}
-  async function fetchStats(){const x=await request('stats',{period},'Считаю историю обменов');if(x){report=x.personal;history=(x.history||[]).filter(e=>e?.event==='game_trade');}}
+  let historyOffset=$state(0), historyTotal=$state(0), statsRevision=0;
+  function clearStats(){
+    statsRevision++;
+    history=[];report=null;historyOffset=historyTotal=0;
+  }
+  async function fetchStats(offset=0,pageOnly=false){
+    const revision=++statsRevision;
+    const x=await request('stats',{period,offset:Number.isInteger(offset)?offset:0,limit:4,page_only:pageOnly===true},'Считаю историю обменов');
+    if(revision!==statsRevision)return;
+    if(!x){clearStats();return;}
+    if(x.personal)report=x.personal;
+    history=(x.history||[]).filter(e=>e?.event==='game_trade');
+    historyOffset=x.offset||0;historyTotal=x.history_total??history.length;
+  }
   async function copyFinanceDiagnostics(){
     if(!report){notice('Сначала обнови аналитику',true);return;}
     // Aggregate-only diagnostics: never copy players, names, WFM credentials or raw EE.log.
@@ -769,7 +818,7 @@
       'Обменов без корректной суммы: '+(report.incomplete_trades??0),
       'Обращений WFM (не сделки): '+(report.inquiries_count??0),
       'Изменений ордеров (не сделки): '+(report.changed_orders_count??0),
-      'Сохранившихся подтвержденных обменов в истории: '+history.length,
+      'Сохранившихся подтвержденных обменов в истории: '+historyTotal,
       'Источник подтверждения: EE.log; старые записи до запуска не перечитываются.'
     ].join('\n');
     try{await navigator.clipboard.writeText(text);notice('Диагностика учета скопирована');}
@@ -923,11 +972,12 @@
       if(page==='Цели' && ['game_trade','inventory_changed','orders_changed','sessions_changed','public_cache','relic_tables_changed'].includes(x.event))
         window.dispatchEvent(new Event('goals-refresh'));
       if(x.event==='ready'){state={...state,...x.value};applyScanner(x.value?.relic_auto);}
-      if(x.event==='inventory_changed' && selected){
+      if(x.event==='inventory_changed' && selected && !(x.observations && ['sync_helper','import_inventory'].includes(busyCommand))){
         publishConfirmation=null;
         selected={...selected,publish_eligible:false,publish_block_reason:'Проверяем остаток…'};
         void loadSelectedDetail(selected);
       }
+      if(['inventory_changed','orders_changed','game_trade'].includes(x.event))demandRevision++;
       if(x.event==='orders_changed'||x.event==='game_trade')publishConfirmation=null;
       if(x.event==='game_trade' && x.value?.sell_block_reason)
         state={...state,sell_block_reason:x.value.sell_block_reason};
@@ -960,7 +1010,7 @@
         if(x.value?.source!=='ru')notice(x.value?.source==='wfm'?'Справочник WFM готов (локальный кэш)':'Данные WFCD готовы (локальный кэш)');
       }
       if(x.event==='public_cache_error')notice(x.value?.message||'Данные справочника пока недоступны',true);
-      if(x.event==='auth_success')notice(x.value);
+      if(x.event==='auth_success'){syncRivens(rivenSession,[]);clearStats();notice(x.value);if(route==='deals')void fetchStats();}
       if(x.event==='price'){patchInventoryQuote(x.value);if(inventoryPriceErrors[x.value.key])delete inventoryPriceErrors[x.value.key];}
       if(x.event==='price_failed' && (selected?.key===x.value.key||inventoryRows.some(row=>row.key===x.value.key)))
         inventoryPriceErrors[x.value.key]=x.value?.message||'Не удалось получить цену WFM';
@@ -978,6 +1028,7 @@
         }else if(x.value.opening_id===relicOpening){
           relicPending=false;
           relicMatches=x.value.matches||[];
+          void annotateRewards(window.tenno,relicOpening,relicMatches);
           const recognized=relicMatches.filter(r=>r?.slug||r?.nonmarket).length;
           notice(recognized?`Распознано наград: ${recognized} из ${relicMatches.length}`:
             'Не удалось прочитать названия наград. Проверь журнал реликвий.',!recognized);
@@ -1219,7 +1270,9 @@
           <section class="tt-home-step" data-tone={nextHomeStep.tone} aria-label="Инвентарь: состояние и следующий шаг">
             <svg viewBox="0 0 24 24" aria-hidden="true"><use href="./wukong/archive/navigation.svg#tt-inventory"/></svg>
             <div><h2>{nextHomeStep.title}</h2><p>{nextHomeStep.detail}</p></div>
-            {#if nextHomeStep.route}<button onclick={()=>choosePage(nextHomeStep.route)}>{nextHomeStep.action} <span aria-hidden="true">→</span></button>{/if}
+            {#if syncError && failedImport}<button onclick={chooseInventoryFile} disabled={!!busy||publishing}>Выбрать JSON</button>
+            {:else if syncError}<button onclick={helperSync} disabled={!!busy||publishing}>Повторить</button>
+            {:else if nextHomeStep.route}<button onclick={()=>choosePage(nextHomeStep.route)}>{nextHomeStep.action} <span aria-hidden="true">→</span></button>{/if}
           </section>
           <section class="command-panel order-preview"><div class="command-panel-title"><h2><span class="section-icon">▣</span> Активные ордера <span class="count-pill">{metrics.active ?? '—'}</span></h2><button class="text-link" onclick={()=>choosePage('orders')}>Все ордера →</button></div>
             <div class="overview-table-scroll"><table class="overview-table"><thead class:tt-empty-order-head={!activeOrders.length}><tr><th>ПРЕДМЕТ</th><th>ТИП</th><th>КОЛ-ВО</th><th>ЦЕНА</th><th>СТАТУС</th><th></th></tr></thead><tbody>
@@ -1361,7 +1414,8 @@
         {/if}
         <div class="ux-dual-layout">
           <section class="ux-feature-panel ux-list-panel">
-            <div class="tt-grid-info" aria-label="Сведения об инвентаре"><span>В выборке <b>{metrics.inventory===null?'—':inventoryMatchingCount}</b></span><span>В инвентаре <b>{metrics.inventory ?? '—'}</b></span><span>С ценой <b>{metrics.priced===null?'—':inventoryPricedCount}</b></span><span class="tt-grid-status">{state.verified?'Инвентарь проверен':state.cached_inventory?'Сохранённый снимок':'Режим просмотра'}</span></div>
+            <div class="tt-grid-info" aria-label="Сведения об инвентаре"><span>В выборке <b>{metrics.inventory===null?'—':inventoryMatchingCount}</b></span><span>В инвентаре <b>{metrics.inventory ?? '—'}</b></span><span>С ценой <b>{metrics.priced===null?'—':inventoryPricedCount}</b></span><span class="tt-grid-status" class:ux-warning={nextHomeStep.tone==='warn'} role="status">{nextHomeStep.title} · {nextHomeStep.detail}</span>
+              <button class="text-link" onclick={chooseInventoryFile} disabled={!!busy||publishing} title="Импортировать локальный снимок inventory.json">Открыть JSON</button></div>
             <div class="ux-card-grid ux-inventory-only-cards" bind:this={inventoryGridElement}>
               {#each inventoryRows as row (row.key)}
                 <button class="ux-item-tile" class:selected={selected?.key===row.key} onclick={()=>focusItem(row)} ondblclick={()=>openItemCard(row)}>
@@ -1371,7 +1425,7 @@
                   <span class="ux-tile-meta">{isMod(row)&&row.rank!=null && row.category!=='requiem'?'Ранг '+row.rank:inventoryTypeLabel(row)}</span>
                   <span class="ux-tile-price">{#if row.sell!=null}<span class="ux-price-label">SELL</span><span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(row.sell)}</span></span>{:else}{row.price_checked?'Нет предложений':inventoryPriceErrors[row.key]?'Ошибка цены WFM':row.market_link_slug?'Цена обновляется…':'Нет товара WFM'}{/if}</span>
                 </button>
-              {:else}<div class="ux-empty-state" role="status">{inventoryEmptyText(state,inventoryPending,inventoryPageError,syncFailed)}</div>{/each}
+              {:else}<div class="ux-empty-state" role="status">{inventoryEmptyText(state,inventoryPending,inventoryPageError,!!syncError)}</div>{/each}
             </div>
             {#if inventoryTotalPages>1}
               <div class="ux-inventory-pagination">
@@ -1458,7 +1512,7 @@
           {#await import('./features/rivens-contracts/Rivens.svelte')}
             <p role="status">Загружаю…</p>
           {:then screen}
-            <screen.default session={rivenSession} imported={importedRivens} onImport={chooseInventoryFile} busy={!!busy||publishing}/>
+            <screen.default session={rivenSession} storageError={rivenSaveError} onImport={chooseInventoryFile} busy={!!busy||publishing}/>
           {:catch}
             <p role="alert">Не удалось загрузить раздел. Перезапусти приложение.</p>
           {/await}
@@ -1575,9 +1629,12 @@
               <header><h2>Самые ценные позиции</h2><button class="tt-action-link" onclick={()=>choosePage('items')}>В инвентарь →</button></header>
               <div class="table-scroll"><table><thead><tr><th>Предмет</th><th>Кол-во</th><th>Цена</th><th>Всего</th></tr></thead>
                 <tbody>{#each inventoryStats.top as item}
-                  <tr><td>{item.name}</td><td>{item.quantity}</td><td>{item.price.toLocaleString('ru-RU')} пл.</td><td>{item.value.toLocaleString('ru-RU')} пл.</td></tr>
+                  <tr><td><button class="tt-action-link" title="Открыть вариант и цену продажи" onclick={()=>valuationItem(item)}>{item.name}{item.rank!=null?' · ранг '+item.rank:''}{item.charges!=null?' · заряды '+item.charges:''} →</button></td><td>{item.quantity}</td><td>{item.price.toLocaleString('ru-RU')} пл.</td><td>{item.value.toLocaleString('ru-RU')} пл.</td></tr>
                 {:else}<tr><td colspan="4">Пока нет позиций с проверенной ценой WFM.</td></tr>{/each}</tbody>
               </table></div>
+              {#key demandRevision+':'+inventoryRevision+':'+state.username+':'+state.connected}
+                <InventoryLiquidity {clockNow} connected={state.connected} onOpen={openDemand}/>
+              {/key}
             </section>
           </div>
         {:else}
@@ -1615,6 +1672,14 @@
                 <button onclick={()=>analyticsMode='profit'}>Прибыль по предметам →</button>
               </div>
               <div class="ux-summary-recent"><h3>Последние подтверждённые игровые обмены</h3>
+                <small>{state.connected?'Профиль WFM':'Локальный архив без входа'} · {historyTotal}</small>
+                {#if historyTotal>4}
+                  <nav aria-label="Страницы обменов">
+                    <button disabled={!!busy || !historyOffset} onclick={()=>fetchStats(historyOffset-4,true)}>← Новее</button>
+                    {historyOffset+1}–{historyOffset+history.length}
+                    <button disabled={!!busy || historyOffset+4>=historyTotal} onclick={()=>fetchStats(historyOffset+4,true)}>Старше →</button>
+                  </nav>
+                {/if}
                 {#each recentConfirmedTrades as entry}
                   <div><span>{entry.when||'—'}</span><strong>{entry.direction==='sell'?'Продажа · ':entry.direction==='buy'?'Покупка · ':'Обмен без классификации · '}{entry.name||'Предмет'}</strong><span>{#if ['sell','buy'].includes(entry.direction)&&platinumText(entry.price)}<span class="plat-inline plat-inline-compact"><img class="tenno-currency-icon tenno-currency-icon-platinum" src={platinumIcon} alt="" aria-hidden="true"/><span>{platinumText(entry.price)}</span></span>{:else}—{/if}</span></div>
                 {:else}<p class="ux-empty-compact">Нет записанных подтверждённых игровых обменов за выбранный период. Торговые обращения и закрытия ордеров здесь не отображаются.</p>{/each}</div>

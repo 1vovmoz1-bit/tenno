@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
+import sqlite3
+from contextlib import closing
 import json
 import os
 import re
@@ -200,18 +202,85 @@ def compatible_order(trade: TradeExchange, order: dict, item_names: list[str]) -
 JOURNAL_PATH = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'TennoTrade' / 'trade_history.json'
 
 
+class DuplicateGameTrade(ValueError):
+    """The same primary event was already committed by another writer."""
+
+
 class TradeJournal:
-    """Atomic bounded local trade history. Does not store log lines or credentials."""
+    """Unbounded SQLite history with a 500-event hot window for existing guards."""
     def __init__(self, path: Path = JOURNAL_PATH):
         self.path = Path(path)
+        self.database = self.path.with_suffix('.sqlite3')
         self._write_lock = Lock()
         self.entries = []
+        self.problem = False
+        if not (self.path.exists() or self.database.exists()):
+            return
         try:
-            entries = json.loads(self.path.read_text(encoding='utf-8'))
-            if isinstance(entries, list):
-                self.entries = [x for x in entries[-500:] if isinstance(x, dict)]
-        except (OSError, ValueError, UnicodeError):
-            pass
+            with closing(self._open()) as db, db:
+                rows = [json.loads(r[0]) for r in db.execute(
+                    'SELECT body FROM events ORDER BY id DESC LIMIT 500')][::-1]
+                if not all(isinstance(row, dict) for row in rows):
+                    raise ValueError('Некорректная запись истории.')
+                self.entries = rows
+        except (OSError, sqlite3.Error, ValueError, UnicodeError):
+            # Leave unreadable sources intact and refuse further writes.
+            self.problem = True
+
+    def _open(self):
+        if self.problem:
+            raise OSError('История повреждена или недоступна. Исходные данные сохранены.')
+        self.database.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(self.database, timeout=3)
+        try:
+            if not db.execute('PRAGMA user_version').fetchone()[0]:
+                db.execute('BEGIN IMMEDIATE')
+                if not db.execute('PRAGMA user_version').fetchone()[0]:
+                    db.execute('CREATE TABLE events(id INTEGER PRIMARY KEY, kind TEXT, stamp TEXT, eid TEXT, body TEXT NOT NULL)')
+                    db.execute('CREATE INDEX by_kind ON events(kind,stamp,id)')
+                    db.execute('CREATE INDEX by_eid ON events(eid)')
+                    if self.path.is_file():
+                        old = json.loads(self.path.read_text(encoding='utf-8'))
+                        if not isinstance(old, list) or not all(isinstance(x, dict) for x in old):
+                            raise ValueError('Некорректный архив сделок.')
+                        for row in old:
+                            self._insert(db, row)
+                    db.execute('PRAGMA user_version=1')
+                db.commit()
+            return db
+        except Exception:
+            db.close()
+            raise
+
+    @staticmethod
+    def _insert(db, row):
+        db.execute('INSERT INTO events(kind,stamp,eid,body) VALUES(?,?,?,?)',
+                   (row.get('event'), row.get('when'), row.get('event_id'), json.dumps(row, ensure_ascii=False)))
+
+    def contains_trade(self, event_id):
+        if not event_id or not self.database.exists():
+            return False
+        try:
+            with self._write_lock, closing(self._open()) as db:
+                return bool(db.execute("SELECT 1 FROM events WHERE eid=? AND kind='game_trade' LIMIT 1",
+                                       (event_id,)).fetchone())
+        except (sqlite3.Error, ValueError) as exc:
+            raise OSError('Не удалось проверить историю обменов.') from exc
+
+    def report_page(self, after, before, offset, limit, *, details=True):
+        with self._write_lock, closing(self._open()) as db:
+            db.execute('BEGIN')
+            where = " FROM events WHERE kind='game_trade' AND stamp BETWEEN ? AND ?"
+            bounds = (after, before)
+            total = db.execute('SELECT COUNT(*)'+where, bounds).fetchone()[0]
+            offset = min(offset, max(0, (total - 1) // limit * limit))
+            page = [json.loads(row[0]) for row in db.execute(
+                'SELECT body'+where+' ORDER BY stamp DESC,id DESC LIMIT ? OFFSET ?', (*bounds, limit, offset))]
+            # FIFO needs purchases before the selected period. Keep the replay local.
+            rows = ([json.loads(row[0]) for row in db.execute(
+                "SELECT body FROM events WHERE kind='game_trade' OR stamp BETWEEN ? AND ? ORDER BY id", bounds)]
+                    if details else None)
+            return rows, page, total, offset
 
     def add(self, kind: str, **details) -> dict:
         permitted = ('order_id', 'name', 'player', 'price', 'quantity', 'before', 'after',
@@ -223,7 +292,7 @@ class TradeJournal:
         # new list only after the atomic write, so a failed write isn't
         # mistaken for an already recorded primary event on the next attempt.
         with self._write_lock:
-            self._save_locked([*self.entries, entry][-500:])
+            self._save_locked([*self.entries, entry][-500:], appended=entry)
         return entry
 
     def guard_game_close(self, event_id: str, order_id: str):
@@ -246,12 +315,26 @@ class TradeJournal:
                     return
             raise ValueError('Этот обмен уже обработан или недоступен. Проверь историю WFM.')
 
-    def _save_locked(self, entries):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix('.tmp')
+    def _save_locked(self, entries, *, appended=None):
         try:
-            temp.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding='utf-8')
-            os.replace(temp, self.path)
-        finally:
-            temp.unlink(missing_ok=True)
+            with closing(self._open()) as db, db:
+                if appended is not None:
+                    if appended['event'] == 'game_trade' and appended.get('event_id'):
+                        # The preflight is advisory: another app instance may have
+                        # seen the same EE.log line. Serialize check AND insert.
+                        db.execute('BEGIN IMMEDIATE')
+                        if db.execute("SELECT 1 FROM events WHERE kind='game_trade' AND eid=? LIMIT 1",
+                                      (appended['event_id'],)).fetchone():
+                            raise DuplicateGameTrade('Этот обмен уже записан.')
+                    self._insert(db, appended)
+                else:
+                    # Atomic compare-and-set: a second process cannot reuse an old close ticket.
+                    old, new = next((a,b) for a,b in zip(self.entries, entries) if a is not b)
+                    result = db.execute('UPDATE events SET body=? WHERE eid=? AND body=?',
+                                        (json.dumps(new, ensure_ascii=False), old['event_id'],
+                                         json.dumps(old, ensure_ascii=False)))
+                    if result.rowcount != 1:
+                        raise OSError('Обмен уже изменён.')
+        except sqlite3.Error as exc:
+            raise OSError('Не удалось записать историю обменов.') from exc
         self.entries = entries

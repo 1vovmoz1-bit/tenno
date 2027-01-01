@@ -438,7 +438,8 @@ def decorate(snapshot, data, detailed):
     def session(row):
         events = rewards[row['id']]
         if not detailed:
-            return dict(row, loot_estimate=_estimate(events)) if events else row
+            return dict(row, loot_estimate=_estimate(events), reward_count=len(events),
+                        reward_units=sum(r['quantity'] for r in events)) if events else row
         return dict(row, pending_count=pending[row['id']], reward_count=len(events),
                     stats=_stats(events, row['active_seconds']))
 

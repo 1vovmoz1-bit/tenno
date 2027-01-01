@@ -6,13 +6,15 @@
 
 <script>
   import {untrack, onMount} from 'svelte';
+  import {readExternal,bookmark} from './external.mjs';
+  import {sourceType} from './source.mjs';
   import SavedBuilds from './SavedBuilds.svelte';
   import RankPicker from './RankPicker.svelte';
   import {baseCapacity,emptySetup,loadout} from './equipment.mjs';
   import EquipmentPassport from './EquipmentPassport.svelte';
   import {collectionName as name, searchCollection} from '../collection-crafting/labels.mjs';
   import {call} from '../planning-bridge.mjs';
-  import {polarities, newSlot, newBuild, maxBytes, exportBuild, readDraft, copyName, openLibrary,
+  import {polarities, newSlot, newBuild, maxBytes, exportBuild, copyName, openLibrary,
           compatible, placement, libraryCards, swapMods, validate, evaluateDraft, loadSnapshot, farmTargets, reserveRows, indexIds, resolveBuildIds} from './model.mjs';
   import LibraryShelf from './LibraryShelf.svelte';
   import ModPreview from './ModPreview.svelte';
@@ -30,6 +32,7 @@
   let group=$state(0), position=$state(-1), mode=$state('equipment'), query=$state(''), limit=$state(40);
   let savedDialog=$state(), fileInput=$state();
   let more=$state(), shelf=$state(), input=$state(), transfer=$state(), review=$state(), preview=$state.raw(null), busy=$state(false);
+  let importing=$state(false);
   let text=$state(''), importError=$state(''), exporting=$state(false), reviewError=$state('');
   let saving=$state(false), warning=$state('');
   const invalid=$derived(loading?'':report.invalid);
@@ -321,9 +324,12 @@
     } catch {importError='Вставь JSON в поле сочетанием Ctrl+V.';}
   }
   async function accept() {
+    if(importing)return;
     try {
-      const next=readDraft(text,catalog);
-      const inputText=text;
+      importing=true;
+      const inputText=text, revision=serial;
+      const next=await readExternal(inputText,catalog,slug=>window.tenno.arsenyxBuild(slug));
+      if(!transfer.open || inputText!==text || revision!==serial)return;
       const problem=evaluateDraft(next,snapshot,clock()).invalid;
       if(!problem)await verified(next);
       if(!transfer.open || inputText!==text)return;
@@ -337,6 +343,7 @@
         }
       } else message='Открыт новый черновик. Сохрани его в библиотеке.';
     } catch(e){importError=e.message;}
+    finally {importing=false;}
   }
   async function farm() {
     if(loading || invalid || !report.missing.length || (dirty && !await save()))return;
@@ -418,7 +425,7 @@
         </summary>
         <div class="action-list">
           {#if current}<button disabled={!library || saving || loading || !!invalid} onclick={()=>secondary('copy')}>Сохранить копию</button>{/if}
-          <button onclick={()=>secondary('import')} disabled={loading}>Импорт JSON</button>
+          <button onclick={()=>secondary('import')} disabled={loading}>Импорт билда</button>
           <button onclick={()=>secondary('export')}>Экспорт JSON</button>
         </div>
       </details>
@@ -476,7 +483,14 @@
     </section>
 
     <aside>
-      <BuildStatistics equipment={draft.equipment} {catalog} {group}/>
+      <BuildStatistics shards={draft.source?.shards} equipment={draft.equipment} {catalog} {group}/>
+      {#if draft.source}
+        <details class="summary origin"><summary>{sourceType(draft.source.url)} · источник и дополнения</summary>
+          <input readonly value={draft.source.url} aria-label="Исходная ссылка" onfocus={e=>e.currentTarget.select()}/>
+          <p>Неуказанные ранги и полярности требуют проверки. {#if draft.source.shards?.id===gear?.id}Учтены багровые осколки на силу и длительность. {/if}Остальные дополнения ниже сохранены для справки и не участвуют в расчёте.</p>
+          {#each draft.source.notes as note}<p>{note}</p>{/each}
+        </details>
+      {/if}
       <details class="summary"><summary>Комплектность и затраты <span>{loading || invalid || noStockData?'—':ready+'/'+results.length}</span></summary>
         <div class="completion" title="Учитываются снаряжение в наличии и моды нужного ранга. Пустые слоты не входят в расчёт.">
           {#if loading || invalid}
@@ -512,19 +526,26 @@
   </div>
 
   <dialog bind:this={transfer} aria-label="Обмен JSON">
-    <h2>{exporting?'Экспорт':'Импорт'} · Tenno Trade JSON</h2>
+    <h2>{exporting?'Экспорт · Tenno Trade JSON':'Импорт билда'}</h2>
     {#if !exporting}
-      <p>Выбери JSON Tenno Trade v1 или v2. Билд откроется как отдельный черновик, даже если потребуется исправить моды.</p>
-      <input bind:this={fileInput} type="file" accept=".json,application/json" onchange={e=>readFile(e.currentTarget.files[0])}/>
+      <p>Вставь ссылку Arsenyx (/builds/…), Alan.Games (/builder/#b=…) или JSON Tenno Trade v1–3. Откроется черновик. Неизвестные параметры проверь вручную.</p>
+      <details><summary>Overframe · локальная закладка</summary>
+        <p>Скопируй код в адрес новой закладки. Открой публичный билд, дождись появления кнопки Copy и нажми закладку. Она копирует видимую ссылку Copy, название и число форм. Ничего не отправляется.</p>
+        <button onclick={async()=>{try{await navigator.clipboard.writeText(bookmark); importError='Код закладки скопирован.';}catch{importError='Буфер недоступен.';}}}>Скопировать закладку</button>
+        <p>Вставь результат целиком: ячейки, пропуски, ранги и полярности читаются локально. Если ссылки Copy нет, можно вручную вставить адрес первой строкой и перечислить моды с точными ячейками. Например, 1 | Serration | 10 | madurai. Для спецслотов замени номер на aura, stance или exilus. Прочие строки сохраняются как заметки.</p>
+        <p>Дополнительные строки по образцу item | Soma, forma | 6, rank | 30, boost | 1 (0 без усиления).</p>
+      </details>
+      <button type="button" onclick={()=>{fileInput.value='';fileInput.click();}}>Выбрать файл JSON</button>
+      <input hidden style="display:none" bind:this={fileInput} type="file" accept=".json,application/json" onchange={e=>readFile(e.currentTarget.files[0])}/>
     {:else}<p>Скачай файл или скопируй JSON. Остатки и цены в него не входят.</p>{/if}
-    <textarea aria-label="JSON билда" bind:value={text} readonly={exporting} onfocus={e=>{if(exporting)e.currentTarget.select();}}></textarea>
+    <textarea aria-label="JSON билда" placeholder={exporting?'':'Ссылка на билд, текст из закладки или JSON'} bind:value={text} readonly={exporting} onfocus={e=>{if(exporting)e.currentTarget.select();}}></textarea>
     {#if importError}<p role="alert">{importError}</p>{/if}
     <div class="actions">
       <button onclick={()=>transfer.close()}>Закрыть</button>
       {#if exporting}
         <button onclick={download}>Скачать файл</button>
         <button class="gold" onclick={async()=>{try{await navigator.clipboard.writeText(text);transfer.close();message='JSON скопирован.';}catch{importError='Выдели текст и скопируй его вручную.';}}}>Скопировать JSON</button>
-      {:else}<button onclick={paste}>Вставить из буфера</button><button class="gold" onclick={accept}>Открыть черновик</button>{/if}
+      {:else}<button onclick={paste}>Вставить из буфера</button><button class="gold" onclick={accept} disabled={importing}>{importing?'Читаю…':'Открыть черновик'}</button>{/if}
     </div>
   </dialog>
   <dialog bind:this={review} aria-label="Проверка резерва" onclose={()=>preview=null} oncancel={e=>{if(busy && preview)e.preventDefault();}}>
@@ -544,6 +565,9 @@
 </section>
 
 <style>
+  .origin{overflow-wrap:anywhere;font-size:12px}
+  .origin input{width:100%;margin-block:5px}
+  .origin p{margin:5px 0;color:var(--tt-muted,#b1c8c0)}
   .builds {--paper:#ece4d0;--gold:#e1c38a;--jade:#90deca;--rim:#a78c5554;--dim:#a6bcba;
     display:flex;flex-direction:column;gap:10px;height:calc(100vh - var(--tt-mast,70px) - 87px);
     min-height:448px;color:var(--paper);font:13px/1.4 Manrope,"Segoe UI",sans-serif}

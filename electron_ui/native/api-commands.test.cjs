@@ -66,3 +66,4 @@ test('planning integrations forward only their explicit commands and original ar
   }
   assert.equal(API.has('craft_reserve'),false);
 });
+test('Riven search is read-only and explicit',()=>assert.ok(API.has('riven_search') && !API.has('riven_bid')));

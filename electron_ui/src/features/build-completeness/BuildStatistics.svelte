@@ -10,16 +10,18 @@
   import { compatible } from './model.mjs';
   import { loadoutStats, labels, format, delta } from './statistics.mjs';
   import { collectionName } from '../collection-crafting/labels.mjs';
-  let {equipment,catalog,group=0}=$props();
+  let {equipment,catalog,group=0,shards=null}=$props();
   let modal=$state(), open=$state(false), tab=$state(0), facts=$state.raw(null), loadError=$state(false);
   let generation=0,request;
   let attackById=$state({});
+  let armor=$state(0), targetType=$state('impact'), modifier=$state(0), targetEnabled=$state(false);
+  const target=$derived(targetEnabled?{armor,type:targetType,modifier}:null);
   let haste=$state(false), closeRange=$state(false);
   // Key the temporary native-slot assumption to this exact gear object and ID;
   // opening a different saved/imported draft must never inherit it.
   let primeChoice=$state.raw(null);
   function choosePrime(gear,slot){primeChoice={gear,id:gear.id,slot}}
-  const loadout=$derived(facts && equipment.length ? loadoutStats(equipment,catalog,facts,compatible,attackById,{haste,closeRange,primeChoice}) : null);
+  const loadout=$derived(facts && equipment.length ? loadoutStats(equipment,catalog,facts,compatible,attackById,{haste,closeRange,primeChoice,target,shards}) : null);
   const selected=$derived(loadout?.reports[group] ?? null);
   const result=$derived(open ? loadout?.reports[tab] : null);
   const reports=$derived(loadout?.reports ?? []);
@@ -149,6 +151,24 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable region supports keyboard scrolling without opening any rows.) -->
     <div class="readout" role="region" aria-label="Все характеристики: база и в билде" tabindex="0">
       {@render scenarioControls()}
+      {#if selected.rows.some(r=>r.key==='meanHit')}
+        <details class="conditions">
+          <summary>Цель · броня и сопротивление</summary>
+          <label><input type="checkbox" bind:checked={targetEnabled}/>Урон по здоровью</label>
+          {#if targetEnabled}
+            <label>Броня после ослабления <input type="number" min="0" max="2700" bind:value={armor}/></label>
+            <label>Тип <select bind:value={targetType}>
+              {#each ['impact','puncture','slash','heat','cold','electricity','toxin','blast','gas','magnetic','viral','radiation','corrosive'] as kind}
+                <option value={kind}>{labels[kind][0]}</option>
+              {/each}
+            </select></label>
+            <label>Поправка <select bind:value={modifier}>
+              <option value={-50}>−50 %</option><option value={0}>0 %</option><option value={50}>+50 %</option>
+            </select></label>
+            <p>Обычная цель: без брони либо 90% снижения при 2700. Между этими точками показана приблизительная модель, не замер в игре. Поправка на один тип урона; без щитов и особой защиты.</p>
+          {/if}
+        </details>
+      {/if}
       <div class="legend"><span>База</span><i aria-hidden="true">→</i><b>В билде</b></div>
       {#if selected.missing}<p class="unmodeled">Для этого варианта нет подтверждённой базы.</p>
       {:else if selected.referenceOnly}<p class="unmodeled">Справочный режим: результат с модами неизвестен.</p>{/if}
@@ -302,6 +322,7 @@
   .live-row:hover {background:#4b6a543f}.live-label {min-width:0;overflow-wrap:anywhere}.figures {margin-left:auto;color:#a7bab1;flex-wrap:wrap;justify-content:flex-end}.figures b {font-weight:680}
   .live-row[data-tone=changed] {background:linear-gradient(90deg,#8c73351a,transparent);box-shadow:inset 2px 0 #b89b61}.live-row[data-tone=changed] b {color:#f2cf89}
   .live-row[data-tone=unknown] .figures,.live-row[data-tone=unknown] b {color:#adb8b4}.coverage-note,.unmodeled,.conditions p {margin:6px;color:#b3c4b8;font-size:11px;line-height:1.35}
+  .conditions input[type=number],.conditions select{min-width:0;max-width:95px;background:#102328;color:inherit;border:1px solid #838c76}
   .conditions {margin:4px 5px;color:#d3bc8c;font-size:11px}.conditions summary{cursor:pointer}.conditions small{color:#aac9b8}.conditions label{display:flex;gap:4px;align-items:baseline;padding:3px 0;color:#cadcd3}.conditions input{accent-color:#92d1b3}
   .live :focus-visible,.conditions :focus-visible {outline:2px solid #9de3c5;outline-offset:-2px}
   .stat-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px 0 7px}

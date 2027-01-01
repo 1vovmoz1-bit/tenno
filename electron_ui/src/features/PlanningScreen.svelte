@@ -64,7 +64,7 @@
     finally { preview = null; busy = false; }
   }
 
-  const feed = relicFeed(args => call('relic_snapshot', args), data => {
+  const feed = relicFeed(args => call('relic_snapshot', {...args,advice:true}), data => {
     // Keep the planner's local wish selection and list controls on price ticks.
     if (relics?.tables === data.tables) {
       relics = {...relics,prices:data.prices};

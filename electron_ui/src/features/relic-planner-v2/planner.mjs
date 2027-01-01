@@ -182,7 +182,7 @@ export function createRelicPlanner() {
   return (snapshot, squad, now) => {
     const reuse = previous && previous.squad === squad && previous.now <= now &&
       (previous.nextExpiry === null || previous.nextExpiry > now) &&
-      ['tables', 'inventory', 'traces', 'wanted', 'revision', 'price_ttl']
+      ['tables', 'inventory', 'traces', 'wanted', 'identical', 'revision', 'price_ttl']
         .every(field => previous.snapshot[field] === snapshot[field]);
     const result = planRelics(snapshot, squad, now, reuse ? previous : null);
     previous = {snapshot, squad, now, nextExpiry:result.nextExpiry, allies:result.allies,
@@ -198,6 +198,9 @@ export function createRelicPlanner() {
  * The three leaderboards reference options for ONE opening. Never add their payouts.
  */
 export function planRelics(snapshot, squad = [], now = Date.now() / 1000, previous = null) {
+  // Each candidate is opened at the same grade by all players in this scenario.
+  const copies = Number.isInteger(snapshot?.identical) && snapshot.identical >= 2 && snapshot.identical <= 4 && squad?.length === 0
+    ? snapshot.identical : 1;
   const ttl = snapshot?.price_ttl === undefined ? defaultPriceTtl : snapshot.price_ttl;
   let nextExpiry = null;
   function noteExpiry(quote) {
@@ -285,7 +288,7 @@ export function planRelics(snapshot, squad = [], now = Date.now() / 1000, previo
         options.push(cached);
         continue;
       }
-      const tables = [table, ...allies];
+      const tables = copies > 1 ? Array(copies).fill(table) : [table, ...allies];
       const reasons = new Set(tables.flatMap(t => t.issues));
       if (!affordable) reasons.add(traces === null ? 'Запас отголосков неизвестен.' :
         `Не хватает отголосков Бездны — ещё ${cost - traces}.`);

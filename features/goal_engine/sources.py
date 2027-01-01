@@ -27,8 +27,10 @@ def _targets(args):
             raise ValueError('Некорректный предмет цели.')
         return _normalized_ref(value)
 
-    if not isinstance(args, dict) or set(args) - {'masteryId', 'build'}:
+    if not isinstance(args, dict) or set(args) - {'masteryId', 'build', 'targetId'}:
         raise ValueError('Проверь параметры целей.')
+    if 'targetId' in args:
+        ref(args['targetId'])
     mastery = args.get('masteryId')
     target = '' if mastery in ('', None) else ref(mastery)
     build = args.get('build')
@@ -251,7 +253,8 @@ def snapshot(bridge, args, *, projections=None):
     if not mastery and candidates:
         mastery = min(candidates, key=lambda key: {'unmastered': 0, 'unknown': 1, 'mastered': 2}.get(
             (records[key].get('mastery') or {}).get('status'), 1))
-    needed = _needed(records, selected | {mastery, wisp_key})
+    target = _normalized_ref(args['targetId']) if 'targetId' in args else wisp_key
+    needed = _needed(records, selected | {mastery, target})
     # Match prices and relic rewards against the full catalog, before filtering.
     # Otherwise an ambiguous name could be made unique by the user's selection.
     routes = read('routes', lambda: project_routes(collection, rows=_cached_category(CACHE_DIR / 'Components.json') or (),
@@ -300,7 +303,10 @@ def snapshot(bridge, args, *, projections=None):
         deadlines.append((synced_at + MAX_INVENTORY_AGE).timestamp())
     for key, record in records.items():
         masteryable = record['kind'] == 'item' and record['category'] in _MASTERY_CATEGORIES
+        # Keep the chooser compact. Only expand the selected recipe and its descendants.
         if key not in needed and not masteryable:
+            if record.get('recipe') or record['kind'] in ('component', 'blueprint'):
+                items.append(dict(id=record['id'], **localized_names(record), targetable=True, choiceOnly=True))
             continue
         kind = 'equipment' if masteryable else record['kind']
         owned = record.get('quantity')
@@ -316,7 +322,8 @@ def snapshot(bridge, args, *, projections=None):
                          and type(s.get('expires')) in (int, float))
         items.append(dict(id=record['id'], kind=kind, **localized_names(record), owned=owned,
                           **_availability(indexed.get(key, ()), owned, kind, not issue),
-                          masteryable=masteryable,
+                          masteryable=masteryable, targetable=(
+                              masteryable or bool(record.get('recipe')) or kind in ('component', 'blueprint')),
                           mastered={'mastered': True, 'unmastered': False}.get(mastery_status),
                           recipe=record.get('recipe') if key in needed else None,
                           sources=sources, relics=relics, conditional=conditional, marketId=gear.get(key, {}).get('market_id') or path.get('market_id'), price=None if stale else quote.get('unit'),
@@ -329,6 +336,7 @@ def snapshot(bridge, args, *, projections=None):
     order_expiry = order_record[2] + 300 if order_record and _orders_valid(bridge, order_record) else None
     return dict(items=items, sales=sales, catalog_incomplete=bool(routes.get('catalog_incomplete')),
                 ordersExpire=order_expiry, build=dict(items=list(gear.values()), price_ttl=build['price_ttl']),
+                balances={} if issue else getattr(inventory, 'balances', {}),
                 platinum=None, buyCommitment=commitment, verified=not issue, warnings=warnings,
                 sourceExpires=min(deadlines, default=None),
                 defaultMasteryId=records[mastery]['id'] if mastery in candidates else '',

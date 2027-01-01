@@ -40,7 +40,7 @@ ipcMain.handle('api-call', (_, command, args)=>{
   // The Фарм section now lands on the relic planner. Only an explicit visit to
   // that landing permits this request; the routes themselves still need no relic IPC.
   else if (command==='relic_snapshot' && relicLanding) {
-    assert.deepEqual(args,{});
+    assert.deepEqual(args,{advice:true});
     data={revision:1,inventory:[],traces:null,tables:[],prices:{},wanted:[],keys:{},missing:{}};
   }
   else if (command==='farm_snapshot') {

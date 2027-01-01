@@ -201,3 +201,21 @@ class WorkflowTests(TestCase):
         with self.assertRaises(ValueError):
             self.review(exchange=self.game.event_id)
         self.assertFalse(self.market.writes)
+
+    def test_exchange_keeps_id_even_when_a_similar_listing_appears(self):
+        self.engine._record_game(self.game)
+        self.engine.orders.append(dict(self.order, id='later'))
+        self.assertEqual(self.engine.desk.view({})['selected'], 'mine')
+        self.engine.orders = [o for o in self.engine.orders if o['id'] != 'mine']
+        self.assertFalse(self.engine.desk.view({'order_id': 'later'})['selected'])
+        self.assertFalse(self.market.writes)
+
+    def test_mismatch_needs_manual_choice_and_review(self):
+        self.engine._record_game(replace(self.game, received_platinum=22))
+        view = self.engine.desk.view({})
+        self.assertFalse(view['selected'])
+        self.assertEqual(view['candidates'], ['mine'])
+        review = self.review(exchange=self.game.event_id, actual_total=22)
+        self.assertIn('24 пл.', review['summary'])
+        self.assertIn('22 пл.', review['summary'])
+        self.assertFalse(self.market.writes)

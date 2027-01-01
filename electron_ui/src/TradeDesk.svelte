@@ -27,7 +27,7 @@
   let now=$state(Date.now()),settings=$state(false),lang=$state('RU'),replies=$state(templates());
   let audio=$state({mode:'both',volume:100,custom:false,filename:''});
   let search=$state(''),browse=$state(false),qty=$state(1),total=$state(),review=$state.raw(null);
-  let editing=$state(false),creating=$state(false),draftLock=$state(false),draftWhispers=$state(0),composer=$state(null),createButton=$state(null);
+  let editPrice=$state(0),editing=$state(false),creating=$state(false),draftLock=$state(false),draftWhispers=$state(0),composer=$state(null),createButton=$state(null);
   const recoveryKey='tenno.desk.create.pending.v1';
   let needsCheck=$state(false),toastVisible=$state(false),orderHeading=$state(null),toastTimer;
   function clearToast(){clearTimeout(toastTimer);toastVisible=false;}
@@ -105,6 +105,7 @@
     if(creating){if(event==='wfm_whisper')draftWhispers++;composer?.changed(event);return;}
     if(busy){if(!pending||event==='wfm_whisper')pending=event;return;}
     if(event==='wfm_whisper')void load();
+    else if(event==='game_trade'&&current)void load(data.id);
     else void load(data.id,data.selected,!current);
   }
   async function run(fn){
@@ -121,7 +122,7 @@
     }
   }
   function preview(action){
-    const request={action,id:order.id,quantity:qty,platinum:order.platinum,expected:order,
+    const request={action,id:order.id,quantity:qty,platinum:action==='update'?editPrice:order.platinum,expected:order,
       actual_total:total,inquiry:current?.id,exchange:current?.exchange};
     run(async()=>{review={...await api.preview(request),action};});
   }
@@ -269,11 +270,15 @@
     <section class="sheet actions deal">
       {#if current?.closed}
         <h2>Ордер учтён</h2>
-        <p class="verified">WFM подтвердил обмен</p>
+        <p class="verified">{current.exchange?'Обмен записан в EE.log':'WFM подтвердил закрытие ордера'}</p>
         <p>{current.exchanged} шт. · {current.actual_total} пл.</p>
         <div class="line balance"><span>Остаток</span><strong>{current.before} → {current.remaining}</strong></div>
         <p>{current.exchange?'Обмен уже записан в EE.log.':'В статистику попадёт только подтверждённый обмен из EE.log.'}</p>
         <p>Для обновления инвентаря запусти синхронизацию.</p>
+        <button onclick={()=>load(null,'',true)}>Мои ордера</button>
+      {:else if current?.ambiguous_exchange && !current?.exchange}
+        <h2>Уточни обмен</h2>
+        <p class="result">Несколько обращений одного игрока. Сверь запись EE.log и выбери нужный ордер для корректировки без сделки.</p>
         <button onclick={()=>load(null,'',true)}>Мои ордера</button>
       {:else if current?.uncertain}
         <h2>Проверь WFM</h2>
@@ -286,14 +291,15 @@
         <button onclick={()=>review=null}>Назад</button>
       {:else if order}
         {#if editing}
-          <h2>Количество</h2>
+          <h2>Корректировка</h2>
           <label>Новый остаток<input type="number" min="1" step={lot} bind:value={qty}/></label>
-          <p>В ордере сейчас · {order.quantity} шт.</p>
-          <p>Цена остаётся прежней. Продажа не записывается.</p>
-          <button class="primary" disabled={!Number.isInteger(qty)||qty<1||qty%lot!==0||qty===order.quantity} onclick={()=>preview('update')}>Проверить</button>
+          <label>За {lot} шт., пл.<input type="number" min="1" max="900000" bind:value={editPrice}/></label>
+          <p>{order.quantity} → {qty??'—'} шт. · {order.platinum} → {editPrice??'—'} пл. за лот. Без сделки.</p>
+          <button class="primary" disabled={!Number.isInteger(qty)||qty<1||qty%lot!==0||!Number.isInteger(editPrice)||editPrice<1||editPrice>900000||(qty===order.quantity&&editPrice===order.platinum)} onclick={()=>preview('update')}>Проверить</button>
         {:else}
         <h2>Сделка</h2>
-        {#if current?.exchange}<p class="verified">Учтено в EE.log</p>{/if}
+        {#if current?.exchange}<p class="verified">EE.log · {qty} шт. за {total} пл.</p>
+          {#if current.quantity && current.quantity!==qty}<small class="result">В обращении {current.quantity} шт.</small>{/if}{/if}
         <label>Количество<input type="number" min="1" step={lot} bind:value={qty} disabled={!!current?.exchange} oninput={e=>total=Number(e.currentTarget.value)/lot*order.platinum}/></label>
         <label>Итого за обмен, пл.<input type="number" min="1" bind:value={total} disabled={!!current?.exchange}/></label>
         <div class="line balance"><span>Остаток</span><strong>{order.quantity} → {qty>0&&qty<=order.quantity?order.quantity-qty:'—'}</strong></div>
@@ -302,7 +308,7 @@
           {order.type==='sell'?'Продано':'Куплено'}</button>
         <h3>Без сделки</h3>
         {/if}
-        <button onclick={()=>{editing=!editing;qty=editing?order.quantity:current?.exchanged||current?.quantity||lot;total=current?.actual_total??expected;}}>{editing?'К сделке':'Изменить количество'}</button>
+        <button onclick={()=>{editing=!editing;editPrice=order.platinum;qty=editing?order.quantity:current?.exchanged||current?.quantity||lot;total=current?.actual_total??expected;}}>{editing?'К сделке':'Цена и количество'}</button>
         <button class="remove" onclick={()=>preview('delete')}>Снять ордер</button>
       {:else}<p class="blank">Выбери ордер для сделки</p>{/if}
     </section>

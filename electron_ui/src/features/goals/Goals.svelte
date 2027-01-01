@@ -10,7 +10,7 @@
   let {onopen}=$props();
   const evidence={
     money:'Подтверждённые обмены после старта. Объявление или шёпот не меняет счёт.',
-    wisp:'Свободные компоненты и готовая Висп Прайм по снимку инвентаря.',
+    wisp:'Учитываются свободные остатки после ордеров и резервов.',
     mastery:'Опыт профиля или ручная отметка. Владение не подтверждает мастерство.',
     build:'Наличие снаряжения и модов нужного ранга. Цена мода не считается прогрессом.'
   };
@@ -49,7 +49,7 @@
   const next = $derived(nextStep(active));
   const others = $derived(active?.actions.filter(row=>row!==next) ?? []);
   const actions = $derived(filter(others, query));
-  const targets = $derived(filter(model?.masteries ?? [], targetQuery));
+  const targets = $derived(filter((selected==='wisp' ? model?.choices : model?.masteries) ?? [], targetQuery));
 
   async function update(change = {}) {
     if (pending) {
@@ -71,8 +71,8 @@
       clearTimeout(timer);
       if (!disposed && Number.isFinite(next.expires))
         timer=setTimeout(() => update(), Math.max(100, next.expires*1000 - Date.now() + 100));
-      if (change.masteryId) targetQuery = '';
-      if (change.masteryId || change.buildId) query = '';
+      if (change.masteryId || change.targetId) targetQuery = '';
+      if (change.masteryId || change.buildId || change.targetId || change.currency) query = '';
     } catch (reason) {
       model = null;
       error = reason?.message || 'Не удалось пересчитать цели.';
@@ -224,10 +224,10 @@
               <h2>{active.title}</h2>
               <div class="readout">
                 {@render amount(active)}
-                {#if active.id === 'money'}<img src="./wukong/ui/platinum.png" alt=""/>{/if}
+                {#if active.id === 'money' && model.currency==='platinum'}<img src="./wukong/ui/platinum.png" alt=""/>{/if}
               </div>
               <p>{active.summary}</p>
-              <small class="evidence">{evidence[active.id]}</small>
+              <small class="evidence">{active.id==='money' && model.currency!=='platinum'?'Баланс последнего проверенного снимка. История сделок с платиной хранится отдельно.':evidence[active.id]}</small>
             </div>
             <button class="pause" disabled={pending} onclick={() => update(active.notStarted ? {startMoney:true} : {toggle: active.id})}>
               <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -235,7 +235,36 @@
               </svg>
               {active.notStarted ? 'Начать цель' : active.paused ? 'Возобновить' : 'На паузу'}
             </button>
-            {#if active.id === 'build' && !active.paused && model.builds.length}
+            {#if !active.paused && (active.id==='money' || active.id==='wisp')}
+              {@const money=active.id==='money'}
+              {@const field=money?'amount':'quantity'}
+              <form class="picker settings" onsubmit={event=>{
+                event.preventDefault();
+                const data=new FormData(event.currentTarget);
+                update({[field]:Number(data.get('amount'))});
+              }}>
+                {#if money}
+                  <select aria-label="Валюта и способ подсчёта" value={model.currency} disabled={pending}
+                    onchange={event=>chooseTarget(event.currentTarget,'currency')}>
+                    <option value="platinum">Платина · чистый доход</option>
+                    <option value="credits">Кредиты · баланс</option>
+                    <option value="endo">Эндо · баланс</option>
+                  </select>
+                {:else}
+                  <input type="search" aria-label="Поиск комплекта или ресурса" placeholder="Предмет или ресурс" bind:value={targetQuery} disabled={pending}/>
+                  <select aria-label="Цель сбора" disabled={pending || !targets.length}
+                    value={targets.some(row=>row.id===model.targetId)?model.targetId:''} onchange={event=>chooseTarget(event.currentTarget,'targetId')}>
+                    <option value="" disabled>{targets.length?'Выбрать предмет':'Нет совпадений'}</option>
+                    {#each targets as target (target.id)}<option value={target.id}>{target.name}</option>{/each}
+                  </select>
+                {/if}
+                {#key field + model[field]}
+                  <input name="amount" type="number" aria-label={money?'Целевая сумма':'Количество'} min="1" max="999999999"
+                    step="1" required value={model[field]} disabled={pending}/>
+                {/key}
+                <button disabled={pending}>Применить</button>
+              </form>
+            {:else if active.id === 'build' && !active.paused && model.builds.length}
               <div class="picker">
                 <label for="goals-build-picker">Сохранённый билд</label>
                 <select id="goals-build-picker" disabled={pending || active.paused} value={model.buildId || ''} onchange={event => chooseTarget(event.currentTarget, 'buildId')}>
@@ -408,6 +437,11 @@
   .picker {grid-column: 1 / -1; gap: 14px; padding-top: 14px; border-top: 1px solid var(--rule)}
   .picker input {flex: 0 0 42%; max-width: 42%}
   .picker select {flex: 1; width: 0}
+  .settings {gap:8px; padding-bottom:0}
+  .settings input[type="search"] {flex-basis:26%}
+  .settings input[type="number"] {flex:0 1 112px}
+  .settings button {flex:none}
+  .brief {min-width:0; overflow-wrap:anywhere}
   .evidence {display:block;margin-top:8px;font-size:12px}
   .next-step {display:grid;grid-template-columns:36px minmax(0,1fr);gap:14px;padding:var(--pad);
     border:1px solid #a48a56;border-left:3px solid var(--tt-gold);border-radius:3px;
@@ -467,6 +501,7 @@
   @container (max-width: 480px) {
     .overview {grid-template-columns: 85px minmax(0, 1fr)}
     .pause {grid-column: 1 / -1}
+    .settings input[type] {flex-basis:auto}
     header, .picker {flex-direction: column; align-items: stretch}
     .picker select, .picker input, .find {width: 100%; max-width: none}
   }

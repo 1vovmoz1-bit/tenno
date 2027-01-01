@@ -3,6 +3,14 @@
   import { call } from '../planning-bridge.mjs';
 
   let view = $state.raw(null), error = $state(''), saving = $state(false), resetWanted = $state(false);
+  let wallet = $state.raw(null), walletOpen = $state(false), walletGeneration = 0;
+  async function balances(offset = 0) {
+    const id = ++walletGeneration;
+    try {
+      const page = await call('sessions_events', {action:'balance_page',offset});
+      if (id===walletGeneration) wallet=page;
+    } catch { if(id===walletGeneration) error='История валют недоступна.'; }
+  }
   let generation = 0, queued = false;
   const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
   const tags = {unknown:'Неизвестно', farm:'Фарм', trade:'Торговля', craft:'Крафт', recorded:'Уже в журнале', other:'Другое'};
@@ -42,9 +50,12 @@
   onMount(() => {
     void load();
     const off = window.tenno?.onBackend?.(e => {
-      if (e.event === 'inventory_changed' && e.observations) void load();
+      if (e.event === 'inventory_changed' && e.observations) {
+        wallet=null;walletGeneration++;void load();
+        if(walletOpen)void balances();
+      }
     });
-    return () => { generation++; off?.(); };
+    return () => { generation++; walletGeneration++; off?.(); };
   });
 </script>
 
@@ -58,9 +69,25 @@
   {#if error}<p role="alert">{error} <button type="button" disabled={saving} onclick={() => load()}>Обновить</button></p>{/if}
   {#if view}
     <p class="status">{messages[view.status]} {#if view.stamp}Последний учтённый снимок: {date.format(view.stamp * 1000)}.{/if}</p>
+    {#if ['baseline','ready','older'].includes(view.status)}
+      <details ontoggle={e=>{walletOpen=e.currentTarget.open;if(walletOpen)void balances();}}>
+        <summary>Балансы валют по снимкам</summary>
+        <p>Платина из поля PremiumCredits. Изменение баланса само по себе не подтверждает сделку.</p>
+        {#if wallet}
+          {#each wallet.rows as row}
+            <p>{date.format(row[0]*1000)} · {['Кредиты','Эндо','Платина'].map((name,i)=>name+' '+(row[i+1]?.toLocaleString('ru-RU')??'—')).join(' · ')}</p>
+          {:else}<p>Нет подтверждённых балансов.</p>{/each}
+          {#if wallet.count>10}
+            <button disabled={!wallet.offset} onclick={()=>balances(wallet.offset-10)}>← Новее</button>
+            {wallet.offset+1}–{wallet.offset+wallet.rows.length} из {wallet.count}
+            <button disabled={wallet.offset+10>=wallet.count} onclick={()=>balances(wallet.offset+10)}>Старше →</button>
+          {/if}
+        {/if}
+      </details>
+    {/if}
     {#if view.reset_ticket}
       {#if resetWanted}
-        <p>Новый отсчёт удалит прежнюю локальную историю прироста и её пометки. Награды OCR, добыча в сессиях и торговый журнал не изменятся.</p>
+        <p>Новый отсчёт удалит прежнюю локальную историю валют, прироста и его пометки. Награды OCR, добыча в сессиях и торговый журнал не изменятся.</p>
         <button type="button" disabled={saving} onclick={() => load(0,{action:'stock_reset',ticket:view.reset_ticket,confirmed:true})}>Подтвердить удаление и новый отсчёт</button>
         <button type="button" disabled={saving} onclick={() => {resetWanted=false}}>Отмена</button>
       {:else}

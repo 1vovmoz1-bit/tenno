@@ -134,9 +134,18 @@ class Sessions(unittest.TestCase):
         self.assertEqual([c.args[0]['event'] for c in self.send.call_args_list], ['game_trade'])
         self.engine._invalidate_sales.assert_called_once()
 
+    def test_broken_dedup_never_leaves_old_sell_stock_enabled(self):
+        self.journal.database.write_bytes(b'Not SQLite')
+        trade = TradeExchange('token', 'Buyer', (('Part', 1),), (), 0, 3, 10, 'source-id')
+        with self.assertRaises(OSError):
+            self.engine._record_game(trade)
+        self.engine._invalidate_sales.assert_called_once()
+        self.assertEqual([c.args[0]['event'] for c in self.send.call_args_list], ['inventory_changed'])
+        self.assertEqual(self.journal.database.read_bytes(), b'Not SQLite')
+
     def test_failed_primary_write_does_not_consume_trade_identity(self):
         self.call('start')
-        with patch('trade_center.os.replace', side_effect=OSError):
+        with patch.object(self.journal, '_insert', side_effect=OSError):
             with self.assertRaises(OSError):
                 self.trade('source', 42)
         self.trade('source', 42)

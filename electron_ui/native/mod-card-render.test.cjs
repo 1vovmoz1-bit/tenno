@@ -30,6 +30,7 @@ async function installFixture(){
       calls.push({cmd,args});
       if(cmd==='market_preview')return {ok:true,data:{ticket:'fixture',summary:'SELL 2 × 71'}};
       if(cmd==='market_confirm'||cmd==='publish'){writes++;throw new Error('test must never send an order');}
+      if(cmd==='orders')return {ok:true,data:{orders:[]}};
       if(cmd==='status')return {ok:true,data:{connected:true,verified:true}};
       if(cmd==='item_database'){
         if(args.release)return {ok:true,data:{}};
@@ -130,12 +131,12 @@ async function installFixture(){
     const list=document.querySelector('.tt-inventory .ux-list-panel');
     const ornament=getComputedStyle(side.querySelector('.ux-context-empty'),'::before');
     if(Math.abs(list.getBoundingClientRect().top-side.getBoundingClientRect().top)>1 ||
-       ornament.right!=='0px' || !ornament.transform.startsWith('matrix(-1,'))
-      throw new Error('Inventory panel or corner is misaligned');
+       ornament.content!=='none') // Approved frameless archive removes the mirrored corner.
+      throw new Error('Inventory panel misaligned or obsolete corner visible');
     const active=document.querySelector('.sidebar nav button.active');
     const clasp=getComputedStyle(active,'::after');
-    if(parseFloat(clasp.height)>active.clientHeight || parseFloat(clasp.top)<0)
-      throw new Error('Navigation ornament extends outside the active row');
+    if(clasp.content!=='none' || getComputedStyle(active).boxShadow==='none')
+      throw new Error('Navigation lost its active accent or displays the old clasp');
     pageButton().click();
     await waitForPage(()=>tiles().length===100 && tiles()[0].textContent.includes('100'),'second page');
     tiles()[0].click();tiles()[1].click();await later(150);

@@ -59,3 +59,11 @@ test('source launch and renderer build remain available without installer machin
     assert.ok(fs.statSync(path.join(ui,file)).size>100);
   }
 });
+
+test('CMD offers a bounded explicit retry and keeps the user profile',()=>{
+  const dev=read('RUN_UI_DEV_WINDOWS.cmd');
+  assert.match(dev,/--repair" goto :deps/);
+  assert.match(dev,/choice .*RQ/);
+  assert.match(dev,/if not errorlevel 2 if errorlevel 1 goto :retry/);
+  assert.doesNotMatch(dev,/^\s*(?:rd|del|rmdir)\s/im);
+});

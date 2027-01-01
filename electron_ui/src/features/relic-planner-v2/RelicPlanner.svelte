@@ -1,10 +1,11 @@
 <script>
   import {relicArt, runeArt} from '../../relic-art.mjs';
   import {createRelicPlanner, gradeLabel, legacyRequiem} from './planner.mjs';
+  import {masteryTargets} from './advice.mjs';
   import {advise, chooseOption, estimate, filterStock, format, goals, gradeEffect, groupStock, percent, rewardFocus} from './decisions.mjs';
 
   let {snapshot, initialSquad = [], onwanted, onrefresh, onselect, sourceState = {}} = $props();
-  let query = $state(''), rotation = $state('all'), goal = $state('platinum');
+  let query = $state(''), rotation = $state('all'), mode = $state('platinum'), identical = $state(false);
   let chosen = $state(''), origin = $state(''), target = $state(''), limit = $state(35);
   let inspecting = $state(0), rosterOpen = $state(false);
   let initialWanted = $derived(snapshot?.wanted);
@@ -13,9 +14,14 @@
   let squad = $derived(Array.from({length:size-1}, (_,i) => slots[i]));
   const soloPlanner = createRelicPlanner(), squadPlanner = createRelicPlanner(), nobody = [];
   let tick = $state(0);
-  let data = $derived({...snapshot, wanted});
+  let goal = $derived(mode === 'mastery' ? 'wanted' : mode);
+  let mastery = $derived(masteryTargets(snapshot?.context));
+  let targets = $derived(mode === 'mastery' ? mastery : wanted);
+  let data = $derived({...snapshot, wanted:targets});
+  let shared = $derived(identical && size > 1);
+  let groupData = $derived(shared ? {...data, identical:size} : data);
   let solo = $derived(soloPlanner(data,nobody,Math.max(tick,Date.now()/1000)));
-  let team = $derived(size === 1 ? solo : squadPlanner(data,squad,Math.max(tick,Date.now()/1000)));
+  let team = $derived(size === 1 ? solo : squadPlanner(groupData,shared ? nobody : squad,Math.max(tick,Date.now()/1000)));
   $effect(() => {
     const next = [solo.nextExpiry,team.nextExpiry].filter(n => n != null);
     if (!next.length) return;
@@ -31,9 +37,11 @@
   let variants = $derived(card?.rows.filter(v => v.from === own?.from) ?? []);
   let effect = $derived(gradeEffect(variants.find(v => !v.cost)?.table,own?.table));
   let scored = $derived(own && team.options.find(o => o.key === own.key));
-  let complete = $derived(squad.every(a => !!a?.id && !!a?.state));
-  let sameFamily = $derived(!own || squad.every(a => !a || a.id.startsWith('Requiem ') === own.id.startsWith('Requiem ')));
-  let action = $derived(own && advise({row:own,scored,goal,size,wantedCount:wanted.length,traces:solo.traces,complete,sameFamily,best:card.best}));
+  let complete = $derived(shared || squad.every(a => !!a?.id && !!a?.state));
+  let sameFamily = $derived(shared || !own || squad.every(a => !a || a.id.startsWith('Requiem ') === own.id.startsWith('Requiem ')));
+  let action = $derived(own && mode === 'mastery' && !targets.length
+    ? {title:'Нет подтверждённых недостающих деталей',why:'Проверь состав наборов, запасы и отметки мастерства в коллекции.'}
+    : own && advise({row:own,scored,goal,size,wantedCount:targets.length,traces:solo.traces,complete,sameFamily,best:card.best}));
   let opened = $derived(own ? [own.table,...(complete && sameFamily ? team.allies : [])] : []);
   let viewed = $derived(opened[inspecting] ?? opened[0]);
   let focus = $derived(viewed && rewardFocus(viewed,goal));
@@ -80,12 +88,13 @@
     </div>
   {:else}
     <div class="decision-goals" role="group" aria-label="Цель открытия"><span>Что ищешь?</span>
-      {#each Object.entries(goals) as [key,label]}
-        <button class="goal" type="button" aria-pressed={goal === key} onclick={() => {goal=key; origin='';target='';inspecting=0;}}>
-          {#if key !== 'wanted'}<img alt="" width="17" height="17" src={'./wukong/ui/'+key+'.png'}/>{:else}<span aria-hidden="true">☆</span>{/if}{label}
+      {#each Object.entries({...goals,mastery:'Мастерство'}) as [key,label]}
+        <button class="goal" type="button" aria-pressed={mode === key} onclick={() => {mode=key; chosen=''; origin='';target='';inspecting=0;}}>
+          {#if key === 'platinum' || key === 'ducats'}<img alt="" width="17" height="17" src={'./wukong/ui/'+key+'.png'}/>{:else}<span aria-hidden="true">{key === 'wanted' ? '☆' : '◇'}</span>{/if}{label}
         </button>
       {/each}
     </div>
+    {#if mode === 'mastery'}<p class="annotation">Шанс получить недостающую деталь для неосвоенного снаряжения. Учитываются подтверждённые наборы, запас и отметки коллекции. Мастерство даёт прокачка.</p>{/if}
     <div class="decision-panes">
       <section class="relic-library plate" aria-label="Реликвии в инвентаре">
         <header><span class="overline">01 · ИНВЕНТАРЬ</span><h3>Мои реликвии <small>{all.length}</small></h3></header>
@@ -143,9 +152,15 @@
             <summary><b>{size === 1 ? 'Играю соло' : 'Отряд · ' + size + ' игрока'}</b><span>Настроить отряд</span></summary>
             <p>Укажи число игроков с реликвиями, включая себя. Каждый вскрывает одну; ты выбираешь одну награду из выпавших.</p>
             <div class="party" role="group" aria-label="Игроков с реликвиями">{#each [1,2,3,4] as n}
-              <button type="button" aria-pressed={size === n} onclick={() => {size=n;inspecting=0;}}>{n === 1 ? 'Соло' : n + ' игрока'}</button>
+              <button type="button" aria-pressed={size === n} onclick={() => {size=n;inspecting=0;origin='';target='';}}>{n === 1 ? 'Соло' : n + ' игрока'}</button>
             {/each}</div>
-            {#each squad as a,i}
+            {#if size > 1}
+              <button type="button" class="op" aria-pressed={identical} onclick={() => {identical=!identical; inspecting=0; origin=''; target='';}}>
+                {identical ? '✓ ' : ''}У всех такая же реликвия и качество
+              </button>
+              {#if shared}<p>Сравниваем {size} одинаковых реликвии. Отголоски считаются только для тебя.</p>{/if}
+            {/if}
+            {#each (shared ? [] : squad) as a,i}
               <label>{labelPlayer(i+1)} · реликвия и улучшение
                 <select value={a ? JSON.stringify([a.id,a.state]) : ''} onchange={e => ally(i,e.currentTarget.value)}>
                   <option value="">Выбери реликвию союзника</option>
@@ -173,12 +188,14 @@
               <p class="annotation">Шанс для одной реликвии · {gradeLabel(viewed.state)}. Звезда отмечает нужный предмет.</p>
               {#each viewed.rewards as reward, i (i)}
                 <div class="drop" class:valuable={focus === reward}>
-                  <button type="button" class="wish" aria-label={'Желанная награда: '+reward.name} aria-pressed={reward.wanted}
-                    title={reward.unmapped ? 'Нет точного соответствия предмету' : reward.wanted ? 'Убрать из желанных' : 'Отметить как желанную'}
-                    disabled={reward.unmapped && !reward.wanted} onclick={() => toggle(reward.id)}>{reward.wanted ? '★' : '☆'}</button>
+                  <button type="button" class="wish" aria-label={'Желанная награда: '+reward.name} aria-pressed={wanted.includes(reward.id)}
+                    title={reward.unmapped ? 'Нет точного соответствия предмету' : wanted.includes(reward.id) ? 'Убрать из желанных' : 'Отметить как желанную'}
+                    disabled={reward.unmapped && !wanted.includes(reward.id)} onclick={() => toggle(reward.id)}>{wanted.includes(reward.id) ? '★' : '☆'}</button>
                   {#if runeArt(reward)}<img width="23" height="23" alt="" src={runeArt(reward)}/>{/if}
                   <div class="drop-name"><b>{reward.name}</b>
-                    {#if focus === reward}<small>{goal === 'wanted' ? 'Нужная награда' : goal === 'platinum' ? 'Лучшая цена в реликвии' : 'Больше всего дукатов'}</small>{/if}
+                    {#if snapshot?.context?.[reward.id]?.owned != null}<small>В наличии {snapshot.context[reward.id].owned}</small>{/if}
+                    {#if mode === 'mastery' && reward.wanted}<small>Для мастерства</small>
+                    {:else if focus === reward}<small>{goal === 'wanted' ? 'Нужная награда' : goal === 'platinum' ? 'Лучшая цена в реликвии' : 'Больше всего дукатов'}</small>{/if}
                   </div>
                   <span class="chance">{format(reward.chance)} %</span>
                   <span class="value" title={goal === 'platinum' ? describePrice(reward.quote) : ''}>

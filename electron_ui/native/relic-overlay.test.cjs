@@ -15,7 +15,7 @@ function createHarness(){
     const image={hidden:true,src:'',removeAttribute(name){if(name==='src')this.src='';}};
     const fallback={hidden:false};
     const fields=new Map([
-      ...['.name','.sell','.ducats'].map(key=>[key,{textContent:''}]),
+      ...['.name','.sell','.ducats','.stock','.need'].map(key=>[key,{textContent:''}]),
       ['.currency-platinum',{hidden:true,src:'',removeAttribute(name){if(name==='src')this.src='';}}],
       ['.currency-ducats',{hidden:true,src:'',removeAttribute(name){if(name==='src')this.src='';}}],
       ['.art-img',image],['.art-fallback',fallback],
@@ -31,15 +31,16 @@ function createHarness(){
     };
   });
   const status={textContent:''};
-  let receive,update;
+  let receive,update,advise;
   vm.runInNewContext(script,{
     document:{querySelectorAll:()=>cards,getElementById:()=>status},
     window:{tradeOverlay:{
+      onRelicAdvice:callback=>advise=callback,
       onRelic:callback=>receive=callback,
       onRelicPrice:callback=>update=callback,
     }},
   });
-  return {cards,status,receive,update};
+  return {cards,status,receive,update,advise};
 }
 
 test('relic overlay keeps four slots and renders transient public item artwork',()=>{
@@ -335,4 +336,21 @@ test('recognized Requiem slugs use local runes and clear between openings',()=>{
   receive({matches:[{slug:'../lohk'}]});
   assert.equal(img.src,'');
   assert.equal(img.hidden,true);
+});
+
+test('four RU slots keep goals separate from prices and reject late stock',()=>{
+  const {cards,receive,advise}=createHarness();
+  const matches=[0,1,2,3].map(slot=>({slug:'part'+slot,name:'Система '+slot,slot,market:{sell:slot+1,status:'fresh'}}));
+  receive({opening_id:'A',matches:matches.slice().reverse()});
+  advise({opening_id:'A',matches:matches.map(m=>({...m,advice:{owned:m.slot,have:2,total:4,reason:m.slot===0?'Висп':''}}))});
+  cards.forEach((card,i)=>{
+    assert.equal(card.querySelector('.stock').textContent,'×'+i+' · Сет 2/4');
+    assert.equal(card.querySelector('.need').textContent,i===0?'★ Висп':'');
+    assert.equal(card.classList.contains('best'),i===3);
+  });
+  receive({opening_id:'B',matches:matches.slice(0,1)});
+  advise({opening_id:'A',matches:[{slug:'part0',advice:{reason:'Висп'}}]});
+  assert.equal(cards[0].querySelector('.need').textContent,'');
+  assert.equal(cards[0].querySelector('.stock').textContent,'×— · Сет —');
+  assert.equal(cards[3].hidden,true);
 });
