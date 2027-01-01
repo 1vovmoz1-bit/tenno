@@ -123,12 +123,18 @@ class Change:
             lines.append(f'Лимит SELL для этого ордера — {self.available} шт.')
         return '\n'.join(lines)
 
+    def created_id(self, rows, response):
+        """Only navigate to an ID from a single exact verified private listing."""
+        matches = [r for r in rows if isinstance(r.get('id'), str) and r['id']
+                   and all(r.get(k) == v for k, v in self.body.items()) and _variant(r) == _variant(self.body)]
+        if len(matches) == 1 and (not response.get('id') or matches[0]['id'] == response['id']):
+            return matches[0]['id']
+        return ''
+
     def verify(self, rows, response):
         """A reduced/missing order alone is never proof of a recorded transaction."""
         if self.action == 'create':
-            matches = [r for r in rows if r.get('id') and all(r.get(k) == v for k,v in self.body.items())
-                       and _variant(r) == _variant(self.body)]
-            return len(matches) == 1 and (not response.get('id') or matches[0]['id'] == response['id'])
+            return bool(self.created_id(rows, response))
         current = next((r for r in rows if r.get('id') == self.before['id']), None)
         if self.action == 'delete':
             return current is None and response.get('id') == self.before['id']
@@ -437,7 +443,8 @@ class MarketOrders:
                 engine._invalidate_sales()
         try:
             orders = client.my_orders()
-            verified = change.verify(orders, response)
+            created_id = change.created_id(orders, response) if change.action == 'create' else ''
+            verified = bool(created_id) if change.action == 'create' else change.verify(orders, response)
             with engine.lock:
                 engine.orders = orders
                 engine._goal_orders = (orders, client.session_revision, time.time())
@@ -461,4 +468,6 @@ class MarketOrders:
                     message += ' Не удалось записать локальный журнал.'
         else:
             message = ' '.join(filter(None, (failure, 'Результат не подтверждён. Проверь ордера и историю на WFM. Запрос не повторялся.')))
+        if verified and change.action == 'create':
+            result['order_id'] = created_id
         return {**result, 'message': message, 'uncertain': not verified, 'mutation_confirmed': verified}

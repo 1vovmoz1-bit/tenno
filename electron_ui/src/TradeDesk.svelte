@@ -1,5 +1,8 @@
 <script>
-  import {onMount} from 'svelte';
+  import {onMount,tick} from 'svelte';
+  import './desk-order-create.css';
+  import DeskOrderCreate from './DeskOrderCreate.svelte';
+  import {exactOrder} from './desk-order-draft.mjs';
   const api=window.tradeDesk;
   const labels={waiting:'Ожидает',done:'Готово',cancelled:'Отмена'};
   const defaults={
@@ -24,7 +27,48 @@
   let now=$state(Date.now()),settings=$state(false),lang=$state('RU'),replies=$state(templates());
   let audio=$state({mode:'both',volume:100,custom:false,filename:''});
   let search=$state(''),browse=$state(false),qty=$state(1),total=$state(),review=$state.raw(null);
-  let editing=$state(false);
+  let editing=$state(false),creating=$state(false),draftLock=$state(false),draftWhispers=$state(0),composer=$state(null),createButton=$state(null);
+  const recoveryKey='tenno.desk.create.pending.v1';
+  let needsCheck=$state(false);
+  function pendingCreate(value){
+    if(value)localStorage.setItem(recoveryKey,'1');
+    else{try{localStorage.removeItem(recoveryKey);}catch{}}
+    needsCheck=value;
+  }
+  async function refreshed(){
+    await api.refresh();
+    const reconciled=await load(needsCheck?null:data.id,needsCheck?'':data.selected,needsCheck||!current);
+    if(!reconciled)return;
+    if(needsCheck){
+      if(reconciled.connected!==true||!Array.isArray(reconciled.orders))throw Error('Не удалось сверить ордера. Войди в WFM.');
+      pendingCreate(false);
+    }
+    note='Ордера обновлены';
+  }
+  function newOrder(){
+    if(busy||loading||draftLock||needsCheck)return;
+    review=null;editing=false;note='';draftWhispers=0;creating=true;
+  }
+  async function leaveDraft(){
+    const incoming=draftWhispers;
+    creating=false;draftLock=false;draftWhispers=0;
+    await load(incoming?null:data.id,incoming?'':data.selected,!incoming&&!current);
+    await tick();createButton?.focus();
+  }
+  async function openOrderList(outcome){
+    // Confirm already reconciled a verified create. An uncertain result gets only a manual private GET.
+    if(!outcome.verified)await api.refresh();
+    let next=await api.view(null,outcome.verified?outcome.id:'',true);
+    if(!Array.isArray(next?.orders)||next.connected!==true)throw Error('Не удалось сверить ордера. Войди в WFM в основном приложении.');
+    if(!outcome.verified)pendingCreate(false);
+    if(outcome.verified&&!outcome.id){
+      const id=exactOrder(next.orders,outcome.request);
+      if(id)next=await api.view(null,id,true);
+    }
+    revision++;data=next;review=null;editing=false;search='';browse=!next.selected;
+    qty=order?.perTrade||1;total=expected;creating=false;draftLock=false;draftWhispers=0;
+    note=outcome.verified?'WFM подтвердил публикацию.':'Ордера обновлены. Сверь список: запрос не повторялся.';
+  }
   let lot=$derived(order?.perTrade||1),expected=$derived(order && qty/lot*order.platinum);
   let choices=$derived(data.orders.filter(o=>browse?
     [o.name_en,o.name_ru,o.display_name,o.id,o.market_slug,variant(o)].join(' ').toLowerCase().includes(search.trim().toLowerCase()):
@@ -46,10 +90,12 @@
       search='';
       qty=current?.exchanged||current?.quantity||lot;
       total=current?.actual_total??expected;
+      return next;
     }catch(e){if(token===revision)note=error(e);}
     finally{if(token===revision)loading=false;}
   }
   function changed(event){
+    if(creating){if(event==='wfm_whisper')draftWhispers++;composer?.changed(event);return;}
     if(busy){if(!pending||event==='wfm_whisper')pending=event;return;}
     if(event==='wfm_whisper')void load();
     else void load(data.id,data.selected,!current);
@@ -103,22 +149,30 @@
     if(settings)sound('get');
   }
   onMount(()=>{
+    try{needsCheck=localStorage.getItem(recoveryKey)==='1';}catch{}
     const off=api.onChange(changed),timer=setInterval(()=>now=Date.now(),1000);
     void load();
     return ()=>{off();clearInterval(timer);};
   });
 </script>
-<svelte:window onkeydown={e=>{if(e.key==='Escape'){e.preventDefault();if(settings)toggle();else if(review)review=null;else api.close();}}}/>
+<svelte:window onkeydown={e=>{if(e.key==='Escape'){e.preventDefault();if(creating)composer?.back();else if(settings)toggle();else if(review)review=null;else api.close();}}}/>
 <div id="guide">
  <main class="desk">
   <header>
     <div class="identity" title="Перетащите за шапку, чтобы переместить окно"><i class="regalia"></i>
-      <div><small>Tenno Trade <i></i> Warframe Market</small><h1 class="archive">Торговый стол</h1></div>
+      <div><small>Tenno Trade <i></i> Warframe Market</small><h1 class="archive">{creating?'Новый ордер':'Торговый стол'}</h1></div>
     </div>
-    <div class="tools"><button disabled={busy} onclick={toggle}>{settings?'Назад':'Звук и ответы'}</button>
-    <button class="close" onclick={()=>api.close()}>Закрыть <kbd>Esc</kbd></button></div>
+    <div class="tools">
+     {#if creating}<button disabled={draftLock} onclick={()=>composer?.back()}>Назад <kbd>Esc</kbd></button>
+     {:else}
+      {#if !settings}<button class="desk-new" bind:this={createButton} disabled={busy||loading||needsCheck} onclick={newOrder}>＋ Новый ордер</button>{/if}
+      <button disabled={busy} onclick={toggle}>{settings?'Назад':'Звук и ответы'}</button>
+     {/if}
+    <button class="close" disabled={draftLock} onclick={()=>api.close()}>Закрыть {#if !creating}<kbd>Esc</kbd>{/if}</button></div>
   </header>
-  {#if settings}
+  {#if creating}
+   <DeskOrderCreate bind:this={composer} {api} connected={data.connected===true} {now} onexit={leaveDraft} onorders={openOrderList} onlock={value=>draftLock=value} onpending={pendingCreate}/>
+  {:else if settings}
    <div class="preferences actions">
     <section class="sheet">
       <h2>Оповещения</h2>
@@ -247,8 +301,8 @@
     </section>
    </div>
   {/if}
-  <footer><span role="status" title={note}>{busy?'Проверяю…':note||'Команды копируются в буфер. Отправка вручную.'}</span>
-    {#if !settings}<button disabled={busy} onclick={()=>run(async()=>{await api.refresh();await load(data.id,data.selected,!current);note='Ордера обновлены';})}>Обновить WFM</button>{/if}
+  <footer><span role="status" title={note}>{creating?(draftWhispers?'Новые обращения: '+draftWhispers+' · сохранены в очереди':'Торговый стол · Ctrl+Shift+T'):needsCheck?(note||'Публикация не подтверждена. Сверь свои ордера перед новой попыткой.'):busy?'Проверяю…':note||'Команды копируются в буфер. Отправка вручную.'}</span>
+    {#if !settings && !creating}<button disabled={busy} onclick={()=>run(refreshed)}>{needsCheck?'Сверить ордера':'Обновить WFM'}</button>{/if}
   </footer>
  </main>
 </div>

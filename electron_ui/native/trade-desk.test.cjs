@@ -8,7 +8,7 @@ const os=require('node:os');
 const {createDesk,registerDesk}=require('./trade-desk.cjs');
 const {loadHotkey,saveHotkey,rebindHotkey}=require('./world-overlay-utils.cjs');
 
-function fixture(){
+function fixture(preview=()=>({ticket:'one-use'})){
   const calls=[],writes=[],handlers={};
   let active=true,blocked=false;
   class Window extends EventEmitter{
@@ -26,6 +26,9 @@ function fixture(){
   }
   const engine={request:async(command,args)=>{
     calls.push({command,args});
+    if(command==='desk_preview')return preview(command,args);
+    if(command==='market_confirm')return {message:'Готово',order_id:'verified-id',mutation_confirmed:true,uncertain:false,
+      orders:['private'],state:{private:true}};
     if(command==='desk_foreground')return active?{x:-900,y:40,width:810,height:500}:null;
     return true;
   }};
@@ -94,12 +97,57 @@ test('the Electron entry point never starts a second whisper watcher',()=>{
   assert.match(main,/event\.event==='wfm_whisper'/);
 });
 
+test('catalog reads are small and scoped, default book never requests private stock',async()=>{
+  const {desk,handlers,calls}=fixture();
+  await desk.toggle();
+  const event={sender:desk.win.webContents};
+  assert.throws(()=>handlers['desk-search'](event,{query:'a',limit:13}),/страница/);
+  assert.throws(()=>handlers['desk-book'](event,{item_id:'a',command:'orders'}),/параметры/);
+  for(const force of ['true',1,null,undefined])
+    assert.throws(()=>handlers['desk-search'](event,{query:'a',force}),/режим обновления/);
+  await handlers['desk-search'](event,{query:'зуб'});
+  await handlers['desk-search'](event,{query:'зуб',force:true});
+  await handlers['desk-book'](event,{item_id:'a',rank:0});
+  await handlers['desk-book'](event,{item_id:'a',charges:1,include_stock:true,force:true});
+  await handlers['desk-refresh'](event);
+  assert.deepEqual(calls.slice(2),[
+    {command:'market_search',args:{query:'зуб',category:'all',offset:0,limit:8}},
+    {command:'market_search',args:{query:'зуб',category:'all',offset:0,limit:8,force:true}},
+    {command:'market_book',args:{item_id:'a',rank:0,include_stock:false}},
+    {command:'market_book',args:{item_id:'a',charges:1,include_stock:true,force:true}},
+    {command:'orders',args:undefined}
+  ]);
+});
+
+test('only latest preview in the same live desk can submit once',async()=>{
+  let finish;
+  const {desk,handlers,calls}=fixture((_,args)=>args.wait?
+    new Promise(resolve=>{finish=resolve;}):{ticket:args.ticket});
+  await desk.toggle();
+  let event={sender:desk.win.webContents};
+  const confirm=t=>handlers['desk-confirm'](event,t),preview=a=>handlers['desk-preview'](event,a);
+  await assert.rejects(confirm('main-ticket'),/этом окне/);
+  const old=preview({wait:true});
+  await assert.rejects(confirm(undefined),/этом окне/);
+  await preview({ticket:'latest-desk'});
+  finish({ticket:'stale-desk'});
+  await assert.rejects(old,/закрыт/);
+  await assert.rejects(confirm('stale-desk'),/этом окне/);
+  desk.close();await desk.toggle();event={sender:desk.win.webContents};
+  await assert.rejects(confirm('latest-desk'),/этом окне/);
+  await preview({ticket:'new-desk'});
+  const next=confirm('new-desk');
+  await assert.rejects(confirm('new-desk'),/этом окне/);
+  assert.deepEqual(await next,{message:'Готово',order_id:'verified-id',mutation_confirmed:true,uncertain:false});
+  assert.equal(calls.filter(c=>c.command==='market_confirm').length,1);
+});
+
 test('desk only exposes scoped review then a ticket, never a caller-selected command',async()=>{
   const {desk,handlers,calls}=fixture();
   await desk.toggle();
   const event={sender:desk.win.webContents};
   const action={action:'close',id:'mine',quantity:2,actual_total:24};
-  for(const name of ['preview','confirm','refresh','view'])
+  for(const name of ['preview','confirm','refresh','view','search','book'])
     assert.throws(()=>handlers['desk-'+name]({sender:{}},action),/Нет доступа/);
   await handlers['desk-view'](event,'row','mine',false);
   await handlers['desk-preview'](event,action);

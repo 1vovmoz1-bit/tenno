@@ -271,7 +271,7 @@ class TradeDesk:
 
             if selected:
                 reason = _selection_warning(request, selected, candidates)
-            return dict(rows=rows, id=request and request['id'],
+            return dict(rows=rows, id=request and request['id'], connected=bool(self.engine.trade.connected),
                         check=check_request(self.engine, request, private_rows=orders or None,
                                             stock_for=stock_for) if request else None,
                         orders=orders, candidates=[o['id'] for o in candidates],

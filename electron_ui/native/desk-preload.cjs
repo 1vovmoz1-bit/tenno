@@ -3,6 +3,8 @@ const {contextBridge,ipcRenderer}=require('electron');
 contextBridge.exposeInMainWorld('tradeDesk',Object.freeze({
   view:(id,order_id,manual)=>ipcRenderer.invoke('desk-view',id,order_id,manual),
   audio:args=>ipcRenderer.invoke('desk-audio',args),
+  search:args=>ipcRenderer.invoke('desk-search',args),
+  book:args=>ipcRenderer.invoke('desk-book',args),
   refresh:()=>ipcRenderer.invoke('desk-refresh'),
   preview:args=>ipcRenderer.invoke('desk-preview',args),
   confirm:ticket=>ipcRenderer.invoke('desk-confirm',ticket),
